@@ -46,19 +46,16 @@ android {
 
     val officialKeystore = rootProject.file("omnivault-release.keystore")
     val releaseStoreFile = localProperties.getProperty("RELEASE_STORE_FILE")
+    val envStorePassword = System.getenv("RELEASE_STORE_PASSWORD") ?: localProperties.getProperty("RELEASE_STORE_PASSWORD")
+    val envKeyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: localProperties.getProperty("RELEASE_KEY_ALIAS")
+    val envKeyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: localProperties.getProperty("RELEASE_KEY_PASSWORD")
     signingConfigs {
-        if (officialKeystore.exists()) {
+        if (officialKeystore.exists() && !envStorePassword.isNullOrEmpty() && !envKeyAlias.isNullOrEmpty() && !envKeyPassword.isNullOrEmpty()) {
             create("release") {
                 storeFile = officialKeystore
-                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
-                    ?: localProperties.getProperty("RELEASE_STORE_PASSWORD")
-                    ?: "android"
-                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
-                    ?: localProperties.getProperty("RELEASE_KEY_ALIAS")
-                    ?: "androiddebugkey"
-                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
-                    ?: localProperties.getProperty("RELEASE_KEY_PASSWORD")
-                    ?: "android"
+                storePassword = envStorePassword
+                keyAlias = envKeyAlias
+                keyPassword = envKeyPassword
             }
         } else if (!releaseStoreFile.isNullOrEmpty() && file(releaseStoreFile).exists()) {
             create("release") {
