@@ -1,0 +1,14 @@
+{
+  "version": "2.0.0",
+  "version_code": 400,
+  "release_date": "2026-12-19",
+  "title": "Aura Player v2.0.0 — Edición Oficial Independiente",
+  "changelog": "🚀 v2.0.0: Primer lanzamiento oficial desde el repositorio exclusivo de Aura Player. Actualización automática por arquitectura (arm64-v8a / armeabi-v7a / universal), instalador in-app corregido, Fast Scroller lateral, HUD de Super Volumen 300%, arrastre fluido en playlists y cola, soporte Android Auto y seguridad reforzada.",
+  "android": {
+    "version": "2.0.0",
+    "version_code": 400,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.0.0/AuraPlayer-v2.0.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.0.0/AuraPlayer-v2.0.0-universal.apk",
+    "min_version_code": 201
+  }
+}
