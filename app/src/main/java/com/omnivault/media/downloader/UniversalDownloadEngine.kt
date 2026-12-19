@@ -135,6 +135,12 @@ class UniversalDownloadEngine private constructor(context: Context) {
         return if (rawLong == Long.MIN_VALUE) 1L else kotlin.math.abs(rawLong)
     }
 
+    suspend fun getDownloadedNormalizedUrls(isVideo: Boolean): Set<String> {
+        return downloadDao.getDownloadsByType(isVideo)
+            .mapNotNull { UrlUtils.normalizeMediaUrl(it.youtubeUrl).takeIf { u -> u.isNotBlank() } }
+            .toHashSet()
+    }
+
     suspend fun isAlreadyDownloaded(url: String, isVideo: Boolean): Boolean {
         val norm = UrlUtils.normalizeMediaUrl(url)
         val stableId = computeStableSongId(url, isVideo)
@@ -1145,15 +1151,17 @@ class UniversalDownloadEngine private constructor(context: Context) {
             val cookieFile = File(targetDir, "cookies.txt")
             val sb = StringBuilder("# Netscape HTTP Cookie File\n")
             val exp = (System.currentTimeMillis() / 1000L) + 31536000L
+            val sanitize: (String) -> String = { raw ->
+                raw.replace("\r", "").replace("\n", "").replace("\t", "").trim()
+            }
             for (pair in cookieStr.split(";")) {
                 val trimmed = pair.trim()
                 val eq = trimmed.indexOf('=')
                 if (eq <= 0) continue
-                val name = trimmed.substring(0, eq).trim()
-                val value = trimmed.substring(eq + 1).trim()
+                val name = sanitize(trimmed.substring(0, eq))
+                val value = sanitize(trimmed.substring(eq + 1))
                 if (name.isNotEmpty()) {
                     sb.append(".youtube.com\tTRUE\t/\tTRUE\t$exp\t$name\t$value\n")
-                    sb.append(".google.com\tTRUE\t/\tTRUE\t$exp\t$name\t$value\n")
                 }
             }
             cookieFile.writeText(sb.toString())

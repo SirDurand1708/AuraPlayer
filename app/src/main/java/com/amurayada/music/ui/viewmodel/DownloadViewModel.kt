@@ -37,6 +37,113 @@ class DownloadViewModel(
         com.amurayada.music.data.repository.DownloadRepositoryImpl(application, downloadDao)
 ) : AndroidViewModel(application) {
 
+    sealed interface YtPlaylistsUiState {
+        data object Idle : YtPlaylistsUiState
+        data object Loading : YtPlaylistsUiState
+        data class Success(val playlists: List<com.amurayada.music.data.model.Playlist>) : YtPlaylistsUiState
+        data object Empty : YtPlaylistsUiState
+        data object AuthExpired : YtPlaylistsUiState
+        data class Error(val message: String) : YtPlaylistsUiState
+    }
+
+    sealed interface YtPlaylistTracksUiState {
+        data object Idle : YtPlaylistTracksUiState
+        data class Loading(val playlistName: String) : YtPlaylistTracksUiState
+        data class Success(
+            val playlist: com.amurayada.music.data.model.Playlist,
+            val tracks: List<YtPlaylistTrackItem>
+        ) : YtPlaylistTracksUiState
+        data class Error(val playlist: com.amurayada.music.data.model.Playlist, val message: String) : YtPlaylistTracksUiState
+    }
+
+    data class YtPlaylistTrackItem(
+        val song: Song,
+        val url: String,
+        val alreadyDownloaded: Boolean
+    )
+
+    private val searchRepository: com.amurayada.music.data.repository.SearchRepository by lazy {
+        com.amurayada.music.data.repository.SearchRepositoryImpl(application.applicationContext)
+    }
+
+    private val _ytPlaylistsState = MutableStateFlow<YtPlaylistsUiState>(YtPlaylistsUiState.Idle)
+    val ytPlaylistsState: StateFlow<YtPlaylistsUiState> = _ytPlaylistsState.asStateFlow()
+
+    private val _ytPlaylistTracksState = MutableStateFlow<YtPlaylistTracksUiState>(YtPlaylistTracksUiState.Idle)
+    val ytPlaylistTracksState: StateFlow<YtPlaylistTracksUiState> = _ytPlaylistTracksState.asStateFlow()
+
+    fun loadUserPlaylists() {
+        viewModelScope.launch {
+            val authManager = com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(context)
+            if (!authManager.isLoggedIn()) {
+                _ytPlaylistsState.value = YtPlaylistsUiState.AuthExpired
+                return@launch
+            }
+            _ytPlaylistsState.value = YtPlaylistsUiState.Loading
+            try {
+                val playlists = withContext(Dispatchers.IO) {
+                    searchRepository.getUserPlaylists()
+                }
+                _ytPlaylistsState.value = if (playlists.isEmpty()) {
+                    YtPlaylistsUiState.Empty
+                } else {
+                    YtPlaylistsUiState.Success(playlists)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                val msg = e.message ?: "Error al cargar tus playlists"
+                _ytPlaylistsState.value = if (msg.contains("401") || msg.contains("403")) {
+                    YtPlaylistsUiState.AuthExpired
+                } else {
+                    YtPlaylistsUiState.Error(msg)
+                }
+            }
+        }
+    }
+
+    fun loadPlaylistTracks(playlist: com.amurayada.music.data.model.Playlist) {
+        viewModelScope.launch {
+            val remoteId = playlist.remoteId ?: return@launch
+            _ytPlaylistTracksState.value = YtPlaylistTracksUiState.Loading(playlist.name)
+            try {
+                val songs = withContext(Dispatchers.IO) {
+                    searchRepository.getAlbumDetails(remoteId)
+                }
+                val downloadedUrls = withContext(Dispatchers.IO) {
+                    universalEngine.getDownloadedNormalizedUrls(isVideo = false)
+                }
+                val items = songs.mapNotNull { song ->
+                    val raw = song.path.trim()
+                    if (raw.isBlank()) return@mapNotNull null
+                    val url = when {
+                        raw.startsWith("http://") || raw.startsWith("https://") -> raw
+                        raw.matches(Regex("^[a-zA-Z0-9_-]{11}$")) -> "https://www.youtube.com/watch?v=$raw"
+                        else -> return@mapNotNull null
+                    }
+                    val norm = com.omnivault.media.utils.UrlUtils.normalizeMediaUrl(url)
+                    YtPlaylistTrackItem(
+                        song = song,
+                        url = url,
+                        alreadyDownloaded = downloadedUrls.contains(norm)
+                    )
+                }
+                _ytPlaylistTracksState.value = YtPlaylistTracksUiState.Success(playlist, items)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _ytPlaylistTracksState.value = YtPlaylistTracksUiState.Error(
+                    playlist,
+                    e.message ?: "No se pudieron cargar las canciones"
+                )
+            }
+        }
+    }
+
+    fun clearYtPlaylistTracks() {
+        _ytPlaylistTracksState.value = YtPlaylistTracksUiState.Idle
+    }
+
     private val context = application
     private val universalEngine = UniversalDownloadEngine.getInstance(application)
     
@@ -439,16 +546,30 @@ class DownloadViewModel(
 
         viewModelScope.launch {
             com.omnivault.media.utils.NotificationHelper.createNotificationChannels(getApplication())
+            // Calcular una sola vez el set de URLs ya descargadas y activas (evita O(N*M) escaneos SQLite)
+            val downloadedSet = if (skipDuplicates) {
+                withContext(Dispatchers.IO) { universalEngine.getDownloadedNormalizedUrls(!format.isAudio) }
+            } else emptySet()
+            val activeSet = universalEngine.downloadsState.value.values
+                .filter {
+                    it.status == DownloadStatus.QUEUED ||
+                        it.status == DownloadStatus.FETCHING_METADATA ||
+                        it.status == DownloadStatus.DOWNLOADING ||
+                        it.status == DownloadStatus.PROCESSING
+                }
+                .map { com.omnivault.media.utils.UrlUtils.normalizeMediaUrl(it.url) }
+                .toHashSet()
+
             var enqueued = 0
             var skipped = 0
             for (u in unique) {
-                val isDup = if (skipDuplicates) {
-                    withContext(Dispatchers.IO) { universalEngine.isAlreadyDownloaded(u, !format.isAudio) }
-                } else false
+                val norm = com.omnivault.media.utils.UrlUtils.normalizeMediaUrl(u)
+                val isDup = skipDuplicates && (downloadedSet.contains(norm) || activeSet.contains(norm))
                 if (isDup) {
                     skipped++
                     continue
                 }
+                activeSet.add(norm)
                 if (!MediaDownloadService.startDownload(getApplication(), u, format)) {
                     universalEngine.enqueueDownload(u, format)
                 }
@@ -460,7 +581,7 @@ class DownloadViewModel(
             playlistEntries.value = emptyList()
             batchFeedbackMessage.value = buildString {
                 append("Encoladas $enqueued descargas")
-                if (skipped > 0) append(" ($skipped duplicadas omitidas)")
+                if (skipped > 0) append(" ($skipped duplicadas/en cola omitidas)")
             }
             if (enqueued > 0) {
                 onDispatched()

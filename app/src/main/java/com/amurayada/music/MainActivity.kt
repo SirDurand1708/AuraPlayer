@@ -324,7 +324,7 @@ class MainActivity : ComponentActivity() {
                     ?.status?.isGranted == true
                 
                 if (coreAudioGranted) {
-                    LaunchedEffect(Unit) {
+                    LaunchedEffect(coreAudioGranted) {
                         val intent = Intent(this@MainActivity, MusicPlaybackService::class.java)
 
                         try {
@@ -332,7 +332,7 @@ class MainActivity : ComponentActivity() {
                         } catch (_: Exception) {
                             // En Android 12+ si la Activity aún está transicionando a background, MediaController vinculará el servicio al reproducir
                         }
-                        if (libraryViewModel.songs.isEmpty() && !libraryViewModel.isLoading) {
+                        if (libraryViewModel.songs.isEmpty()) {
                             libraryViewModel.loadLibrary()
                         }
                     }
@@ -407,11 +407,23 @@ class MainActivity : ComponentActivity() {
     
     private var hasResumedOnce = false
 
+    private fun hasCoreAudioPermission(): Boolean {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return androidx.core.content.ContextCompat.checkSelfPermission(
+            this,
+            permission
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
     override fun onResume() {
         super.onResume()
         restoreFullScreenUI()
         if (hasResumedOnce) {
-            if (libraryViewModel.songs.isEmpty() && !libraryViewModel.isLoading) {
+            if (hasCoreAudioPermission() && libraryViewModel.songs.isEmpty() && !libraryViewModel.isLoading) {
                 libraryViewModel.loadLibrary()
             }
             if (videosViewModel.videos.value.isEmpty() && !videosViewModel.isLoading.value) {

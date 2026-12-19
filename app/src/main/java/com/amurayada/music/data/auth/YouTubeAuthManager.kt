@@ -2,8 +2,14 @@ package com.amurayada.music.data.auth
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import android.webkit.CookieManager
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.security.MessageDigest
 
 /**
@@ -18,8 +24,9 @@ class YouTubeAuthManager(context: Context) {
         private const val KEY_VISITOR_DATA = "visitor_data"
         private const val KEY_DATA_SYNC_ID = "data_sync_id"
         
-        // Essential cookies for authentication
-        private val REQUIRED_COOKIES = listOf("SID", "HSID", "SSID", "APISID", "SAPISID", "__Secure-3PAPISID")
+        // Essential cookies for authentication (exact key=value match)
+        private val SESSION_COOKIE_KEYS = listOf("SID", "__Secure-3PSID")
+        private val SIGNATURE_COOKIE_KEYS = listOf("SAPISID", "__Secure-3PAPISID")
         
         @Volatile
         private var INSTANCE: YouTubeAuthManager? = null
@@ -31,7 +38,7 @@ class YouTubeAuthManager(context: Context) {
         }
     }
     
-    private val prefs: SharedPreferences by lazy {
+    private val prefs: SharedPreferences? by lazy {
         fun createEncrypted(): SharedPreferences {
             val masterKey = MasterKey.Builder(context)
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -56,42 +63,75 @@ class YouTubeAuthManager(context: Context) {
                 createEncrypted()
             } catch (e2: Exception) {
                 e2.printStackTrace()
-                context.getSharedPreferences("${PREFS_NAME}_fallback", Context.MODE_PRIVATE).also {
-                    it.edit().clear().apply()
-                }
+                // Nunca persistimos cookies de Google en texto plano
+                null
             }
         }
     }
-    
+
+    private val _isLoggedInFlow = MutableStateFlow(computeIsLoggedIn())
+    val isLoggedInFlow: StateFlow<Boolean> = _isLoggedInFlow.asStateFlow()
+
     /**
      * Save cookies extracted from WebView after successful login.
-     * @param cookieString Full cookie string from CookieManager.getCookie()
+     * Returns false if encrypted storage is unavailable.
      */
-    fun saveCookies(cookieString: String) {
-        prefs.edit().putString(KEY_COOKIES, cookieString).apply()
+    fun saveCookies(cookieString: String): Boolean {
+        val store = prefs ?: return false
+        store.edit().putString(KEY_COOKIES, cookieString).apply()
+        _isLoggedInFlow.value = hasValidCookies(cookieString)
+        return true
     }
-    
+
     /**
      * Get stored cookies.
      */
     fun getCookies(): String? {
-        return prefs.getString(KEY_COOKIES, null)
+        return prefs?.getString(KEY_COOKIES, null)
     }
-    
+
     /**
-     * Check if user is logged in (has valid cookies).
+     * Validate that a cookie string contains both a session cookie and a signing cookie.
+     */
+    fun hasValidCookies(cookieString: String?): Boolean {
+        if (cookieString.isNullOrBlank()) return false
+        val hasSession = SESSION_COOKIE_KEYS.any { !extractCookieValue(cookieString, it).isNullOrBlank() }
+        val hasSignature = SIGNATURE_COOKIE_KEYS.any { !extractCookieValue(cookieString, it).isNullOrBlank() }
+        return hasSession && hasSignature
+    }
+
+    private fun computeIsLoggedIn(): Boolean {
+        return hasValidCookies(getCookies())
+    }
+
+    /**
+     * Check if user is logged in (has valid encrypted cookies).
      */
     fun isLoggedIn(): Boolean {
-        val cookies = getCookies() ?: return false
-        // Check for essential auth cookies
-        return REQUIRED_COOKIES.any { cookies.contains(it) }
+        val loggedIn = computeIsLoggedIn()
+        if (_isLoggedInFlow.value != loggedIn) {
+            _isLoggedInFlow.value = loggedIn
+        }
+        return loggedIn
     }
-    
+
     /**
-     * Clear all authentication data (logout).
+     * Clear all authentication data (logout) and WebView cookies to avoid silent re-login.
      */
     fun logout() {
-        prefs.edit().clear().apply()
+        prefs?.edit()?.clear()?.apply()
+        _isLoggedInFlow.value = false
+        val clearWebViewCookies = Runnable {
+            try {
+                val cm = CookieManager.getInstance()
+                cm.removeAllCookies { cm.flush() }
+            } catch (_: Exception) {}
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            clearWebViewCookies.run()
+        } else {
+            Handler(Looper.getMainLooper()).post(clearWebViewCookies)
+        }
     }
     
     /**
@@ -141,27 +181,27 @@ class YouTubeAuthManager(context: Context) {
      * Save visitor data for session continuity.
      */
     fun saveVisitorData(visitorData: String) {
-        prefs.edit().putString(KEY_VISITOR_DATA, visitorData).apply()
+        prefs?.edit()?.putString(KEY_VISITOR_DATA, visitorData)?.apply()
     }
     
     /**
      * Get visitor data.
      */
     fun getVisitorData(): String? {
-        return prefs.getString(KEY_VISITOR_DATA, null)
+        return prefs?.getString(KEY_VISITOR_DATA, null)
     }
     
     /**
      * Save data sync ID.
      */
     fun saveDataSyncId(dataSyncId: String) {
-        prefs.edit().putString(KEY_DATA_SYNC_ID, dataSyncId).apply()
+        prefs?.edit()?.putString(KEY_DATA_SYNC_ID, dataSyncId)?.apply()
     }
     
     /**
      * Get data sync ID.
      */
     fun getDataSyncId(): String? {
-        return prefs.getString(KEY_DATA_SYNC_ID, null)
+        return prefs?.getString(KEY_DATA_SYNC_ID, null)
     }
 }

@@ -35,11 +35,11 @@ fun LoginScreen(
     onLoginSuccess: () -> Unit,
     onLoginFailed: (String) -> Unit,
     onNavigateBack: () -> Unit,
-    authManager: YouTubeAuthManager
+    authManager: YouTubeAuthManager,
+    clearExistingCookies: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     var isLoading by remember { mutableStateOf(true) }
-    var progress by remember { mutableFloatStateOf(0f) }
     
     val loginUrl = "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F%26feature%3D__FEATURE__&hl=en"
     val targetUrl = "https://music.youtube.com/"
@@ -68,67 +68,69 @@ fun LoginScreen(
                         @SuppressLint("SetJavaScriptEnabled")
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.databaseEnabled = true
-                        
-                        // Clear existing cookies before login and wait before loading loginUrl
+
                         var loginHandled = false
+                        var isDestroyed = false
                         val cm = CookieManager.getInstance()
                         cm.setAcceptCookie(true)
                         cm.setAcceptThirdPartyCookies(this, true)
-                        
+
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 isLoading = true
                             }
-                            
+
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
-                                
-                                // Check if we reached YouTube Music (login success)
-                                if (!loginHandled && url != null && url.startsWith(targetUrl)) {
-                                    val cookies = cm.getCookie(url)
-                                    if (cookies != null && cookies.contains("SID")) {
-                                        loginHandled = true
-                                        view?.stopLoading()
-                                        cm.flush()
-                                        
-                                        // Offload cookie saving to IO thread to prevent ANR
-                                        scope.launch(Dispatchers.IO) {
-                                            try {
-                                                authManager.saveCookies(cookies)
-                                                withContext(Dispatchers.Main) {
-                                                    onLoginSuccess()
+                                if (isDestroyed || loginHandled || url == null || !url.startsWith(targetUrl)) return
+
+                                val cookies = cm.getCookie(url)
+                                if (authManager.hasValidCookies(cookies) && cookies != null) {
+                                    loginHandled = true
+                                    view?.stopLoading()
+                                    cm.flush()
+
+                                    // Offload encrypted cookie saving to IO thread to prevent ANR
+                                    scope.launch(Dispatchers.IO) {
+                                        try {
+                                            val saved = authManager.saveCookies(cookies)
+                                            withContext(Dispatchers.Main) {
+                                                if (!isDestroyed) {
+                                                    if (saved) {
+                                                        onLoginSuccess()
+                                                    } else {
+                                                        onLoginFailed("No se pudo guardar la sesión de forma segura")
+                                                    }
                                                 }
-                                            } catch (e: Exception) {
-                                                e.printStackTrace()
-                                                withContext(Dispatchers.Main) {
-                                                    onLoginFailed("Error saving cookies: ${e.message}")
+                                            }
+                                        } catch (e: Exception) {
+                                            e.printStackTrace()
+                                            withContext(Dispatchers.Main) {
+                                                if (!isDestroyed) {
+                                                    onLoginFailed("Error guardando sesión: ${e.message}")
                                                 }
                                             }
                                         }
-                                    } else {
-                                        onLoginFailed("Failed to extract authentication cookies")
                                     }
                                 }
                             }
-                            
-                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                val url = request?.url?.toString() ?: return false
-                                if (url.startsWith(targetUrl)) {
-                                    return false
-                                }
-                                return false
+                        }
+
+                        if (clearExistingCookies) {
+                            cm.removeAllCookies {
+                                if (!isDestroyed) post { loadUrl(loginUrl) }
                             }
+                        } else {
+                            loadUrl(loginUrl)
                         }
-                        
-                        cm.removeAllCookies {
-                            post { loadUrl(loginUrl) }
-                        }
+                        tag = { isDestroyed = true }
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
                 onRelease = { webView ->
                     try {
+                        @Suppress("UNCHECKED_CAST")
+                        (webView.tag as? () -> Unit)?.invoke()
                         webView.stopLoading()
                         webView.loadUrl("about:blank")
                         webView.removeAllViews()

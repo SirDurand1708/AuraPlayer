@@ -29,7 +29,9 @@ sealed class Screen(val route: String) {
     data object AlbumDetailOnline : Screen("album_detail_online?url={url}&from={from}") {
         fun createRoute(url: String, from: String? = null) = "album_detail_online?url=${android.net.Uri.encode(url)}&from=${from ?: ""}"
     }
-    data object YouTubeLogin : Screen("youtube_login")
+    data object YouTubeLogin : Screen("youtube_login?clear={clear}") {
+        fun createRoute(clearExistingCookies: Boolean = false) = "youtube_login?clear=$clearExistingCookies"
+    }
     data object Personalization : Screen("personalization")
     data object Equalizer : Screen("equalizer")
     data object Downloads : Screen("downloads")

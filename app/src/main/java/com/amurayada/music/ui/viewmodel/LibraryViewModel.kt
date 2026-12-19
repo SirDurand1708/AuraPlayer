@@ -43,7 +43,21 @@ class LibraryViewModel(
     private val _permissionEvent = androidx.lifecycle.MutableLiveData<androidx.activity.result.IntentSenderRequest?>()
     val permissionEvent: androidx.lifecycle.LiveData<androidx.activity.result.IntentSenderRequest?> = _permissionEvent
 
+    private fun hasAudioPermission(): Boolean {
+        val ctx = getApplication<Application>()
+        val permission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            android.Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            android.Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return androidx.core.content.ContextCompat.checkSelfPermission(
+            ctx,
+            permission
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
     private fun triggerLibraryUpdate() {
+        if (!hasAudioPermission()) return
         android.util.Log.d("LibraryViewModel", "triggerLibraryUpdate called, debouncing...")
         debounceJob?.cancel()
         debounceJob = viewModelScope.launch {
@@ -59,14 +73,25 @@ class LibraryViewModel(
 
     init {
         loadSnapshotAsync()
+        loadSearchHistory()
+        if (hasAudioPermission()) {
+            loadLibrary()
+        }
         // Observe downloads database changes to auto-refresh library
         viewModelScope.launch {
             downloadRepository.observeDownloadedSongs()
                 .drop(1)
                 .collect { songs ->
                     android.util.Log.d("LibraryViewModel", "Downloads changed (size: ${songs.size}), refreshing library...")
-                    loadLibrary()
+                    if (hasAudioPermission()) {
+                        loadLibrary()
+                    }
                 }
+        }
+        viewModelScope.launch {
+            mediaCleanupRepository.observeAudioStoreChanges().collect {
+                triggerLibraryUpdate()
+            }
         }
     }
 
@@ -481,6 +506,10 @@ class LibraryViewModel(
         private set
 
     fun loadLibrary() {
+        if (!hasAudioPermission()) {
+            android.util.Log.d("LibraryViewModel", "loadLibrary() skipped: audio permission not granted yet")
+            return
+        }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             isLoading = true
@@ -662,6 +691,10 @@ class LibraryViewModel(
                 // NOW fetch online playlists asynchronously
                 fetchOnlinePlaylists()
 
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                com.omnivault.media.utils.LocalCrashLogger.logError("LibraryVM", "Error cargando biblioteca", e)
             } finally {
                 isLoading = false
             }
@@ -785,15 +818,6 @@ class LibraryViewModel(
         saveSearchHistory()
     }
 
-    init {
-        loadLibrary()
-        loadSearchHistory()
-        viewModelScope.launch {
-            mediaCleanupRepository.observeAudioStoreChanges().collect {
-                triggerLibraryUpdate()
-            }
-        }
-    }
     private data class LibraryData(
         val songs: List<Song>,
         val albums: List<Album>,

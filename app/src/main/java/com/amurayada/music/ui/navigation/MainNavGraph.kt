@@ -606,7 +606,9 @@ internal fun MainNavGraph(
                         libraryViewModel = libraryViewModel,
                         onBackClick = { navController.popBackStack() },
                         onRescanLibrary = { libraryViewModel.loadLibrary() },
-                        onLoginClick = { navController.navigate(Screen.YouTubeLogin.route) },
+                        onLoginClick = { clearCookies ->
+                            navController.navigate(Screen.YouTubeLogin.createRoute(clearCookies))
+                        },
                         onPersonalizationClick = { navController.navigate(Screen.Personalization.route) },
                         onEqualizerClick = { navController.navigate(Screen.Equalizer.route) },
                         onChangeDownloadLocation = { downloadViewModel.requestChangeLocation() }
@@ -615,21 +617,41 @@ internal fun MainNavGraph(
                 
 
                 
-                composable(Screen.YouTubeLogin.route) {
+                composable(
+                    route = Screen.YouTubeLogin.route,
+                    arguments = listOf(
+                        androidx.navigation.navArgument("clear") {
+                            type = androidx.navigation.NavType.BoolType
+                            defaultValue = false
+                        }
+                    )
+                ) { backStackEntry ->
                     val context = LocalContext.current
                     val authManager = remember { com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(context) }
-                    
+                    val clearCookies = backStackEntry.arguments?.getBoolean("clear") ?: false
+
                     com.amurayada.music.ui.screens.login.LoginScreen(
                         onLoginSuccess = {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Sesión de YouTube Music conectada",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
                             navController.popBackStack()
-                            // Forzar actualización de inicio para obtener contenido personalizado
                             searchViewModel.refreshHome()
+                            libraryViewModel.loadLibrary()
                         },
                         onLoginFailed = { message ->
+                            android.widget.Toast.makeText(
+                                context,
+                                message,
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
                             navController.popBackStack()
                         },
                         onNavigateBack = { navController.popBackStack() },
-                        authManager = authManager
+                        authManager = authManager,
+                        clearExistingCookies = clearCookies
                     )
                 }
                 
@@ -652,7 +674,9 @@ internal fun MainNavGraph(
                     val downloadedSongs by downloadViewModel.downloadedSongs.collectAsState()
                     OmniVaultDownloaderScreen(
                         downloadViewModel = downloadViewModel,
-                        onOpenYouTubeLogin = { navController.navigate(Screen.YouTubeLogin.route) },
+                        onOpenYouTubeLogin = { clearCookies ->
+                            navController.navigate(Screen.YouTubeLogin.createRoute(clearCookies))
+                        },
                         onPlayMedia = { item: com.omnivault.media.model.DownloadItem ->
                             if (!item.format.isAudio) {
                                 navController.navigate(Screen.VideoPlayer.createRoute(item.localFilePath ?: item.url, item.title))

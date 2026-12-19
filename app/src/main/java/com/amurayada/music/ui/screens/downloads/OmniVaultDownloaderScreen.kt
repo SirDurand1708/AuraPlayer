@@ -13,6 +13,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,7 +48,7 @@ import com.omnivault.media.model.MediaFormat
 fun OmniVaultDownloaderScreen(
     downloadViewModel: DownloadViewModel,
     onPlayMedia: (DownloadItem) -> Unit = {},
-    onOpenYouTubeLogin: () -> Unit = {}
+    onOpenYouTubeLogin: (clearExistingCookies: Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -249,18 +250,89 @@ fun OmniVaultDownloaderScreen(
                         )
                     }
 
-                    var isYtLoggedIn by remember { mutableStateOf(false) }
-                    LaunchedEffect(clipboardTick) {
-                        isYtLoggedIn = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            try { com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(context).isLoggedIn() } catch (_: Exception) { false }
+                    val authManager = remember { com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(context) }
+                    val isYtLoggedIn by authManager.isLoggedInFlow.collectAsState()
+                    var showYtSessionDialog by remember { mutableStateOf(false) }
+                    var showYtPlaylistsSheet by remember { mutableStateOf(false) }
+                    val ytPlaylistsState by downloadViewModel.ytPlaylistsState.collectAsState()
+                    val ytPlaylistTracksState by downloadViewModel.ytPlaylistTracksState.collectAsState()
+
+                    // Botón con estética Aura Player para acceder a playlists de YT Music
+                    Surface(
+                        color = if (isYtLoggedIn) accentColor.copy(alpha = 0.16f) else cardBg,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isYtLoggedIn) accentColor.copy(alpha = 0.6f) else borderCol
+                        ),
+                        modifier = Modifier.clickable {
+                            if (isYtLoggedIn) {
+                                downloadViewModel.clearYtPlaylistTracks()
+                                downloadViewModel.loadUserPlaylists()
+                                showYtPlaylistsSheet = true
+                            } else {
+                                showYtSessionDialog = true
+                            }
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.QueueMusic,
+                                contentDescription = "Playlists YT",
+                                tint = if (isYtLoggedIn) accentColor else palette.textPrimary.copy(alpha = 0.85f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Playlists YT",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isYtLoggedIn) accentColor else palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
-                    IconButton(onClick = onOpenYouTubeLogin) {
-                        Icon(
-                            imageVector = Icons.Rounded.AccountCircle,
-                            contentDescription = if (isYtLoggedIn) "YT conectado" else "Sesión YT",
-                            tint = if (isYtLoggedIn) accentColor else palette.textPrimary.copy(alpha = 0.72f),
-                            modifier = Modifier.size(28.dp)
+
+                    if (showYtSessionDialog) {
+                        com.amurayada.music.ui.components.YouTubeSessionDialog(
+                            isLoggedIn = isYtLoggedIn,
+                            onDismiss = { showYtSessionDialog = false },
+                            onLogin = { clearCookies -> onOpenYouTubeLogin(clearCookies) },
+                            onLogout = { authManager.logout() }
+                        )
+                    }
+
+                    if (showYtPlaylistsSheet) {
+                        YouTubePlaylistsSheet(
+                            playlistsState = ytPlaylistsState,
+                            tracksState = ytPlaylistTracksState,
+                            selectedFormat = selectedFormat,
+                            onSelectPlaylist = { playlist -> downloadViewModel.loadPlaylistTracks(playlist) },
+                            onBackToPlaylists = { downloadViewModel.clearYtPlaylistTracks() },
+                            onRetryPlaylists = { downloadViewModel.loadUserPlaylists() },
+                            onReconnectSession = {
+                                showYtPlaylistsSheet = false
+                                onOpenYouTubeLogin(true)
+                            },
+                            onDownloadMissing = { urls ->
+                                val targetFormat = if (selectedFormat.isAudio) selectedFormat else MediaFormat.M4A
+                                downloadViewModel.enqueueBatch(
+                                    urls = urls,
+                                    format = targetFormat,
+                                    skipDuplicates = true
+                                ) {
+                                    showYtPlaylistsSheet = false
+                                    downloadViewModel.clearYtPlaylistTracks()
+                                }
+                            },
+                            onDismiss = {
+                                showYtPlaylistsSheet = false
+                                downloadViewModel.clearYtPlaylistTracks()
+                            }
                         )
                     }
                 }

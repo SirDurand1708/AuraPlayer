@@ -822,7 +822,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
 
     private fun fetchYouTubeMusicAlbumRawJson(browseId: String, params: String? = null): String {
         try {
-            val apiUrl = "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false"
+            val apiUrl = "${YouTubeMusicClient.BASE_URL}browse?key=${YouTubeMusicClient.API_KEY}&prettyPrint=false"
             
             // Request body using centralized YouTubeMusicClient config
             val locale = YouTubeMusicClient.getLocale()
@@ -845,8 +845,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 }
             """.trimIndent()
             
-            
-            val client = okhttp3.OkHttpClient()
+            val client = com.amurayada.music.data.newpipe.NewPipeDownloader.getClient()
             
             // Debug: Log auth state
             val authHeaders = YouTubeMusicClient.getAuthHeaders()
@@ -856,10 +855,15 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             
             val request = okhttp3.Request.Builder()
                 .url(apiUrl)
-                .post(requestBody.toRequestBody("application/json".toMediaTypeOrNull()))
-                .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:88.0) Gecko/20100101 Firefox/88.0")
+                .post(requestBody.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()))
+                .addHeader("User-Agent", YouTubeMusicClient.USER_AGENT)
                 .addHeader("Content-Type", "application/json")
+                .addHeader("Referer", YouTubeMusicClient.REFERER)
                 .addHeader("X-Goog-AuthUser", "0")
+                .addHeader("X-Goog-Api-Format-Version", "1")
+                .addHeader("X-YouTube-Client-Name", YouTubeMusicClient.INNER_TUBE_NAME.toString())
+                .addHeader("X-YouTube-Client-Version", YouTubeMusicClient.CLIENT_VERSION)
+                .addHeader("X-Goog-Visitor-Id", YouTubeMusicClient.visitorData)
                 .addHeader("Origin", "https://music.youtube.com")
                 .apply {
                     if (cookies.isNotEmpty()) {
@@ -1965,9 +1969,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
     }
 
     override suspend fun getUserPlaylists(): List<com.amurayada.music.data.model.Playlist> = withContext(Dispatchers.IO) {
-        // Browse ID for "Your Likes" playlists is FEmusic_liked_playlists
-        // But for "Your Library" playlists it's usually FEmusic_library_corp_landing or we check tabs.
-        // Let's try FEmusic_liked_playlists first as it's the standard "Playlists" section.
+        if (!YouTubeMusicClient.isLoggedIn()) return@withContext emptyList()
         val browseId = "FEmusic_liked_playlists"
         
         try {
@@ -2005,7 +2007,8 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 .header("User-Agent", YouTubeMusicClient.USER_AGENT)
                 .header("Referer", YouTubeMusicClient.REFERER)
                 .header("Origin", "https://music.youtube.com")
-                .header("X-Goog-Api-Format-Version", "1") // Important
+                .header("X-Goog-AuthUser", "0")
+                .header("X-Goog-Api-Format-Version", "1")
                 .header("X-YouTube-Client-Name", YouTubeMusicClient.INNER_TUBE_NAME.toString())
                 .header("X-YouTube-Client-Version", YouTubeMusicClient.CLIENT_VERSION)
                 .header("X-Goog-Visitor-Id", YouTubeMusicClient.visitorData)
@@ -2025,52 +2028,56 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 return@withContext emptyList()
             }
             
-            val responseString = response.body?.string() ?: ""
+            val responseString = response.use { it.body?.string() ?: "" }
             
-            // Parse Response
+            // Parse Response flexibly across gridRenderer / musicShelfRenderer / itemSectionRenderer
             val json = org.json.JSONObject(responseString)
-            val items = json.optJSONObject("contents")
+            val sectionContents = json.optJSONObject("contents")
                 ?.optJSONObject("singleColumnBrowseResultsRenderer")
                 ?.optJSONArray("tabs")?.optJSONObject(0)
                 ?.optJSONObject("tabRenderer")?.optJSONObject("content")
                 ?.optJSONObject("sectionListRenderer")?.optJSONArray("contents")
-                ?.optJSONObject(0) // Usually the first item is the Grid
-                ?.optJSONObject("gridRenderer")
-                ?.optJSONArray("items")
-                
+
             val playlists = mutableListOf<com.amurayada.music.data.model.Playlist>()
-            
-            if (items != null) {
-                for (i in 0 until items.length()) {
-                    val item = items.optJSONObject(i)?.optJSONObject("musicTwoRowItemRenderer") ?: continue
-                    
-                    val title = item.optJSONObject("title")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text") ?: ""
-                    val subtitleRuns = item.optJSONObject("subtitle")?.optJSONArray("runs")
-                    val authorName = subtitleRuns?.optJSONObject(0)?.optString("text") ?: ""
-                    
-                    // Construct browseId from navigation endpoint
-                    val navigationEndpoint = item.optJSONObject("navigationEndpoint")
-                    val browseIdVal = navigationEndpoint?.optJSONObject("browseEndpoint")?.optString("browseId") 
-                        ?: navigationEndpoint?.optJSONObject("watchEndpoint")?.optString("playlistId") // For "Liked Music" special playlist
-                        
-                    // Artwork
-                    val thumbnails = item.optJSONObject("thumbnailRenderer")
-                        ?.optJSONObject("musicThumbnailRenderer")
-                        ?.optJSONObject("thumbnail")
-                        ?.optJSONArray("thumbnails")
-                    val thumbUrl = thumbnails?.optJSONObject(thumbnails.length() - 1)?.optString("url")
-                    
-                    if (title.isNotEmpty() && !browseIdVal.isNullOrEmpty()) {
-                        playlists.add(
-                            com.amurayada.music.data.model.Playlist(
-                                id = browseIdVal.hashCode().toLong(),
-                                name = title,
-                                author = authorName,
-                                artworkUri = thumbUrl,
-                                remoteId = browseIdVal,
-                                songCount = 0 // Parsing song count from "X songs" is tricky string parsing
+            val seenIds = mutableSetOf<String>()
+
+            if (sectionContents != null) {
+                for (s in 0 until sectionContents.length()) {
+                    val section = sectionContents.optJSONObject(s) ?: continue
+                    val items = section.optJSONObject("gridRenderer")?.optJSONArray("items")
+                        ?: section.optJSONObject("itemSectionRenderer")?.optJSONArray("contents")
+                            ?.optJSONObject(0)?.optJSONObject("gridRenderer")?.optJSONArray("items")
+                        ?: section.optJSONObject("musicShelfRenderer")?.optJSONArray("contents")
+                        ?: continue
+
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i)?.optJSONObject("musicTwoRowItemRenderer") ?: continue
+                        val title = item.optJSONObject("title")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text") ?: ""
+                        val subtitleRuns = item.optJSONObject("subtitle")?.optJSONArray("runs")
+                        val authorName = subtitleRuns?.optJSONObject(0)?.optString("text") ?: ""
+
+                        val navigationEndpoint = item.optJSONObject("navigationEndpoint")
+                        val browseIdVal = navigationEndpoint?.optJSONObject("browseEndpoint")?.optString("browseId")
+                            ?: navigationEndpoint?.optJSONObject("watchEndpoint")?.optString("playlistId")
+
+                        val thumbnails = item.optJSONObject("thumbnailRenderer")
+                            ?.optJSONObject("musicThumbnailRenderer")
+                            ?.optJSONObject("thumbnail")
+                            ?.optJSONArray("thumbnails")
+                        val thumbUrl = thumbnails?.optJSONObject(thumbnails.length() - 1)?.optString("url")
+
+                        if (title.isNotEmpty() && !browseIdVal.isNullOrEmpty() && seenIds.add(browseIdVal)) {
+                            playlists.add(
+                                com.amurayada.music.data.model.Playlist(
+                                    id = browseIdVal.hashCode().toLong(),
+                                    name = title,
+                                    author = authorName,
+                                    artworkUri = thumbUrl,
+                                    remoteId = browseIdVal,
+                                    songCount = 0
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }

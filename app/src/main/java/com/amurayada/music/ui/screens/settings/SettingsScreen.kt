@@ -60,7 +60,7 @@ fun SettingsScreen(
     settingsViewModel: SettingsViewModel,
     onBackClick: () -> Unit,
     onRescanLibrary: () -> Unit,
-    onLoginClick: () -> Unit = {},
+    onLoginClick: (clearExistingCookies: Boolean) -> Unit = {},
     onPersonalizationClick: () -> Unit = {},
     onEqualizerClick: () -> Unit = {},
     onChangeDownloadLocation: () -> Unit = {},
@@ -404,20 +404,12 @@ fun SettingsScreen(
                 }
             }
             
-            // Account Section
+            // Vault & Capture Section
             item {
                 val authManager = remember { com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(context) }
-                var isLoggedIn by remember { mutableStateOf(false) }
-                
-                LaunchedEffect(Unit) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val loggedIn = authManager.isLoggedIn()
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            isLoggedIn = loggedIn
-                        }
-                    }
-                }
-                
+                val isYtLoggedIn by authManager.isLoggedInFlow.collectAsState()
+                var showYtSessionDialog by remember { mutableStateOf(false) }
+
                 SettingsSection(title = "Bóveda & Captura", icon = Icons.Rounded.CloudDownload) {
                     val clipboardEnabled by settingsViewModel.clipboardMonitorEnabled.collectAsState()
 
@@ -433,6 +425,33 @@ fun SettingsScreen(
                             } else {
                                 com.omnivault.media.service.ClipboardMonitorService.stopService(context)
                             }
+                        }
+                    )
+
+                    SettingsItem(
+                        title = "Sesión de YouTube (opcional)",
+                        subtitle = if (isYtLoggedIn) {
+                            "Conectado • Respaldo para descargas y playlists"
+                        } else {
+                            "Sin conectar • Para videos restringidos y playlists"
+                        },
+                        icon = if (isYtLoggedIn) Icons.Rounded.CheckCircle else Icons.Rounded.AccountCircle,
+                        onClick = { showYtSessionDialog = true }
+                    )
+                }
+
+                if (showYtSessionDialog) {
+                    com.amurayada.music.ui.components.YouTubeSessionDialog(
+                        isLoggedIn = isYtLoggedIn,
+                        onDismiss = { showYtSessionDialog = false },
+                        onLogin = { clearCookies -> onLoginClick(clearCookies) },
+                        onLogout = {
+                            authManager.logout()
+                            android.widget.Toast.makeText(
+                                context,
+                                "Sesión de YouTube cerrada",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
                         }
                     )
                 }
