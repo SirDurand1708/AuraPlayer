@@ -1,0 +1,81 @@
+name: ✦ Aura Player Official Release CI/CD
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Tag de release manual (ej: v2.5.71)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Aura Player APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Clonar repositorio
+        uses: actions/checkout@v7
+
+      - name: ☕ Configurar Java 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: ⚡ Configurar caché de Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: 🐘 Compilar APKs Release (arm64-v8a, armeabi-v7a, universal)
+        run: |
+          chmod +x gradlew
+          ./gradlew testReleaseUnitTest assembleRelease --stacktrace
+          mkdir -p dist/Releases
+          TAG_VAL="${{ github.ref_name }}"
+          if [ -z "$TAG_VAL" ] || [ "$TAG_VAL" = "main" ] || [ "$TAG_VAL" = "refs/heads/main" ]; then
+            TAG_VAL="${{ inputs.tag_name }}"
+          fi
+          UNIVERSAL_APK=$(ls app/build/outputs/apk/release/*universal*.apk 2>/dev/null | head -n 1)
+          if [ -n "$UNIVERSAL_APK" ]; then
+            cp "$UNIVERSAL_APK" "dist/Releases/AuraPlayer-${TAG_VAL}-universal.apk"
+          fi
+          for abi in arm64-v8a armeabi-v7a; do
+            ABI_APK=$(ls app/build/outputs/apk/release/*${abi}*.apk 2>/dev/null | head -n 1)
+            if [ -n "$ABI_APK" ]; then
+              cp "$ABI_APK" "dist/Releases/AuraPlayer-${TAG_VAL}-${abi}.apk"
+            fi
+          done
+          ls -la dist/Releases
+
+      - name: 🛡️ Calcular SHA256SUMS
+        run: |
+          cd dist/Releases
+          sha256sum *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: 🔖 Resolver tag efectivo
+        id: resolve_tag
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+          else
+            echo "tag=${{ inputs.tag_name }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: 🚀 Publicar en GitHub Releases
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.resolve_tag.outputs.tag }}
+          name: "✦ Aura Player ${{ steps.resolve_tag.outputs.tag }} — Android"
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            dist/Releases/AuraPlayer-*.apk
+            dist/Releases/SHA256SUMS.txt

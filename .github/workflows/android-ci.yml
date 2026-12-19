@@ -1,0 +1,32 @@
+name: 📱 Android Continuous Integration
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build & Verify Android App
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Clonar repositorio
+        uses: actions/checkout@v7
+
+      - name: ☕ Configurar Java 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: ⚡ Configurar caché de Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: 🔨 Compilar y probar con Gradle
+        run: |
+          chmod +x gradlew
+          ./gradlew testReleaseUnitTest assembleRelease --stacktrace
