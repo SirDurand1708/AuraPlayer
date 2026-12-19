@@ -22,8 +22,8 @@ android {
         applicationId = "com.omnivault.media"
         minSdk = 24
         targetSdk = 36
-        versionCode = 402
-        versionName = "2.0.2"
+        versionCode = 403
+        versionName = "2.0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "YT_INNERTUBE_KEY", "\"AIzaSyAO_FJ2SlqAE4An4Ek78YsFubnuhRlzQ\"")

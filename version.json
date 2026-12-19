@@ -1,14 +1,14 @@
 {
-  "version": "2.0.2",
-  "version_code": 402,
+  "version": "2.0.3",
+  "version_code": 403,
   "release_date": "2026-12-19",
-  "title": "Aura Player v2.0.2 — Hotfix crash al iniciar",
-  "changelog": "🐛 v2.0.2 (Hotfix crítico): Corrige el cierre inesperado (NullPointerException) al abrir la app introducido en v2.0.1 por el orden de inicialización de propiedades en LibraryViewModel.",
+  "title": "Aura Player v2.0.3 — Barra de descarga fluida y etapas reales",
+  "changelog": "✨ v2.0.3: Elimina la sensación de descarga 'atorada en 1%'. Barra indeterminada animada durante la preparación con etapas reales de yt-dlp en español, contador de actividad si tarda más de 3s, transición suave a porcentaje real con velocidad/ETA, notificación consistente y socket timeout optimizado (15s).",
   "android": {
-    "version": "2.0.2",
-    "version_code": 402,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.0.2/AuraPlayer-v2.0.2-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.0.2/AuraPlayer-v2.0.2-universal.apk",
+    "version": "2.0.3",
+    "version_code": 403,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.0.3/AuraPlayer-v2.0.3-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.0.3/AuraPlayer-v2.0.3-universal.apk",
     "min_version_code": 201
   }
 }

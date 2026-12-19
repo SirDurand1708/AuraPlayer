@@ -123,16 +123,15 @@ object NotificationHelper {
         val openPendingIntent = openMainActivityPendingIntent(context, 301)
 
         val progressText = when {
-            indeterminate -> "Procesando…"
-            progress > 0  -> "$progress%  •  $speed"
-            else          -> "Iniciando descarga…"
+            indeterminate || progress <= 0 -> speed.ifBlank { "Preparando descarga…" }
+            else                           -> "$progress%  •  $speed"
         }
 
         return NotificationCompat.Builder(context, CHANNEL_DOWNLOADS_ID)
             .setSmallIcon(R.drawable.ic_notification_download)
             .setContentTitle("⬇ $title")
             .setContentText(progressText)
-            .setProgress(100, progress, indeterminate)
+            .setProgress(100, if (indeterminate) 0 else progress, indeterminate)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -160,18 +159,22 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val isIndeterminate = item.status.name == "FETCHING_METADATA" ||
+            item.status.name == "PROCESSING" ||
+            item.status.name == "QUEUED" ||
+            item.progress <= 0
         val progressText = when {
-            item.status.name == "FETCHING_METADATA" -> "Analizando enlace…"
-            item.status.name == "PROCESSING"        -> "Procesando audio y metadatos…"
+            item.status.name == "FETCHING_METADATA" -> item.speedText.ifBlank { "Preparando descarga…" }
+            item.status.name == "PROCESSING"        -> item.speedText.ifBlank { "Procesando audio y metadatos…" }
             item.progress > 0 -> "${item.progress}%  •  ${item.speedText}"
-            else -> "Iniciando descarga…"
+            else -> item.speedText.ifBlank { "Preparando descarga…" }
         }
 
         return NotificationCompat.Builder(context, CHANNEL_DOWNLOADS_ID)
             .setSmallIcon(R.drawable.ic_notification_download)
             .setContentTitle(item.title.ifBlank { "Descargando…" })
             .setContentText(progressText)
-            .setProgress(100, item.progress, item.progress <= 0)
+            .setProgress(100, if (isIndeterminate) 0 else item.progress, isIndeterminate)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)

@@ -125,15 +125,35 @@ fun UniversalActiveDownloadCard(
 
             Spacer(Modifier.height(8.dp))
 
-            LinearProgressIndicator(
-                progress = { state.progress.coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = accentColor,
-                trackColor = palette.trackBg
+            val isPreparing = state.status == DownloadStatus.QUEUED ||
+                state.status == DownloadStatus.FETCHING_METADATA ||
+                state.progress <= 0f
+            val isProcessing = state.status == DownloadStatus.PROCESSING
+            val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = state.progress.coerceIn(0f, 1f),
+                label = "download_progress"
             )
+
+            if (isPreparing || isProcessing) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = accentColor,
+                    trackColor = palette.trackBg
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = accentColor,
+                    trackColor = palette.trackBg
+                )
+            }
 
             Spacer(Modifier.height(6.dp))
 
@@ -141,9 +161,16 @@ fun UniversalActiveDownloadCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                val etaSuffix = if (state.etaInSeconds > 0L) " • ~${state.etaInSeconds}s" else ""
+                val etaSuffix = if (!isPreparing && !isProcessing && state.etaInSeconds > 0L) {
+                    " • ~${state.etaInSeconds}s"
+                } else ""
+                val statusLabel = when {
+                    isPreparing -> state.speedText.ifBlank { "Preparando descarga…" }
+                    isProcessing -> state.speedText.ifBlank { "Procesando…" }
+                    else -> "$percent% • ${state.speedText}$etaSuffix"
+                }
                 Text(
-                    text = "$percent% • ${state.speedText}$etaSuffix",
+                    text = statusLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = accentColor
                 )

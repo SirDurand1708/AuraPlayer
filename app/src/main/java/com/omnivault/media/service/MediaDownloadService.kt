@@ -128,12 +128,16 @@ class MediaDownloadService : Service() {
                     val baseTitle = current.title.ifBlank { "Analizando enlace…" }
                     val notifTitle = if (active.size > 1) "[${active.size} en cola] $baseTitle" else baseTitle
                     val progressInt = (current.progress * 100f).toInt().coerceIn(0, 100)
+                    val isIndeterminate = current.progress <= 0f ||
+                        current.status == DownloadStatus.QUEUED ||
+                        current.status == DownloadStatus.FETCHING_METADATA ||
+                        current.status == DownloadStatus.PROCESSING
                     val notif = NotificationHelper.buildForegroundProgressNotification(
                         context = this@MediaDownloadService,
                         title = notifTitle,
                         progress = progressInt,
                         speed = current.speedText,
-                        indeterminate = current.progress <= 0f
+                        indeterminate = isIndeterminate
                     ).build()
                     promoteToForeground(notif)
                 } else if (hasObservedActiveDownload) {
