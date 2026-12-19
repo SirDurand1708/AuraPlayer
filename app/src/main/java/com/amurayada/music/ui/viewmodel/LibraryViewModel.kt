@@ -71,30 +71,6 @@ class LibraryViewModel(
     private var hasFreshLibrary = false
     private val snapshotWriteLock = Any()
 
-    init {
-        loadSnapshotAsync()
-        loadSearchHistory()
-        if (hasAudioPermission()) {
-            loadLibrary()
-        }
-        // Observe downloads database changes to auto-refresh library
-        viewModelScope.launch {
-            downloadRepository.observeDownloadedSongs()
-                .drop(1)
-                .collect { songs ->
-                    android.util.Log.d("LibraryViewModel", "Downloads changed (size: ${songs.size}), refreshing library...")
-                    if (hasAudioPermission()) {
-                        loadLibrary()
-                    }
-                }
-        }
-        viewModelScope.launch {
-            mediaCleanupRepository.observeAudioStoreChanges().collect {
-                triggerLibraryUpdate()
-            }
-        }
-    }
-
     private fun snapshotFile(): java.io.File =
         java.io.File(getApplication<Application>().filesDir, "library_snapshot_v1.json")
 
@@ -816,6 +792,30 @@ class LibraryViewModel(
     fun clearSearchHistory() {
         searchHistory = emptyList()
         saveSearchHistory()
+    }
+
+    init {
+        loadSnapshotAsync()
+        loadSearchHistory()
+        if (hasAudioPermission()) {
+            loadLibrary()
+        }
+        // Observe downloads database changes to auto-refresh library
+        viewModelScope.launch {
+            downloadRepository.observeDownloadedSongs()
+                .drop(1)
+                .collect { songs ->
+                    android.util.Log.d("LibraryViewModel", "Downloads changed (size: ${songs.size}), refreshing library...")
+                    if (hasAudioPermission()) {
+                        loadLibrary()
+                    }
+                }
+        }
+        viewModelScope.launch {
+            mediaCleanupRepository.observeAudioStoreChanges().collect {
+                triggerLibraryUpdate()
+            }
+        }
     }
 
     private data class LibraryData(
