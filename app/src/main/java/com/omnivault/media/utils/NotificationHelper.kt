@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -15,6 +17,8 @@ import com.omnivault.media.model.MediaFormat
 import com.omnivault.media.service.MediaDownloadService
 import com.amurayada.music.MainActivity
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 object NotificationHelper {
     const val CHANNEL_DOWNLOADS_ID = "omnivault_downloads"
@@ -24,7 +28,51 @@ object NotificationHelper {
 
     private const val CLIPBOARD_NOTIFICATION_ID = 9001
     private const val UPDATE_NOTIFICATION_ID = 9002
+    private const val SUMMARY_COMPLETED_ID = 4999
+    private const val GROUP_COMPLETED = "aura_downloads_completed"
+    private const val AURA_ACCENT_COLOR = 0xFF00E5FF.toInt()
+    private const val AURA_ERROR_COLOR = 0xFFFF5252.toInt()
     const val NOTIFICATION_ID_BASE = 5000
+
+    /**
+     * Descarga o decodifica en background una miniatura pequeña para `setLargeIcon`.
+     * Debe llamarse siempre fuera del hilo principal (Dispatchers.IO).
+     */
+    fun loadThumbnailBitmap(source: String?, maxSizePx: Int = 192): Bitmap? {
+        if (source.isNullOrBlank()) return null
+        return try {
+            val bytes = if (source.startsWith("http://") || source.startsWith("https://")) {
+                val conn = (URL(source).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                    instanceFollowRedirects = true
+                }
+                conn.useInputStreamBytes()
+            } else {
+                val f = File(source)
+                if (f.exists() && f.length() in 1L..5_000_000L) f.readBytes() else null
+            } ?: return null
+
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sampleSize = 1
+            while (bounds.outWidth / sampleSize > maxSizePx * 2 || bounds.outHeight / sampleSize > maxSizePx * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun HttpURLConnection.useInputStreamBytes(): ByteArray? = try {
+        if (responseCode in 200..299) {
+            inputStream.use { it.readBytes() }
+        } else null
+    } finally {
+        disconnect()
+    }
 
     fun createNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -117,7 +165,8 @@ object NotificationHelper {
         title: String,
         progress: Int,
         speed: String,
-        indeterminate: Boolean = false
+        indeterminate: Boolean = false,
+        cancelTaskId: String? = null
     ): NotificationCompat.Builder {
         createNotificationChannels(context)
         val openPendingIntent = openMainActivityPendingIntent(context, 301)
@@ -127,15 +176,32 @@ object NotificationHelper {
             else                           -> "$progress%  •  $speed"
         }
 
-        return NotificationCompat.Builder(context, CHANNEL_DOWNLOADS_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS_ID)
             .setSmallIcon(R.drawable.ic_notification_download)
-            .setContentTitle("⬇ $title")
+            .setColor(AURA_ACCENT_COLOR)
+            .setSubText("Descargando")
+            .setContentTitle(title)
             .setContentText(progressText)
             .setProgress(100, if (indeterminate) 0 else progress, indeterminate)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setContentIntent(openPendingIntent)
+
+        if (!cancelTaskId.isNullOrBlank()) {
+            val cancelIntent = Intent(context, MediaDownloadService::class.java).apply {
+                action = MediaDownloadService.ACTION_CANCEL_DOWNLOAD
+                putExtra(MediaDownloadService.EXTRA_TASK_ID, cancelTaskId)
+            }
+            val cancelPendingIntent = PendingIntent.getService(
+                context,
+                cancelTaskId.hashCode(),
+                cancelIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancelar", cancelPendingIntent)
+        }
+        return builder
     }
 
     // =========================================================================
@@ -187,9 +253,13 @@ object NotificationHelper {
     // =========================================================================
 
     /**
-     * Muestra la notificación de descarga completada con botones de Reproducir y Compartir.
+     * Muestra la notificación de descarga completada con carátula, agrupación y reproducción directa en Aura Player.
      */
-    fun showCompletedNotification(context: Context, item: DownloadItem) {
+    fun showCompletedNotification(
+        context: Context,
+        item: DownloadItem,
+        largeIcon: Bitmap? = null
+    ) {
         createNotificationChannels(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notifId = NOTIFICATION_ID_BASE + Math.abs(item.id.hashCode() % 1000)
@@ -210,33 +280,46 @@ object NotificationHelper {
             }
         }
 
+        val extLabel = item.format.extension.uppercase()
+        val detailText = buildString {
+            append(extLabel)
+            if (item.fileSizeFormatted.isNotBlank()) {
+                append(" • ")
+                append(item.fileSizeFormatted)
+            }
+        }
+
         val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETED_ID)
             .setSmallIcon(R.drawable.ic_notification_download)
-            .setContentTitle("✅ Descarga completada")
-            .setContentText("${item.title} (${item.format.extension.uppercase()}${if (item.fileSizeFormatted.isNotBlank()) " • ${item.fileSizeFormatted}" else ""})")
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    "Archivo guardado con éxito:\n${item.title}\n" +
-                    "Formato: ${item.format.extension.uppercase()}" +
-                    if (item.fileSizeFormatted.isNotBlank()) " • Tamaño: ${item.fileSizeFormatted}" else ""
-                )
-            )
+            .setColor(AURA_ACCENT_COLOR)
+            .setSubText("Descarga completada")
+            .setContentTitle(item.title.ifBlank { "Archivo descargado" })
+            .setContentText(detailText)
+            .setGroup(GROUP_COMPLETED)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
 
+        if (largeIcon != null) {
+            builder.setLargeIcon(largeIcon)
+        }
+
         if (mediaUri != null) {
             try {
-                // Toque sobre la notificación → Reproducir
-                val playIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(mediaUri, item.format.mimeType)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                // Toque sobre la notificación o "Reproducir" → abre y reproduce dentro de Aura Player
+                val playIntent = Intent(context, MainActivity::class.java).apply {
+                    action = MainActivity.ACTION_PLAY_DOWNLOADED
+                    putExtra(MainActivity.EXTRA_MEDIA_PATH, localPath ?: "")
+                    putExtra(MainActivity.EXTRA_MEDIA_URI, mediaUri.toString())
+                    putExtra(MainActivity.EXTRA_MEDIA_TITLE, item.title)
+                    putExtra(MainActivity.EXTRA_MEDIA_IS_VIDEO, !item.format.isAudio)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 }
                 val playPendingIntent = PendingIntent.getActivity(
                     context, notifId + 1, playIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 builder.setContentIntent(playPendingIntent)
-                builder.addAction(android.R.drawable.ic_media_play, "▶ Reproducir", playPendingIntent)
+                builder.addAction(android.R.drawable.ic_media_play, "Reproducir", playPendingIntent)
 
                 // Acción de Compartir
                 val shareIntent = Intent.createChooser(
@@ -251,15 +334,37 @@ object NotificationHelper {
                     context, notifId + 2, shareIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                builder.addAction(android.R.drawable.ic_menu_share, "↗ Compartir", sharePendingIntent)
+                builder.addAction(android.R.drawable.ic_menu_share, "Compartir", sharePendingIntent)
 
             } catch (_: Exception) {}
         } else {
-            // El archivo no está disponible localmente; tocar abre la app
             builder.setContentIntent(openMainActivityPendingIntent(context, notifId + 3))
         }
 
         manager.notify(notifId, builder.build())
+
+        // Si hay 2+ descargas completadas visibles, mostrar resumen agrupado
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val activeCount = manager.activeNotifications.count {
+                    it.groupKey?.contains(GROUP_COMPLETED) == true && it.id != SUMMARY_COMPLETED_ID
+                }
+                if (activeCount >= 2) {
+                    val summary = NotificationCompat.Builder(context, CHANNEL_COMPLETED_ID)
+                        .setSmallIcon(R.drawable.ic_notification_download)
+                        .setColor(AURA_ACCENT_COLOR)
+                        .setSubText("Aura Player")
+                        .setContentTitle("$activeCount descargas completadas")
+                        .setContentText("Toca para ver en tu biblioteca")
+                        .setGroup(GROUP_COMPLETED)
+                        .setGroupSummary(true)
+                        .setAutoCancel(true)
+                        .setContentIntent(openMainActivityPendingIntent(context, SUMMARY_COMPLETED_ID))
+                        .build()
+                    manager.notify(SUMMARY_COMPLETED_ID, summary)
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     // =========================================================================
@@ -267,25 +372,54 @@ object NotificationHelper {
     // =========================================================================
 
     /**
-     * Muestra la notificación de error en caso de fallo.
+     * Muestra la notificación de error en caso de fallo con botón real de Reintentar.
      */
     fun showErrorNotification(context: Context, item: DownloadItem) {
         createNotificationChannels(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notifId = NOTIFICATION_ID_BASE + Math.abs(item.id.hashCode() % 1000)
 
+        val shortReason = (item.errorReason ?: "Error de red o enlace no soportado")
+            .lineSequence()
+            .firstOrNull { it.isNotBlank() }
+            ?.trim()
+            ?.take(120)
+            ?: "Error de red o enlace no soportado"
+
         val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETED_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("❌ Error al descargar")
-            .setContentText("${item.title.ifBlank { "Contenido" }}: ${item.errorReason ?: "Fallo de conexión"}")
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    "No se pudo completar la descarga de:\n${item.title}\nMotivo: ${item.errorReason ?: "Error de red o enlace no soportado"}"
-                )
-            )
+            .setSmallIcon(R.drawable.ic_notification_download)
+            .setColor(AURA_ERROR_COLOR)
+            .setSubText("Error al descargar")
+            .setContentTitle(item.title.ifBlank { "Descarga fallida" })
+            .setContentText(shortReason)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(shortReason))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(openMainActivityPendingIntent(context, notifId + 4))
+
+        if (item.url.isNotBlank()) {
+            val retryIntent = Intent(context, MediaDownloadService::class.java).apply {
+                action = MediaDownloadService.ACTION_START_DOWNLOAD
+                putExtra(MediaDownloadService.EXTRA_URL, item.url)
+                putExtra(MediaDownloadService.EXTRA_FORMAT, item.format.name)
+            }
+            val retryPendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(
+                    context,
+                    notifId + 5,
+                    retryIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                PendingIntent.getService(
+                    context,
+                    notifId + 5,
+                    retryIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            builder.addAction(android.R.drawable.ic_popup_sync, "Reintentar", retryPendingIntent)
+        }
 
         manager.notify(notifId, builder.build())
     }

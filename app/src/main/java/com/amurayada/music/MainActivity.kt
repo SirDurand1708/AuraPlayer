@@ -87,6 +87,14 @@ import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        const val ACTION_PLAY_DOWNLOADED = "com.omnivault.media.ACTION_PLAY_DOWNLOADED"
+        const val EXTRA_MEDIA_PATH = "extra_media_path"
+        const val EXTRA_MEDIA_URI = "extra_media_uri"
+        const val EXTRA_MEDIA_TITLE = "extra_media_title"
+        const val EXTRA_MEDIA_IS_VIDEO = "extra_media_is_video"
+    }
     
     private val libraryViewModel: LibraryViewModel by viewModels {
         (application as MusicApplication).appContainer.libraryViewModelFactory
@@ -456,15 +464,47 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleSharedIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
-            val extracted = com.omnivault.media.utils.UrlUtils.extractUrlFromText(text)?.trim()
-            if (!extracted.isNullOrBlank() &&
-                (extracted.startsWith("http://", ignoreCase = true) || extracted.startsWith("https://", ignoreCase = true))
-            ) {
-                downloadViewModel.urlInput.value = extracted
-                downloadViewModel.analyzeUrl(extracted)
-                pendingSharedDownloadsNav = true
+        when (intent?.action) {
+            Intent.ACTION_SEND -> {
+                if (intent.type == "text/plain") {
+                    val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+                    val extracted = com.omnivault.media.utils.UrlUtils.extractUrlFromText(text)?.trim()
+                    if (!extracted.isNullOrBlank() &&
+                        (extracted.startsWith("http://", ignoreCase = true) || extracted.startsWith("https://", ignoreCase = true))
+                    ) {
+                        downloadViewModel.urlInput.value = extracted
+                        downloadViewModel.analyzeUrl(extracted)
+                        pendingSharedDownloadsNav = true
+                        intent.action = null
+                    }
+                }
+            }
+            ACTION_PLAY_DOWNLOADED -> {
+                val rawPath = intent.getStringExtra(EXTRA_MEDIA_PATH).orEmpty()
+                val rawUri = intent.getStringExtra(EXTRA_MEDIA_URI).orEmpty()
+                val title = intent.getStringExtra(EXTRA_MEDIA_TITLE).orEmpty().ifBlank { "Archivo descargado" }
+                val isVideo = intent.getBooleanExtra(EXTRA_MEDIA_IS_VIDEO, false)
+                val resolvedPath = rawPath.ifBlank { rawUri }
+                if (resolvedPath.isNotBlank()) {
+                    if (!isVideo) {
+                        val existing = libraryViewModel.songs.firstOrNull {
+                            it.path == resolvedPath || it.title.equals(title, ignoreCase = true)
+                        }
+                        val songToPlay = existing ?: com.amurayada.music.data.model.Song(
+                            id = resolvedPath.hashCode().toLong(),
+                            title = title,
+                            artist = "Aura Player",
+                            album = "Descargas",
+                            duration = 0L,
+                            albumArtUri = null,
+                            path = resolvedPath,
+                            dateAdded = System.currentTimeMillis() / 1000L
+                        )
+                        playbackViewModel.playSong(songToPlay)
+                    } else {
+                        pendingSharedDownloadsNav = true
+                    }
+                }
                 intent.action = null
             }
         }

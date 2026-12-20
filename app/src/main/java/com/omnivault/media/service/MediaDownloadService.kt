@@ -137,7 +137,8 @@ class MediaDownloadService : Service() {
                         title = notifTitle,
                         progress = progressInt,
                         speed = current.speedText,
-                        indeterminate = isIndeterminate
+                        indeterminate = isIndeterminate,
+                        cancelTaskId = if (active.size == 1) current.processId else null
                     ).build()
                     promoteToForeground(notif)
                 } else if (hasObservedActiveDownload) {
@@ -150,12 +151,17 @@ class MediaDownloadService : Service() {
             universalEngine.downloadEvents.collect { event ->
                 when (event) {
                     is DownloadEvent.Completed -> {
-                        try {
-                            NotificationHelper.showCompletedNotification(
-                                this@MediaDownloadService,
-                                event.state.toDownloadItem()
-                            )
-                        } catch (_: SecurityException) {}
+                        val item = event.state.toDownloadItem()
+                        serviceScope.launch(Dispatchers.IO) {
+                            val art = NotificationHelper.loadThumbnailBitmap(item.thumbnailUrl)
+                            try {
+                                NotificationHelper.showCompletedNotification(
+                                    this@MediaDownloadService,
+                                    item,
+                                    largeIcon = art
+                                )
+                            } catch (_: SecurityException) {}
+                        }
                     }
 
                     is DownloadEvent.Failed -> {
