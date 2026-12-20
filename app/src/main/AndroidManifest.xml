@@ -92,21 +92,21 @@
         
         <!-- OmniVault Download Foreground Service -->
         <service
-            android:name="com.omnivault.media.service.MediaDownloadService"
+            android:name="com.amurayada.music.service.MediaDownloadService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <!-- OmniVault Clipboard Snaptube-style Monitor Service -->
         <service
-            android:name="com.omnivault.media.service.ClipboardMonitorService"
+            android:name="com.amurayada.music.service.ClipboardMonitorService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <!-- OmniVault Boot Receiver -->
         <receiver
-            android:name="com.omnivault.media.service.BootReceiver"
+            android:name="com.amurayada.music.service.BootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>

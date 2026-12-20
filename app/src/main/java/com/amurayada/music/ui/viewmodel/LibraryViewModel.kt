@@ -21,16 +21,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.withContext
 
-class LibraryViewModel(
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
+@HiltViewModel
+class LibraryViewModel @Inject constructor(
     application: Application,
-    private val preferencesRepository: com.amurayada.music.data.repository.PreferencesRepository =
-        com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl(application),
-    private val repository: MediaRepository = MediaRepository(application),
-    private val searchRepository: com.amurayada.music.data.repository.SearchRepository =
-        com.amurayada.music.data.repository.SearchRepositoryImpl(application.applicationContext),
-    private val mediaCleanupRepository: MediaCleanupRepository = AndroidMediaCleanupRepository(application),
-    private val filterVisibleSongsUseCase: com.amurayada.music.domain.usecase.FilterVisibleSongsUseCase =
-        com.amurayada.music.domain.usecase.FilterVisibleSongsUseCase()
+    private val preferencesRepository: com.amurayada.music.data.repository.PreferencesRepository,
+    private val repository: MediaRepository,
+    private val searchRepository: com.amurayada.music.data.repository.SearchRepository,
+    private val mediaCleanupRepository: MediaCleanupRepository,
+    private val filterVisibleSongsUseCase: com.amurayada.music.domain.usecase.FilterVisibleSongsUseCase
 ) : AndroidViewModel(application) {
     
     // Download Repository for integrating downloaded songs
@@ -60,7 +61,7 @@ class LibraryViewModel(
 
     private fun triggerLibraryUpdate() {
         if (!hasAudioPermission()) return
-        android.util.Log.d("LibraryViewModel", "triggerLibraryUpdate called, debouncing...")
+        com.amurayada.music.utils.AuraLogger.d("LibraryViewModel", "triggerLibraryUpdate called, debouncing...")
         debounceJob?.cancel()
         debounceJob = viewModelScope.launch {
             // Debounce corto de 500ms para agrupar operaciones rápidas sin perder respuesta en tiempo real
@@ -147,10 +148,10 @@ class LibraryViewModel(
         localSongs: List<Song>,
         downloadedSongs: List<Song>
     ): List<Song> {
-        return com.omnivault.media.utils.LibraryExclusionHelper.mergeSongsDeduplicated(
+        return com.amurayada.music.utils.LibraryExclusionHelper.mergeSongsDeduplicated(
             localSongs = localSongs,
             downloadedSongs = downloadedSongs,
-            keySelector = { s -> com.omnivault.media.utils.SongKey(s.id, s.title, s.path, s.fileSize) },
+            keySelector = { s -> com.amurayada.music.utils.SongKey(s.id, s.title, s.path, s.fileSize) },
             contentUriResolver = { rawPath -> mediaCleanupRepository.resolveAudioUriAndName(rawPath) }
         )
     }
@@ -187,7 +188,7 @@ class LibraryViewModel(
         private set
 
     fun hideSong(songId: Long) {
-        synchronized(com.omnivault.media.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
+        synchronized(com.amurayada.music.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
             val updated = hiddenSongIds + songId
             hiddenSongIds = updated
             preferencesRepository.setHiddenSongIds(updated)
@@ -232,7 +233,7 @@ class LibraryViewModel(
     private var pendingTagEdit: PendingTagEdit? = null
 
     fun unhideSong(songId: Long) {
-        synchronized(com.omnivault.media.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
+        synchronized(com.amurayada.music.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
             val updated = hiddenSongIds - songId
             hiddenSongIds = updated
             preferencesRepository.setHiddenSongIds(updated)
@@ -241,7 +242,7 @@ class LibraryViewModel(
     }
 
     fun unhideAllSongs() {
-        synchronized(com.omnivault.media.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
+        synchronized(com.amurayada.music.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
             val keepDeletedIds = deletedSongPaths.let { delPaths ->
                 val normDel = delPaths.mapTo(HashSet()) { it.lowercase() }
                 hiddenSongs.filter { normDel.contains(it.path.lowercase()) }.map { it.id }.toSet()
@@ -301,7 +302,7 @@ class LibraryViewModel(
     }
 
     private fun markSongDeleted(song: Song) {
-        synchronized(com.omnivault.media.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
+        synchronized(com.amurayada.music.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
             val updatedIds = hiddenSongIds + song.id
             hiddenSongIds = updatedIds
             val updatedPaths = if (song.path.isNotBlank()) deletedSongPaths + song.path else deletedSongPaths
@@ -350,7 +351,7 @@ class LibraryViewModel(
                 }
                 finalizeSongDeletion(song, context, onComplete)
             } catch (e: Exception) {
-                android.util.Log.e("LibraryViewModel", "Error eliminando canción", e)
+                com.amurayada.music.utils.AuraLogger.e("LibraryViewModel", "Error eliminando canción", e)
             }
         }
     }
@@ -374,7 +375,7 @@ class LibraryViewModel(
                         downloadDatabase.downloadDao().deleteDownloadByPath(song.path)
                     }
                 } catch (e: Exception) {
-                    android.util.Log.w("LibraryViewModel", "Error eliminando de DownloadDatabase: ${e.message}")
+                    com.amurayada.music.utils.AuraLogger.w("LibraryViewModel", "Error eliminando de DownloadDatabase: ${e.message}")
                 }
 
                 if (song.path.isNotBlank()) {
@@ -399,8 +400,8 @@ class LibraryViewModel(
                     onComplete?.invoke()
                 }
             } catch (e: Exception) {
-                android.util.Log.e("LibraryViewModel", "Error eliminando canción: ${e.message}")
-                com.omnivault.media.utils.LocalCrashLogger.logError("LibraryVM", "Error eliminando canción ${song.title}", e)
+                com.amurayada.music.utils.AuraLogger.e("LibraryViewModel", "Error eliminando canción: ${e.message}")
+                com.amurayada.music.utils.LocalCrashLogger.logError("LibraryVM", "Error eliminando canción ${song.title}", e)
                 withContext(Dispatchers.Main) {
                     onComplete?.invoke()
                 }
@@ -478,14 +479,14 @@ class LibraryViewModel(
 
     fun loadLibrary() {
         if (!hasAudioPermission()) {
-            android.util.Log.d("LibraryViewModel", "loadLibrary() skipped: audio permission not granted yet")
+            com.amurayada.music.utils.AuraLogger.d("LibraryViewModel", "loadLibrary() skipped: audio permission not granted yet")
             return
         }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             isLoading = true
             try {
-                android.util.Log.d("LibraryViewModel", "loadLibrary() starting...")
+                com.amurayada.music.utils.AuraLogger.d("LibraryViewModel", "loadLibrary() starting...")
                 
                 // Move heavy calculation to IO dispatcher
                 val result = withContext(Dispatchers.IO) {
@@ -496,19 +497,19 @@ class LibraryViewModel(
                     
                     // Get downloaded songs and combine with local
                     val downloadedSongs = downloadRepository.getDownloadedSongs()
-                    android.util.Log.d("LibraryViewModel", "Found ${downloadedSongs.size} downloaded songs")
+                    com.amurayada.music.utils.AuraLogger.d("LibraryViewModel", "Found ${downloadedSongs.size} downloaded songs")
                     
                     // Refrescar listas de exclusión desde SharedPreferences y desbloquear descargas re-descargadas
                     val (freshHiddenIds, freshDeletedPaths) = synchronized(
-                        com.omnivault.media.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK
+                        com.amurayada.music.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK
                     ) {
                         val hIds = preferencesRepository.getHiddenSongIds()
                         val dPaths = preferencesRepository.getDeletedSongPaths()
 
                         val mergedPreview = mergeSongsDeduplicated(localSongs, downloadedSongs)
-                        val reconciled = com.omnivault.media.utils.LibraryExclusionHelper.reconcileRedownloadedExclusions(
-                            mergedSongs = mergedPreview.map { com.omnivault.media.utils.SongKey(it.id, it.title, it.path, it.fileSize) },
-                            downloadedSongs = downloadedSongs.map { com.omnivault.media.utils.SongKey(it.id, it.title, it.path, it.fileSize) },
+                        val reconciled = com.amurayada.music.utils.LibraryExclusionHelper.reconcileRedownloadedExclusions(
+                            mergedSongs = mergedPreview.map { com.amurayada.music.utils.SongKey(it.id, it.title, it.path, it.fileSize) },
+                            downloadedSongs = downloadedSongs.map { com.amurayada.music.utils.SongKey(it.id, it.title, it.path, it.fileSize) },
                             deletedPaths = dPaths,
                             hiddenIds = hIds
                         )
@@ -531,7 +532,7 @@ class LibraryViewModel(
                     val allSongs = mergedAll.filter {
                         !excludedIds.contains(it.id) &&
                             (it.path.isBlank() || !excludedPathsNorm.contains(it.path.lowercase())) &&
-                            (!_filterCallRecordings || !com.omnivault.media.utils.LibraryExclusionHelper.isCallOrVoiceRecording(
+                            (!_filterCallRecordings || !com.amurayada.music.utils.LibraryExclusionHelper.isCallOrVoiceRecording(
                                 path = it.path,
                                 title = it.title,
                                 album = it.album,
@@ -544,7 +545,7 @@ class LibraryViewModel(
                     val lrcFound = HashSet<String>()
                     try {
                         val dirsToScan = linkedSetOf<java.io.File>()
-                        dirsToScan.add(com.omnivault.media.utils.StorageHelper.getOutputDirectory(true, getApplication()))
+                        dirsToScan.add(com.amurayada.music.utils.StorageHelper.getOutputDirectory(true, getApplication()))
                         allSongs.forEach { s ->
                             if (s.path.startsWith("/")) {
                                 java.io.File(s.path).parentFile?.let { dirsToScan.add(it) }
@@ -657,7 +658,7 @@ class LibraryViewModel(
                 // Update version to force UI refresh (especially images)
                 libraryVersion = System.currentTimeMillis()
                 
-                android.util.Log.d("LibraryViewModel", "loadLibrary() completed: ${songs.size} songs, ${albums.size} albums")
+                com.amurayada.music.utils.AuraLogger.d("LibraryViewModel", "loadLibrary() completed: ${songs.size} songs, ${albums.size} albums")
                 
                 // NOW fetch online playlists asynchronously
                 fetchOnlinePlaylists()
@@ -665,7 +666,7 @@ class LibraryViewModel(
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                com.omnivault.media.utils.LocalCrashLogger.logError("LibraryVM", "Error cargando biblioteca", e)
+                com.amurayada.music.utils.LocalCrashLogger.logError("LibraryVM", "Error cargando biblioteca", e)
             } finally {
                 isLoading = false
             }
@@ -678,14 +679,14 @@ class LibraryViewModel(
                  if (com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(getApplication()).isLoggedIn()) {
                      val result = searchRepository.getUserPlaylists()
                      if (result.isNotEmpty()) {
-                         android.util.Log.d("LibraryViewModel", "Loaded ${result.size} online playlists")
+                         com.amurayada.music.utils.AuraLogger.d("LibraryViewModel", "Loaded ${result.size} online playlists")
                          withContext(Dispatchers.Main) {
                              userPlaylists = result
                          }
                      }
                  }
             } catch (e: Exception) {
-                e.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("LibraryViewModel", e.message ?: "Error inesperado", e)
             }
         }
     }
@@ -800,7 +801,7 @@ class LibraryViewModel(
             downloadRepository.observeDownloadedSongs()
                 .drop(1)
                 .collect { songs ->
-                    android.util.Log.d("LibraryViewModel", "Downloads changed (size: ${songs.size}), refreshing library...")
+                    com.amurayada.music.utils.AuraLogger.d("LibraryViewModel", "Downloads changed (size: ${songs.size}), refreshing library...")
                     if (hasAudioPermission()) {
                         loadLibrary()
                     }

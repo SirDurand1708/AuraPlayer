@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -25,7 +26,7 @@ import coil.compose.AsyncImage
 import com.amurayada.music.data.model.Playlist
 import com.amurayada.music.ui.theme.LocalAuraPalette
 import com.amurayada.music.ui.viewmodel.DownloadViewModel
-import com.omnivault.media.model.MediaFormat
+import com.amurayada.music.model.MediaFormat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,7 +86,7 @@ fun YouTubePlaylistsSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            Icons.Rounded.QueueMusic,
+                            Icons.AutoMirrored.Rounded.QueueMusic,
                             contentDescription = null,
                             tint = accent,
                             modifier = Modifier.size(20.dp)
@@ -384,7 +385,7 @@ fun YouTubePlaylistsSheet(
                                                         .background(accent.copy(alpha = 0.14f)),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Icon(Icons.Rounded.QueueMusic, null, tint = accent, modifier = Modifier.size(24.dp))
+                                                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = accent, modifier = Modifier.size(24.dp))
                                                 }
                                             }
                                             Column(modifier = Modifier.weight(1f)) {

@@ -52,22 +52,22 @@ class DownloadRepositoryImpl(
                 }
             }
 
-            val engine = com.omnivault.media.downloader.UniversalDownloadEngine.getInstance(context)
+            val engine = com.amurayada.music.downloader.UniversalDownloadEngine.getInstance(context)
             val result = engine.executeDownload(
                 url = videoUrl,
-                format = com.omnivault.media.model.MediaFormat.M4A,
+                format = com.amurayada.music.model.MediaFormat.M4A,
                 processId = processId,
                 preloadedSongId = song.id
             ) { state ->
                 val mappedStatus = when (state.status) {
-                    com.omnivault.media.model.DownloadStatus.QUEUED,
-                    com.omnivault.media.model.DownloadStatus.FETCHING_METADATA,
-                    com.omnivault.media.model.DownloadStatus.PAUSED -> DownloadStatus.QUEUED
-                    com.omnivault.media.model.DownloadStatus.DOWNLOADING,
-                    com.omnivault.media.model.DownloadStatus.PROCESSING -> DownloadStatus.DOWNLOADING
-                    com.omnivault.media.model.DownloadStatus.COMPLETED -> DownloadStatus.COMPLETED
-                    com.omnivault.media.model.DownloadStatus.CANCELLED -> DownloadStatus.CANCELLED
-                    com.omnivault.media.model.DownloadStatus.ERROR -> DownloadStatus.FAILED
+                    com.amurayada.music.model.DownloadStatus.QUEUED,
+                    com.amurayada.music.model.DownloadStatus.FETCHING_METADATA,
+                    com.amurayada.music.model.DownloadStatus.PAUSED -> DownloadStatus.QUEUED
+                    com.amurayada.music.model.DownloadStatus.DOWNLOADING,
+                    com.amurayada.music.model.DownloadStatus.PROCESSING -> DownloadStatus.DOWNLOADING
+                    com.amurayada.music.model.DownloadStatus.COMPLETED -> DownloadStatus.COMPLETED
+                    com.amurayada.music.model.DownloadStatus.CANCELLED -> DownloadStatus.CANCELLED
+                    com.amurayada.music.model.DownloadStatus.ERROR -> DownloadStatus.FAILED
                 }
                 updateActiveDownload(
                     song.id,
@@ -91,7 +91,7 @@ class DownloadRepositoryImpl(
             removeActiveDownload(song.id)
 
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("DownloadRepositoryImpl", e.message ?: "Error inesperado", e)
             val failedProgress = DownloadProgress(
                 songId = song.id,
                 progress = 0f,
@@ -104,7 +104,7 @@ class DownloadRepositoryImpl(
     }
     
     override suspend fun cancelDownload(songId: Long) {
-        com.omnivault.media.downloader.UniversalDownloadEngine.getInstance(context)
+        com.amurayada.music.downloader.UniversalDownloadEngine.getInstance(context)
             .cancelDownload("song_$songId")
         val cancelledProgress = DownloadProgress(
             songId = songId,
@@ -226,12 +226,12 @@ class DownloadRepositoryImpl(
                 for (entity in entities) {
                     val path = entity.localPath ?: continue
                     if (!fileExists(path)) {
-                        android.util.Log.i("DownloadRepo", "🗑️ Removing ghost download (file not found): ${entity.title}")
+                        com.amurayada.music.utils.AuraLogger.i("DownloadRepo", "🗑️ Removing ghost download (file not found): ${entity.title}")
                         downloadDao.deleteDownloadById(entity.songId)
                     }
                 }
             } catch (e: Exception) {
-                android.util.Log.e("DownloadRepo", "Error validating downloads", e)
+                com.amurayada.music.utils.AuraLogger.e("DownloadRepo", "Error validating downloads", e)
             }
         }
     }

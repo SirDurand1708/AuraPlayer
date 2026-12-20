@@ -1,5 +1,8 @@
 package com.amurayada.music.ui.viewmodel
 
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
 import android.app.Application
 import android.net.Uri
 import androidx.activity.result.IntentSenderRequest
@@ -11,10 +14,10 @@ import com.amurayada.music.data.repository.MediaCleanupRepository
 import com.amurayada.music.data.repository.PreferencesRepository
 import com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl
 import com.amurayada.music.data.repository.SingleVideoDeleteResult
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.model.SortOption
-import com.omnivault.media.utils.FilenameStandardizer
-import com.omnivault.media.utils.PlaylistBackupManager
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.model.SortOption
+import com.amurayada.music.utils.FilenameStandardizer
+import com.amurayada.music.utils.PlaylistBackupManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -99,10 +102,11 @@ private fun parseVideoDurationSeconds(dur: String): Long {
     }
 }
 
-class VideosViewModel(
+@HiltViewModel
+class VideosViewModel @Inject constructor(
     application: Application,
-    private val preferencesRepository: PreferencesRepository = SharedPreferencesRepositoryImpl(application),
-    private val mediaCleanupRepository: MediaCleanupRepository = AndroidMediaCleanupRepository(application)
+    private val preferencesRepository: PreferencesRepository,
+    private val mediaCleanupRepository: MediaCleanupRepository
 ) : AndroidViewModel(application) {
 
     private val _rawVideos = MutableStateFlow<List<DownloadItem>>(emptyList())
@@ -266,13 +270,13 @@ class VideosViewModel(
                                 id = "db_video_${entity.songId}",
                                 url = entity.youtubeUrl,
                                 title = entity.title,
-                                format = com.omnivault.media.model.MediaFormat.MP4_1080,
-                                platform = com.omnivault.media.model.PlatformType.fromUrl(entity.youtubeUrl),
+                                format = com.amurayada.music.model.MediaFormat.MP4_1080,
+                                platform = com.amurayada.music.model.PlatformType.fromUrl(entity.youtubeUrl),
                                 progress = 100,
                                 speedText = "Descargado",
-                                status = com.omnivault.media.model.DownloadStatus.COMPLETED,
+                                status = com.amurayada.music.model.DownloadStatus.COMPLETED,
                                 localFilePath = path,
-                                fileSizeFormatted = com.omnivault.media.utils.StorageHelper.formatFileSize(entity.fileSize),
+                                fileSizeFormatted = com.amurayada.music.utils.StorageHelper.formatFileSize(entity.fileSize),
                                 fileSizeBytes = entity.fileSize,
                                 durationFormatted = durFormatted,
                                 thumbnailUrl = entity.thumbnailUrl ?: path,
@@ -303,7 +307,7 @@ class VideosViewModel(
                     pruneMissingVideosFromPlaylists(merged.mapTo(HashSet()) { it.id })
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("VideosViewModel", e.message ?: "Error inesperado", e)
             } finally {
                 _isLoading.value = false
             }
@@ -509,7 +513,7 @@ class VideosViewModel(
                 }
                 _videoPlaylists.value = parsed
             } catch (e: Exception) {
-                e.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("VideosViewModel", e.message ?: "Error inesperado", e)
             }
         }
     }
@@ -541,7 +545,7 @@ class VideosViewModel(
                     }
                     PlaylistBackupManager.saveBackup(getApplication(), "video_playlists.json", serialized)
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    com.amurayada.music.utils.AuraLogger.w("VideosViewModel", e.message ?: "Error inesperado", e)
                 }
             }
         }

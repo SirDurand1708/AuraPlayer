@@ -61,7 +61,7 @@ import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.amurayada.music.ui.viewmodel.VideoPlaylist
 import com.amurayada.music.ui.viewmodel.VideosViewModel
-import com.omnivault.media.model.DownloadItem
+import com.amurayada.music.model.DownloadItem
 import java.io.File
 
 internal fun shareVideoItem(context: Context, video: DownloadItem) {

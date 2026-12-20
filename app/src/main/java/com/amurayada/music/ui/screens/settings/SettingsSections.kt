@@ -51,7 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.amurayada.music.ui.viewmodel.SettingsViewModel
-import com.omnivault.media.utils.LocalCrashLogger
+import com.amurayada.music.utils.LocalCrashLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

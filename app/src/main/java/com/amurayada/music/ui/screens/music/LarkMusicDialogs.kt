@@ -435,7 +435,7 @@ internal fun LarkMusicDialogsHost(
     songForDetails?.let { song ->
         val fmtLabel = resolveAudioFormatLabel(song)
         val durLabel = if (song.duration > 0L) com.amurayada.music.ui.screens.nowplaying.formatDuration(song.duration) else "Desconocida"
-        val sizeLabel = if (song.fileSize > 0L) com.omnivault.media.utils.StorageHelper.formatFileSize(song.fileSize) else "No disponible"
+        val sizeLabel = if (song.fileSize > 0L) com.amurayada.music.utils.StorageHelper.formatFileSize(song.fileSize) else "No disponible"
         AlertDialog(
             onDismissRequest = onClearSongForDetails,
             title = { Text("Detalles del archivo", fontWeight = FontWeight.Bold) },

@@ -41,10 +41,10 @@ import coil.compose.AsyncImage
 import com.amurayada.music.data.model.Song
 import com.amurayada.music.ui.components.auraPressFeedback
 import com.amurayada.music.ui.viewmodel.DownloadViewModel
-import com.omnivault.media.downloader.UniversalDownloadState
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.model.DownloadStatus
-import com.omnivault.media.model.MediaFormat
+import com.amurayada.music.downloader.UniversalDownloadState
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.model.DownloadStatus
+import com.amurayada.music.model.MediaFormat
 
 @Composable
 fun OmniVaultDownloaderScreen(
@@ -507,7 +507,7 @@ fun OmniVaultDownloaderScreen(
                         value = urlInput,
                         onValueChange = {
                             downloadViewModel.urlInput.value = it
-                            val multi = com.omnivault.media.utils.UrlUtils.extractAllUrlsFromText(it)
+                            val multi = com.amurayada.music.utils.UrlUtils.extractAllUrlsFromText(it)
                             if (multi.size > 1) {
                                 downloadViewModel.batchUrls.value = multi
                             } else if (downloadViewModel.batchUrls.value.isNotEmpty()) {
@@ -624,7 +624,7 @@ fun OmniVaultDownloaderScreen(
                     exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
                 ) {
                     detectedClipboardUrl?.let { clipUrl ->
-                        val platformLabel = com.omnivault.media.utils.UrlUtils.detectPlatformName(clipUrl)
+                        val platformLabel = com.amurayada.music.utils.UrlUtils.detectPlatformName(clipUrl)
                         val bannerText = if (platformLabel != null) {
                             "$platformLabel detectado • Toca para analizar"
                         } else {

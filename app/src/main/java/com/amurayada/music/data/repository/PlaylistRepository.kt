@@ -3,7 +3,7 @@ package com.amurayada.music.data.repository
 import android.content.Context
 import com.amurayada.music.data.model.Playlist
 import com.amurayada.music.domain.repository.PlaylistStoreRepository
-import com.omnivault.media.utils.PlaylistBackupManager
+import com.amurayada.music.utils.PlaylistBackupManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -82,7 +82,7 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                             _playlists.value = loadedPlaylists + inMemoryNew
                         }
                     } catch (e: Exception) {
-                        e.printStackTrace()
+                        com.amurayada.music.utils.AuraLogger.w("PlaylistRepository", e.message ?: "Error inesperado", e)
                     }
                 }
             }
@@ -121,7 +121,7 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                     }
                     PlaylistBackupManager.saveBackup(context, "playlists.json", serialized)
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    com.amurayada.music.utils.AuraLogger.w("PlaylistRepository", e.message ?: "Error inesperado", e)
                 }
             }
         }
@@ -336,7 +336,7 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 }
             } catch (e: Exception) {
                 try { destFile.delete() } catch (_: Exception) {}
-                e.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("PlaylistRepository", e.message ?: "Error inesperado", e)
                 null
             }
         }

@@ -8,7 +8,11 @@ import com.amurayada.music.domain.usecase.ManagePlaylistsUseCase
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-class PlaylistViewModel(
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
+@HiltViewModel
+class PlaylistViewModel @Inject constructor(
     private val managePlaylistsUseCase: ManagePlaylistsUseCase
 ) : ViewModel() {
     constructor(repository: PlaylistStoreRepository) : this(ManagePlaylistsUseCase(repository))

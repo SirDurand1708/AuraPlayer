@@ -57,7 +57,7 @@ object AudioEffectsManager {
                 }
                 _bandLevels.value = levelsMap
             } catch (e: Exception) {
-                android.util.Log.w("AudioEffectsManager", "No se pudieron leer niveles guardados: ${e.message}")
+                com.amurayada.music.utils.AuraLogger.w("AudioEffectsManager", "No se pudieron leer niveles guardados: ${e.message}")
             }
         }
     }
@@ -76,7 +76,7 @@ object AudioEffectsManager {
                 }
             }
         } catch (e: Exception) {
-            android.util.Log.w("AudioEffectsManager", "Equalizer no soportado por DSP: ${e.message}")
+            com.amurayada.music.utils.AuraLogger.w("AudioEffectsManager", "Equalizer no soportado por DSP: ${e.message}")
         }
 
         // 2. Bass Boost independiente
@@ -90,7 +90,7 @@ object AudioEffectsManager {
                 } catch (_: Exception) {}
             }
         } catch (e: Exception) {
-            android.util.Log.w("AudioEffectsManager", "BassBoost no soportado por DSP: ${e.message}")
+            com.amurayada.music.utils.AuraLogger.w("AudioEffectsManager", "BassBoost no soportado por DSP: ${e.message}")
         }
 
         // 3. Virtualizer independiente
@@ -104,7 +104,7 @@ object AudioEffectsManager {
                 } catch (_: Exception) {}
             }
         } catch (e: Exception) {
-            android.util.Log.w("AudioEffectsManager", "Virtualizer no soportado por DSP: ${e.message}")
+            com.amurayada.music.utils.AuraLogger.w("AudioEffectsManager", "Virtualizer no soportado por DSP: ${e.message}")
         }
 
         // 4. Loudness Enhancer (Super Volumen hasta 300%) independiente
@@ -114,7 +114,7 @@ object AudioEffectsManager {
                 applyGain(_volumeBoost.value)
             }
         } catch (e: Exception) {
-            android.util.Log.w("AudioEffectsManager", "LoudnessEnhancer no soportado por DSP: ${e.message}")
+            com.amurayada.music.utils.AuraLogger.w("AudioEffectsManager", "LoudnessEnhancer no soportado por DSP: ${e.message}")
         }
     }
 
@@ -128,7 +128,7 @@ object AudioEffectsManager {
                 loudnessEnhancer?.setTargetGain(gainInMb)
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("AudioEffectsManager", e.message ?: "Error inesperado", e)
         }
     }
 
@@ -164,7 +164,7 @@ object AudioEffectsManager {
         try {
             equalizer?.setBandLevel(band.toShort(), level.toShort())
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("AudioEffectsManager", e.message ?: "Error inesperado", e)
         }
         
         // Persist
@@ -179,7 +179,7 @@ object AudioEffectsManager {
         try {
             bassBoost?.setStrength(strength.toShort())
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("AudioEffectsManager", e.message ?: "Error inesperado", e)
         }
         context.getSharedPreferences("equalizer_prefs", Context.MODE_PRIVATE)
             .edit().putInt("bass_boost", strength).apply()
@@ -190,7 +190,7 @@ object AudioEffectsManager {
         try {
             virtualizer?.setStrength(strength.toShort())
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("AudioEffectsManager", e.message ?: "Error inesperado", e)
         }
         context.getSharedPreferences("equalizer_prefs", Context.MODE_PRIVATE)
             .edit().putInt("virtualizer", strength).apply()
@@ -252,7 +252,7 @@ object AudioEffectsManager {
             context.getSharedPreferences("equalizer_prefs", Context.MODE_PRIVATE)
                 .edit().putString("levels", json.toString()).apply()
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("AudioEffectsManager", e.message ?: "Error inesperado", e)
         }
     }
     

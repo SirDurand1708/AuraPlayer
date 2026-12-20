@@ -1,8 +1,8 @@
 package com.amurayada.music.ui.viewmodel
 
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.model.MediaFormat
-import com.omnivault.media.model.SortOption
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.model.MediaFormat
+import com.amurayada.music.model.SortOption
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

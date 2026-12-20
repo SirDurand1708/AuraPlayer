@@ -1,4 +1,4 @@
-﻿package com.amurayada.music
+package com.amurayada.music
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -139,7 +139,7 @@ fun MusicPlayerApp(
     // Tracker de Navegación para Depuración
     LaunchedEffect(navController) {
         navController.addOnDestinationChangedListener { _, destination, _ ->
-            android.util.Log.d("Navigation", "Cambio de Destino: ${destination.route}")
+            com.amurayada.music.utils.AuraLogger.d("Navigation", "Cambio de Destino: ${destination.route}")
         }
     }
     
@@ -498,22 +498,22 @@ fun MusicPlayerApp(
                                         onClick = {
                                             val currentRouteTemplate = navController.currentBackStackEntry?.destination?.route
                                             
-                                            android.util.Log.d("NavigationDebug", "--------------------------------------")
-                                            android.util.Log.d("NavigationDebug", "Clicked: ${item.title} (target: ${item.route})")
-                                            android.util.Log.d("NavigationDebug", "Current Route: $currentRouteTemplate")
-                                            android.util.Log.d("NavigationDebug", "Is Highlighted (selected): $selected")
+                                            com.amurayada.music.utils.AuraLogger.d("NavigationDebug", "--------------------------------------")
+                                            com.amurayada.music.utils.AuraLogger.d("NavigationDebug", "Clicked: ${item.title} (target: ${item.route})")
+                                            com.amurayada.music.utils.AuraLogger.d("NavigationDebug", "Current Route: $currentRouteTemplate")
+                                            com.amurayada.music.utils.AuraLogger.d("NavigationDebug", "Is Highlighted (selected): $selected")
                                             
                                             if (selected) {
-                                                android.util.Log.d("NavigationDebug", "Action: TAP-TO-RESET/POP")
+                                                com.amurayada.music.utils.AuraLogger.d("NavigationDebug", "Action: TAP-TO-RESET/POP")
                                                 if (currentRouteTemplate != item.route) {
-                                                    android.util.Log.d("NavigationDebug", "Popping back to root: ${item.route}")
+                                                    com.amurayada.music.utils.AuraLogger.d("NavigationDebug", "Popping back to root: ${item.route}")
                                                     navController.popBackStack(item.route, inclusive = false)
                                                 } else if (item.route == Screen.Search.route) {
-                                                    android.util.Log.d("NavigationDebug", "Clearing search results at root")
+                                                    com.amurayada.music.utils.AuraLogger.d("NavigationDebug", "Clearing search results at root")
                                                     searchViewModel.clearSearch()
                                                 }
                                             } else {
-                                                android.util.Log.d("NavigationDebug", "Action: CROSS-TAB NAVIGATE to ${item.route}")
+                                                com.amurayada.music.utils.AuraLogger.d("NavigationDebug", "Action: CROSS-TAB NAVIGATE to ${item.route}")
                                                 
                                                 // Manejo específico para Inicio (destino inicial)
                                                 if (item.route == Screen.Home.route) {

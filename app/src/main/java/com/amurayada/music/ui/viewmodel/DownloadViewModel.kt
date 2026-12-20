@@ -8,16 +8,16 @@ import com.amurayada.music.data.database.DownloadDatabase
 import com.amurayada.music.data.model.DownloadProgress
 import com.amurayada.music.data.model.DownloadStatus as AppDownloadStatus
 import com.amurayada.music.data.model.Song
-import com.omnivault.media.downloader.MediaExtractor
-import com.omnivault.media.downloader.MediaPreview
-import com.omnivault.media.downloader.UniversalDownloadEngine
-import com.omnivault.media.downloader.UniversalDownloadState
-import com.omnivault.media.downloader.UniversalMediaMetadata
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.model.DownloadStatus
-import com.omnivault.media.model.MediaFormat
-import com.omnivault.media.model.PlatformType
-import com.omnivault.media.service.MediaDownloadService
+import com.amurayada.music.downloader.MediaExtractor
+import com.amurayada.music.downloader.MediaPreview
+import com.amurayada.music.downloader.UniversalDownloadEngine
+import com.amurayada.music.downloader.UniversalDownloadState
+import com.amurayada.music.downloader.UniversalMediaMetadata
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.model.DownloadStatus
+import com.amurayada.music.model.MediaFormat
+import com.amurayada.music.model.PlatformType
+import com.amurayada.music.service.MediaDownloadService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,22 +27,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
-class DownloadViewModel(
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
+@HiltViewModel
+class DownloadViewModel @Inject constructor(
     application: Application,
-    private val preferencesRepository: com.amurayada.music.data.repository.PreferencesRepository =
-        com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl(application),
-    private val downloadDao: com.amurayada.music.data.database.DownloadDao =
-        DownloadDatabase.getDatabase(application).downloadDao(),
-    private val downloadRepository: com.amurayada.music.data.repository.DownloadRepository =
-        com.amurayada.music.data.repository.DownloadRepositoryImpl(application, downloadDao),
-    private val manageYouTubeSessionUseCase: com.amurayada.music.domain.usecase.ManageYouTubeSessionUseCase =
-        com.amurayada.music.domain.usecase.ManageYouTubeSessionUseCase(
-            com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(application)
-        ),
-    private val filterMissingPlaylistUrlsUseCase: com.amurayada.music.domain.usecase.FilterMissingPlaylistUrlsUseCase =
-        com.amurayada.music.domain.usecase.FilterMissingPlaylistUrlsUseCase(
-            normalizeUrl = { com.omnivault.media.utils.UrlUtils.normalizeMediaUrl(it) }
-        )
+    private val preferencesRepository: com.amurayada.music.data.repository.PreferencesRepository,
+    private val downloadDao: com.amurayada.music.data.database.DownloadDao,
+    private val downloadRepository: com.amurayada.music.data.repository.DownloadRepository,
+    private val manageYouTubeSessionUseCase: com.amurayada.music.domain.usecase.ManageYouTubeSessionUseCase,
+    private val filterMissingPlaylistUrlsUseCase: com.amurayada.music.domain.usecase.FilterMissingPlaylistUrlsUseCase
 ) : AndroidViewModel(application) {
 
     sealed interface YtPlaylistsUiState {
@@ -128,7 +123,7 @@ class DownloadViewModel(
                         raw.matches(Regex("^[a-zA-Z0-9_-]{11}$")) -> "https://www.youtube.com/watch?v=$raw"
                         else -> return@mapNotNull null
                     }
-                    val norm = com.omnivault.media.utils.UrlUtils.normalizeMediaUrl(url)
+                    val norm = com.amurayada.music.utils.UrlUtils.normalizeMediaUrl(url)
                     YtPlaylistTrackItem(
                         song = song,
                         url = url,
@@ -183,7 +178,7 @@ class DownloadViewModel(
     val analyzeTimeoutMessage = MutableStateFlow<String?>(null)
     val batchUrls = MutableStateFlow<List<String>>(emptyList())
     val hybridPlaylistPromptUrl = MutableStateFlow<String?>(null)
-    val playlistEntries = MutableStateFlow<List<com.omnivault.media.downloader.PlaylistEntryPreview>>(emptyList())
+    val playlistEntries = MutableStateFlow<List<com.amurayada.music.downloader.PlaylistEntryPreview>>(emptyList())
     val isExtractingPlaylist = MutableStateFlow(false)
     val duplicateWarning = MutableStateFlow<Pair<String, MediaFormat>?>(null)
     val lastQueuedUrl = MutableStateFlow<String?>(null)
@@ -202,7 +197,7 @@ class DownloadViewModel(
             try {
                 val toAutoResume = universalEngine.restorePersistedQueueOnStartup()
                 if (toAutoResume.isNotEmpty()) {
-                    com.omnivault.media.utils.NotificationHelper.createNotificationChannels(getApplication())
+                    com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
                     toAutoResume.forEach { item ->
                         val fmt = MediaFormat.entries.firstOrNull { it.name == item.formatName } ?: MediaFormat.MP3_320
                         if (!MediaDownloadService.startDownload(getApplication(), item.url, fmt, item.processId)) {
@@ -211,7 +206,7 @@ class DownloadViewModel(
                     }
                 }
             } catch (e: Exception) {
-                com.omnivault.media.utils.LocalCrashLogger.logError("DownloadVM", "Error restaurando cola persistida", e)
+                com.amurayada.music.utils.LocalCrashLogger.logError("DownloadVM", "Error restaurando cola persistida", e)
             }
         }
     }
@@ -339,7 +334,7 @@ class DownloadViewModel(
         analyzeTimeoutMessage.value = null
         hybridPlaylistPromptUrl.value = null
 
-        val allExtracted = com.omnivault.media.utils.UrlUtils.extractAllUrlsFromText(trimmed)
+        val allExtracted = com.amurayada.music.utils.UrlUtils.extractAllUrlsFromText(trimmed)
         if (allExtracted.size > 1) {
             batchUrls.value = allExtracted
             mediaPreview.value = null
@@ -350,19 +345,19 @@ class DownloadViewModel(
 
         val singleUrl = allExtracted.firstOrNull() ?: trimmed
 
-        if (!forceSingleVideo && !forcePlaylist && com.omnivault.media.utils.UrlUtils.isHybridPlaylistUrl(singleUrl)) {
+        if (!forceSingleVideo && !forcePlaylist && com.amurayada.music.utils.UrlUtils.isHybridPlaylistUrl(singleUrl)) {
             hybridPlaylistPromptUrl.value = singleUrl
             isAnalyzing.value = false
             return
         }
 
-        if (forcePlaylist || com.omnivault.media.utils.UrlUtils.isDirectPlaylistUrl(singleUrl)) {
+        if (forcePlaylist || com.amurayada.music.utils.UrlUtils.isDirectPlaylistUrl(singleUrl)) {
             extractPlaylist(singleUrl)
             return
         }
 
         val targetUrl = if (forceSingleVideo) {
-            com.omnivault.media.utils.UrlUtils.normalizeMediaUrl(singleUrl)
+            com.amurayada.music.utils.UrlUtils.normalizeMediaUrl(singleUrl)
         } else {
             singleUrl
         }
@@ -469,7 +464,7 @@ class DownloadViewModel(
             } catch (_: CancellationException) {
                 universalEngine.cancelAnalysisProcess(processId)
             } catch (e: Exception) {
-                e.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("DownloadViewModel", e.message ?: "Error inesperado", e)
                 analyzeTimeoutMessage.value = "No se pudo obtener la vista previa a tiempo. Puedes descargar directo."
             } finally {
                 if (activeAnalyzeProcessId == processId) {
@@ -531,7 +526,7 @@ class DownloadViewModel(
 
     private fun dispatchSingleDownload(trimmed: String, format: MediaFormat) {
         lastQueuedUrl.value = trimmed
-        com.omnivault.media.utils.NotificationHelper.createNotificationChannels(getApplication())
+        com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
 
         if (!MediaDownloadService.startDownload(getApplication(), trimmed, format)) {
             universalEngine.enqueueDownload(trimmed, format)
@@ -552,7 +547,7 @@ class DownloadViewModel(
         if (unique.isEmpty()) return
 
         viewModelScope.launch {
-            com.omnivault.media.utils.NotificationHelper.createNotificationChannels(getApplication())
+            com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
             // Calcular una sola vez el set de URLs ya descargadas y activas (evita O(N*M) escaneos SQLite)
             val downloadedSet = if (skipDuplicates) {
                 withContext(Dispatchers.IO) { universalEngine.getDownloadedNormalizedUrls(!format.isAudio) }
@@ -564,7 +559,7 @@ class DownloadViewModel(
                         it.status == DownloadStatus.DOWNLOADING ||
                         it.status == DownloadStatus.PROCESSING
                 }
-                .map { com.omnivault.media.utils.UrlUtils.normalizeMediaUrl(it.url) }
+                .map { com.amurayada.music.utils.UrlUtils.normalizeMediaUrl(it.url) }
                 .toHashSet()
 
             val filterResult = filterMissingPlaylistUrlsUseCase(
@@ -602,7 +597,7 @@ class DownloadViewModel(
                 it.status == DownloadStatus.ERROR || it.status == DownloadStatus.PAUSED
             }
             if (targets.isEmpty()) return@launch
-            com.omnivault.media.utils.NotificationHelper.createNotificationChannels(getApplication())
+            com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
             for (item in targets) {
                 withContext(Dispatchers.IO) { universalEngine.removePersistedQueueItem(item.processId) }
                 if (!MediaDownloadService.startDownload(getApplication(), item.url, item.format)) {
@@ -658,7 +653,7 @@ class DownloadViewModel(
                 val all = downloadDao.getAllDownloads().first()
                 all.forEach { downloadDao.deleteDownloadById(it.songId) }
             } catch (e: Exception) {
-                e.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("DownloadViewModel", e.message ?: "Error inesperado", e)
             }
         }
     }

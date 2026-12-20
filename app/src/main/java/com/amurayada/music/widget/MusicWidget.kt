@@ -253,7 +253,7 @@ class MusicWidget : GlanceAppWidget() {
                 null
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("MusicWidget", e.message ?: "Error inesperado", e)
             null
         }
     }

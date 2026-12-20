@@ -8,7 +8,7 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import com.amurayada.music.utils.AuraLogger as Log
 import java.util.Calendar
 
 class HeadphoneUsageMonitor(private val context: Context, private val onPauseRequest: () -> Unit) {
@@ -210,7 +210,7 @@ class HeadphoneUsageMonitor(private val context: Context, private val onPauseReq
         try {
             context.unregisterReceiver(headsetReceiver)
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("HeadphoneUsageMonitor", e.message ?: "Error inesperado", e)
         }
         handler.removeCallbacksAndMessages(null)
     }

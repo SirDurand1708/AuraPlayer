@@ -47,7 +47,7 @@ object ArtistResultParser {
             
             // STRICT VERIFICATION: Must have "Artist" type OR subscriber count
             if (!isVerifiedArtist(subtitleRuns)) {
-                android.util.Log.d("ArtistParser", "Skipping non-verified: $name ($browseId)")
+                com.amurayada.music.utils.AuraLogger.d("ArtistParser", "Skipping non-verified: $name ($browseId)")
                 return null
             }
             
@@ -66,7 +66,7 @@ object ArtistResultParser {
             )
             
         } catch (e: Exception) {
-            android.util.Log.e("ArtistParser", "Error parsing artist", e)
+            com.amurayada.music.utils.AuraLogger.e("ArtistParser", "Error parsing artist", e)
             return null
         }
     }

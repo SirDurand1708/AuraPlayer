@@ -1,7 +1,7 @@
 package com.amurayada.music.ui.components
 
 import android.net.Uri
-import android.util.Log
+import com.amurayada.music.utils.AuraLogger as Log
 import android.view.TextureView
 import android.view.ViewGroup
 import android.widget.FrameLayout

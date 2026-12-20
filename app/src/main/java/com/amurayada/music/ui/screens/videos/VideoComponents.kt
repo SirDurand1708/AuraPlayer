@@ -1,4 +1,4 @@
-﻿package com.amurayada.music.ui.screens.videos
+package com.amurayada.music.ui.screens.videos
 
 import android.app.Activity
 import android.content.Context
@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -47,10 +48,10 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.amurayada.music.ui.viewmodel.VideoPlaylist
 import com.amurayada.music.ui.viewmodel.VideosViewModel
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.model.SortOption
-import com.omnivault.media.utils.BulkMediaStandardizer
-import com.omnivault.media.utils.StandardizeCandidate
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.model.SortOption
+import com.amurayada.music.utils.BulkMediaStandardizer
+import com.amurayada.music.utils.StandardizeCandidate
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -346,7 +347,7 @@ internal fun VideoOptionsMenu(
         if (onAddToPlaylist != null) {
             DropdownMenuItem(
                 text = { Text("Añadir a playlist") },
-                leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, contentDescription = null) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
                 onClick = { onDismiss(); onAddToPlaylist() }
             )
         }

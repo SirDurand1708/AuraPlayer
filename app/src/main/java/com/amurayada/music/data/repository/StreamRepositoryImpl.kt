@@ -69,7 +69,7 @@ class StreamRepositoryImpl : StreamRepository {
 
             null
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("StreamRepositoryImpl", e.message ?: "Error inesperado", e)
             null
         }
     }
@@ -87,7 +87,7 @@ class StreamRepositoryImpl : StreamRepository {
     private suspend fun searchFallbackVideo(song: Song): Pair<String, Long>? = withContext(Dispatchers.IO) {
         try {
             val query = "${song.title} ${song.artist} official video"
-            android.util.Log.d("StreamRepo", "Buscando video de respaldo para: $query")
+            com.amurayada.music.utils.AuraLogger.d("StreamRepo", "Buscando video de respaldo para: $query")
             
             val service = ServiceList.YouTube
             val searchExtractor = service.getSearchExtractor(query)
@@ -138,7 +138,7 @@ class StreamRepositoryImpl : StreamRepository {
                 .firstOrNull()?.first
 
             if (bestVideoItem != null) {
-                android.util.Log.d("StreamRepo", "Found fallback video: ${bestVideoItem.name} (${bestVideoItem.url})")
+                com.amurayada.music.utils.AuraLogger.d("StreamRepo", "Found fallback video: ${bestVideoItem.name} (${bestVideoItem.url})")
                 val extractor = service.getStreamExtractor(bestVideoItem.url) as StreamExtractor
                 extractor.fetchPage()
                 
@@ -149,7 +149,7 @@ class StreamRepositoryImpl : StreamRepository {
             }
             null
         } catch (e: Exception) {
-            android.util.Log.e("StreamRepo", "Fallback search failed", e)
+            com.amurayada.music.utils.AuraLogger.e("StreamRepo", "Fallback search failed", e)
             null
         }
     }
@@ -183,7 +183,7 @@ class StreamRepositoryImpl : StreamRepository {
     override suspend fun getVideoStreamUrl(song: Song): Pair<String, Long>? = withContext(Dispatchers.IO) {
         try {
             if (!song.path.startsWith("http")) {
-                android.util.Log.d("StreamRepo", "Archivo local, sin stream de video disponible")
+                com.amurayada.music.utils.AuraLogger.d("StreamRepo", "Archivo local, sin stream de video disponible")
                 return@withContext null
             }
 
@@ -193,7 +193,7 @@ class StreamRepositoryImpl : StreamRepository {
                 return@withContext cachedVideo.value
             }
 
-            android.util.Log.d("StreamRepo", "Obteniendo stream de video para: ${song.path}")
+            com.amurayada.music.utils.AuraLogger.d("StreamRepo", "Obteniendo stream de video para: ${song.path}")
 
             val service = ServiceList.YouTube
             val extractor = service.getStreamExtractor(song.path) as StreamExtractor
@@ -202,7 +202,7 @@ class StreamRepositoryImpl : StreamRepository {
             val uploader = extractor.uploaderName ?: ""
             val title = extractor.name ?: ""
             if (uploader.endsWith("- Topic") || title.contains("Official Audio", ignoreCase = true)) {
-                android.util.Log.d("StreamRepo", "Video es imagen estática (Topic: '$uploader', Titulo: '$title'). Intentando búsqueda de respaldo...")
+                com.amurayada.music.utils.AuraLogger.d("StreamRepo", "Video es imagen estática (Topic: '$uploader', Titulo: '$title'). Intentando búsqueda de respaldo...")
                 val fallback = searchFallbackVideo(song)
                 if (fallback != null) {
                     synchronized(videoStreamCache) {
@@ -230,7 +230,7 @@ class StreamRepositoryImpl : StreamRepository {
             }
             pair
         } catch (e: Exception) {
-            android.util.Log.e("StreamRepo", "Fallo al obtener stream de video, intentando respaldo", e)
+            com.amurayada.music.utils.AuraLogger.e("StreamRepo", "Fallo al obtener stream de video, intentando respaldo", e)
             searchFallbackVideo(song)
         }
     }

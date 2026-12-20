@@ -80,30 +80,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
     }
     
     // Helper to force high-resolution thumbnails
-    private fun forceHighResThumbnail(url: String?): String {
-        if (url == null) return ""
-        var result = url
-        
-        // Handle standard YouTube thumbnails
-        if (result.contains("default.jpg")) {
-            result = result.replace("hqdefault.jpg", "maxresdefault.jpg")
-            result = result.replace("mqdefault.jpg", "maxresdefault.jpg")
-            result = result.replace("sddefault.jpg", "maxresdefault.jpg")
-            if (!result.contains("maxresdefault.jpg")) {
-                 result = result.replace("default.jpg", "maxresdefault.jpg")
-            }
-        }
-        
-        // Handle query parameters (e.g. =w120-h120)
-        if (result.contains(Regex("=[whs]\\d+"))) {
-            result = result.replace(Regex("=[whs]\\d+(-[wh]\\d+)*"), "=w540-h540")
-        }
-        
-        // Handle path segments (e.g. /s120/)
-        result = result.replace(Regex("/[whs]\\d+(-[wh]\\d+)*/"), "/s540/")
-        
-        return result
-    }
+    private fun forceHighResThumbnail(url: String?): String = SearchJsonHelpers.forceHighResThumbnail(url)
 
     override suspend fun search(query: String): SearchResult = withContext(Dispatchers.IO) {
         coroutineScope {
@@ -133,7 +110,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
         
         val startTime = System.currentTimeMillis()
         try {
-            android.util.Log.d("SearchDebug", "Searching SONGS for: $query")
+            com.amurayada.music.utils.AuraLogger.d("SearchDebug", "Searching SONGS for: $query")
             // Use SimpMusic filter params for better accuracy
             val allSongs = searchYtmDirect(query, SearchFilter.FILTER_SONG.param)
                 .filterIsInstance<Song>()
@@ -143,10 +120,10 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 songCache[query] = CacheEntry(allSongs, System.currentTimeMillis())
                 trimCache(songCache)
             }
-            android.util.Log.d("SearchDebug", "Songs found: ${allSongs.size} (unfiltered) in ${System.currentTimeMillis() - startTime}ms")
+            com.amurayada.music.utils.AuraLogger.d("SearchDebug", "Songs found: ${allSongs.size} (unfiltered) in ${System.currentTimeMillis() - startTime}ms")
             allSongs
         } catch (e: Exception) {
-            android.util.Log.e("SearchDebug", "Song search failed", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchDebug", "Song search failed", e)
             emptyList()
         }
     }
@@ -159,7 +136,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
         
         val startTime = System.currentTimeMillis()
         try {
-            android.util.Log.d("SearchDebug", "Searching ARTISTS for: $query")
+            com.amurayada.music.utils.AuraLogger.d("SearchDebug", "Searching ARTISTS for: $query")
             // Use SimpMusic filter params for better accuracy
             val allArtists = searchYtmDirect(query, SearchFilter.FILTER_ARTIST.param)
                 .filterIsInstance<Artist>()
@@ -187,7 +164,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                         )
                     prefetchScope.launch {
                         try {
-                            android.util.Log.d("SearchRepository", "Prefetching artist: ${topArtist.name}")
+                            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Prefetching artist: ${topArtist.name}")
                             getArtistDetails(topArtist.path)
                         } catch (e: Exception) {
                             // Ignore prefetch errors
@@ -195,10 +172,10 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                     }
                 }
             }
-            android.util.Log.d("SearchDebug", "Artists found: ${sortedArtists.size} (filtered from ${allArtists.size}) in ${System.currentTimeMillis() - startTime}ms")
+            com.amurayada.music.utils.AuraLogger.d("SearchDebug", "Artists found: ${sortedArtists.size} (filtered from ${allArtists.size}) in ${System.currentTimeMillis() - startTime}ms")
             sortedArtists
         } catch (e: Exception) {
-            android.util.Log.e("SearchDebug", "Artist search failed", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchDebug", "Artist search failed", e)
             emptyList()
         }
     }
@@ -211,7 +188,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
         
         val startTime = System.currentTimeMillis()
         try {
-            android.util.Log.d("SearchDebug", "Searching ALBUMS for: $query")
+            com.amurayada.music.utils.AuraLogger.d("SearchDebug", "Searching ALBUMS for: $query")
             // Use SimpMusic filter params for better accuracy
             val allAlbums = searchYtmDirect(query, SearchFilter.FILTER_ALBUM.param)
                 .filterIsInstance<Album>()
@@ -221,10 +198,10 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 albumCache[query] = CacheEntry(allAlbums, System.currentTimeMillis())
                 trimCache(albumCache)
             }
-            android.util.Log.d("SearchDebug", "Albums found: ${allAlbums.size} (unfiltered) in ${System.currentTimeMillis() - startTime}ms")
+            com.amurayada.music.utils.AuraLogger.d("SearchDebug", "Albums found: ${allAlbums.size} (unfiltered) in ${System.currentTimeMillis() - startTime}ms")
             allAlbums
         } catch (e: Exception) {
-            android.util.Log.e("SearchDebug", "Album search failed", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchDebug", "Album search failed", e)
             emptyList()
         }
     }
@@ -237,7 +214,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
         
         val startTime = System.currentTimeMillis()
         try {
-            android.util.Log.d("SearchDebug", "Searching PLAYLISTS for: $query")
+            com.amurayada.music.utils.AuraLogger.d("SearchDebug", "Searching PLAYLISTS for: $query")
             // Use Community Playlists filter as it covers most user searches
             val allPlaylists = searchYtmDirect(query, SearchFilter.FILTER_COMMUNITY_PLAYLIST.param)
                 .filterIsInstance<com.amurayada.music.data.model.Playlist>()
@@ -247,10 +224,10 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 playlistCache[query] = CacheEntry(allPlaylists, System.currentTimeMillis())
                 trimCache(playlistCache)
             }
-            android.util.Log.d("SearchDebug", "Playlists found: ${allPlaylists.size} (unfiltered) in ${System.currentTimeMillis() - startTime}ms")
+            com.amurayada.music.utils.AuraLogger.d("SearchDebug", "Playlists found: ${allPlaylists.size} (unfiltered) in ${System.currentTimeMillis() - startTime}ms")
             allPlaylists
         } catch (e: Exception) {
-            android.util.Log.e("SearchDebug", "Playlist search failed", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchDebug", "Playlist search failed", e)
             emptyList()
         }
     }
@@ -259,14 +236,14 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
         // Check cache first
         val cached = artistDetailsCache[url]
         if (isCacheValid(cached)) {
-            android.util.Log.d("SearchRepository", "Returning artist details from cache: $url")
+            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Returning artist details from cache: $url")
             return@withContext cached!!.data
         }
 
         try {
             // Extract channel ID from URL
             val channelId = url.substringAfter("/channel/").substringBefore("?").substringBefore("/")
-            android.util.Log.d("SearchRepository", "Fetching YTM artist for channel ID: $channelId")
+            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Fetching YTM artist for channel ID: $channelId")
             
             // Try to get artist info from YouTube Music innertube API
             val artistData = fetchYouTubeMusicArtist(channelId)
@@ -278,7 +255,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 artistData
             } else {
                 // Fallback to search if innertube fails
-                android.util.Log.d("SearchRepository", "Innertube failed, falling back to search")
+                com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Innertube failed, falling back to search")
                 val searchResult = search(channelId)
                 ArtistDetails(
                     Artist(channelId.hashCode().toLong(), channelId, 0, 0, url),
@@ -288,7 +265,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 )
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("SearchRepositoryImpl", e.message ?: "Error inesperado", e)
             ArtistDetails(
                 Artist(0, "Error: ${e.message}", 0, 0, ""),
                 emptyList(),
@@ -342,18 +319,18 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             val response = client.newCall(request).execute()
             
             if (!response.isSuccessful) {
-                android.util.Log.e("SearchRepository", "YTM API error: ${response.code}")
+                com.amurayada.music.utils.AuraLogger.e("SearchRepository", "YTM API error: ${response.code}")
                 response.close()
                 return null
             }
             
             val responseString = response.body?.string() ?: ""
-            android.util.Log.d("SearchRepository", "YTM API response length: ${responseString.length}")
+            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "YTM API response length: ${responseString.length}")
             
             return parseYouTubeMusicArtistResponse(responseString, channelId)
             
         } catch (e: Exception) {
-            android.util.Log.e("SearchRepository", "Error fetching YTM artist", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchRepository", "Error fetching YTM artist", e)
             return null
         }
     }
@@ -404,7 +381,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 }
             }
             
-            android.util.Log.d("SearchRepository", "Parsed artist: $artistName, subscribers: $subscriberCount")
+            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Parsed artist: $artistName, subscribers: $subscriberCount")
             
             val artist = Artist(
                 id = channelId.hashCode().toLong(),
@@ -440,7 +417,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                         ?.optJSONArray("runs")?.optJSONObject(0)?.optString("text")
                         ?: ""
                     
-                    android.util.Log.d("SearchRepository", "Processing shelf: $shelfTitle")
+                    com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Processing shelf: $shelfTitle")
                     
                     val shelfContents = (musicShelfRenderer ?: musicCarouselShelfRenderer)?.optJSONArray("contents")
                     
@@ -489,12 +466,12 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 }
             }
             
-            android.util.Log.d("SearchRepository", "Total YTM: ${allSongs.size} songs, ${allAlbums.size} albums, ${allSingles.size} singles")
+            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Total YTM: ${allSongs.size} songs, ${allAlbums.size} albums, ${allSingles.size} singles")
             
             return ArtistDetails(artist, allSongs, allAlbums, allSingles)
             
         } catch (e: Exception) {
-            android.util.Log.e("SearchRepository", "Error parsing YTM response", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchRepository", "Error parsing YTM response", e)
             return null
         }
     }
@@ -533,7 +510,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             }
             
             if (videoId.isEmpty()) {
-                android.util.Log.w("ParseMusicListItem", "No videoId found for: $title")
+                com.amurayada.music.utils.AuraLogger.w("ParseMusicListItem", "No videoId found for: $title")
                 return null
             }
             
@@ -628,7 +605,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             }
             
             if (browseId.isEmpty()) {
-                // android.util.Log.w("ParseTwoRowItem", "No browseId found for album: $title")
+                // com.amurayada.music.utils.AuraLogger.w("ParseTwoRowItem", "No browseId found for album: $title")
                 return null
             }
             
@@ -711,7 +688,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
         // Check cache first
         val cached = albumDetailsCache[url]
         if (isCacheValid(cached)) {
-            android.util.Log.d("SearchRepository", "Returning album details from cache: $url")
+            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Returning album details from cache: $url")
             return@withContext cached!!.data
         }
 
@@ -736,7 +713,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                     // "Liked Music" requires authentication
                     val authHeaders = YouTubeMusicClient.getAuthHeaders()
                     if (authHeaders.isEmpty() || authHeaders["Cookie"].isNullOrEmpty()) {
-                        android.util.Log.w("SearchRepository", "Liked Music requires authentication. User not logged in.")
+                        com.amurayada.music.utils.AuraLogger.w("SearchRepository", "Liked Music requires authentication. User not logged in.")
                         return@withContext emptyList()
                     }
                     browseId = "VLLM" // Browse ID for Liked Music
@@ -746,7 +723,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                     browseId = url
                 }
                 
-                android.util.Log.d("SearchRepository", "Fetching YTM album/playlist for browse ID: $browseId params: $params")
+                com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Fetching YTM album/playlist for browse ID: $browseId params: $params")
                 
                 val songs = fetchYouTubeMusicAlbum(browseId, params)
                 if (songs.isNotEmpty()) {
@@ -758,7 +735,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 
                 // If VLLM returned empty, user might not be logged in or have no liked songs
                 if (browseId == "VLLM") {
-                    android.util.Log.w("SearchRepository", "Liked Music returned empty. User may not be logged in or has no liked songs.")
+                    com.amurayada.music.utils.AuraLogger.w("SearchRepository", "Liked Music returned empty. User may not be logged in or has no liked songs.")
                     return@withContext emptyList()
                 }
             }
@@ -770,7 +747,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             if (!cleanUrl.startsWith("http")) {
                 // Skip fallback for auth-only playlists
                 if (cleanUrl == "VLLM" || cleanUrl == "LM") {
-                    android.util.Log.w("SearchRepository", "Cannot fallback for Liked Music - requires YTM authentication")
+                    com.amurayada.music.utils.AuraLogger.w("SearchRepository", "Cannot fallback for Liked Music - requires YTM authentication")
                     return@withContext emptyList()
                 }
                 
@@ -786,7 +763,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             }
             
             cleanUrl = cleanUrl.replace("music.youtube.com", "www.youtube.com")
-            android.util.Log.d("SearchRepository", "Fallback using NewPipe with URL: $cleanUrl")
+            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Fallback using NewPipe with URL: $cleanUrl")
             
             val service = ServiceList.YouTube
             val playlistExtractor = service.getPlaylistExtractor(cleanUrl)
@@ -809,7 +786,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 )
             }
         } catch (e: Exception) {
-            android.util.Log.e("SearchRepository", "Fallback failed for $url", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchRepository", "Fallback failed for $url", e)
             emptyList()
         }
     }
@@ -851,7 +828,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             val authHeaders = YouTubeMusicClient.getAuthHeaders()
             val cookies = authHeaders["Cookie"] ?: ""
             val authorization = authHeaders["Authorization"] ?: ""
-            android.util.Log.d("SearchRepository", "Auth state: isLoggedIn=${YouTubeMusicClient.isLoggedIn()}, hasCookies=${cookies.isNotEmpty()}, hasAuth=${authorization.isNotEmpty()}")
+            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Auth state: isLoggedIn=${YouTubeMusicClient.isLoggedIn()}, hasCookies=${cookies.isNotEmpty()}, hasAuth=${authorization.isNotEmpty()}")
             
             val request = okhttp3.Request.Builder()
                 .url(apiUrl)
@@ -879,16 +856,16 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             val responseBody = response.body?.string() ?: ""
             
             if (!response.isSuccessful) {
-                android.util.Log.e("SearchRepository", "YTM Album API error: ${response.code} for browseId: $browseId")
-                android.util.Log.e("SearchRepository", "Response: $responseBody")
+                com.amurayada.music.utils.AuraLogger.e("SearchRepository", "YTM Album API error: ${response.code} for browseId: $browseId")
+                com.amurayada.music.utils.AuraLogger.e("SearchRepository", "Response: $responseBody")
             } else if (responseBody.contains("error")) {
-                 android.util.Log.e("SearchRepository", "YTM Album API returned error in body: $responseBody")
+                 com.amurayada.music.utils.AuraLogger.e("SearchRepository", "YTM Album API returned error in body: $responseBody")
             }
             
             return responseBody
             
         } catch (e: Exception) {
-            android.util.Log.e("SearchRepository", "Error fetching YTM album", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchRepository", "Error fetching YTM album", e)
             return ""
         }
     }
@@ -923,7 +900,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                             ?.optString("browseId", "") ?: ""
                         if (browseId.startsWith("UC")) {
                             albumArtist = run?.optString("text") ?: albumArtist
-                            android.util.Log.d("AlbumParse", "Found artist in strapline: $albumArtist")
+                            com.amurayada.music.utils.AuraLogger.d("AlbumParse", "Found artist in strapline: $albumArtist")
                             break
                         }
                     }
@@ -938,7 +915,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                             ?.optString("browseId", "") ?: ""
                         if (browseId.startsWith("UC")) {
                             albumArtist = run?.optString("text") ?: albumArtist
-                            android.util.Log.d("AlbumParse", "Found artist in subtitle: $albumArtist")
+                            com.amurayada.music.utils.AuraLogger.d("AlbumParse", "Found artist in subtitle: $albumArtist")
                             break
                         }
                     }
@@ -959,7 +936,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                                 !text.contains("EP", ignoreCase = true) &&
                                 text != " • ") {
                                 albumArtist = text
-                                android.util.Log.d("AlbumParse", "Found artist via fallback: $albumArtist")
+                                com.amurayada.music.utils.AuraLogger.d("AlbumParse", "Found artist via fallback: $albumArtist")
                                 break
                             }
                         }
@@ -986,7 +963,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 }
             }
             
-            android.util.Log.d("SearchRepository", "Parsed album: $albumName by $albumArtist")
+            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Parsed album: $albumName by $albumArtist")
             
             // 2. Find Tracks (recursively find all musicResponsiveListItemRenderer)
             val trackItems = findAllJSONObjects(json, "musicResponsiveListItemRenderer")
@@ -1087,14 +1064,14 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 }
             }
             
-            android.util.Log.d("SearchRepository", "Parsed ${songs.size} tracks from album")
+            com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Parsed ${songs.size} tracks from album")
             
             // Fail-safe for "Moods" / Categories
             // If we found NO songs, but we see a grid of items (playlists), this is likely a Category page.
             if (songs.isEmpty()) {
                 val gridItems = findAllJSONObjects(json, "gridRenderer")
                 if (gridItems.isNotEmpty()) {
-                    android.util.Log.d("SearchRepository", "No songs found but Grid detected. Trying to fetch first playlist from category.")
+                    com.amurayada.music.utils.AuraLogger.d("SearchRepository", "No songs found but Grid detected. Trying to fetch first playlist from category.")
                     
                     // Try to find the first playlist browse endpoint
                     var firstPlaylistBrowseId: String? = null
@@ -1121,7 +1098,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                     }
                     
                     if (firstPlaylistBrowseId != null) {
-                        android.util.Log.d("SearchRepository", "Auto-redirecting to first playlist: $firstPlaylistBrowseId")
+                        com.amurayada.music.utils.AuraLogger.d("SearchRepository", "Auto-redirecting to first playlist: $firstPlaylistBrowseId")
                         // Recursive call to fetch the playlist content
                         return parseYouTubeMusicAlbumResponse(
                             fetchYouTubeMusicAlbumRawJson(firstPlaylistBrowseId)
@@ -1131,77 +1108,22 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             }
             
         } catch (e: Exception) {
-            android.util.Log.e("SearchRepository", "Error parsing YTM album response", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchRepository", "Error parsing YTM album response", e)
         }
         
         return songs
     }
     
     // Helper to recursively find a JSONObject by key
-    private fun findJSONObject(json: org.json.JSONObject, key: String): org.json.JSONObject? {
-        if (json.has(key)) return json.optJSONObject(key)
-        
-        val keys = json.keys()
-        while (keys.hasNext()) {
-            val nextKey = keys.next()
-            val value = json.opt(nextKey)
-            
-            if (value is org.json.JSONObject) {
-                val found = findJSONObject(value, key)
-                if (found != null) return found
-            } else if (value is org.json.JSONArray) {
-                for (i in 0 until value.length()) {
-                    val item = value.optJSONObject(i)
-                    if (item != null) {
-                        val found = findJSONObject(item, key)
-                        if (found != null) return found
-                    }
-                }
-            }
-        }
-        return null
-    }
+    private fun findJSONObject(json: org.json.JSONObject, key: String): org.json.JSONObject? =
+        SearchJsonHelpers.findJSONObject(json, key)
 
     // Helper to recursively find ALL JSONObjects by key
-    private fun findAllJSONObjects(json: org.json.JSONObject, key: String): List<org.json.JSONObject> {
-        val results = mutableListOf<org.json.JSONObject>()
-        
-        if (json.has(key)) {
-            val obj = json.optJSONObject(key)
-            if (obj != null) results.add(obj)
-        }
-        
-        val keys = json.keys()
-        while (keys.hasNext()) {
-            val nextKey = keys.next()
-            val value = json.opt(nextKey)
-            
-            if (value is org.json.JSONObject) {
-                results.addAll(findAllJSONObjects(value, key))
-            } else if (value is org.json.JSONArray) {
-                for (i in 0 until value.length()) {
-                    val item = value.optJSONObject(i)
-                    if (item != null) {
-                        results.addAll(findAllJSONObjects(item, key))
-                    }
-                }
-            }
-        }
-        return results
-    }
+    private fun findAllJSONObjects(json: org.json.JSONObject, key: String): List<org.json.JSONObject> =
+        SearchJsonHelpers.findAllJSONObjects(json, key)
     
-    private fun parseDuration(durationStr: String): Long {
-        try {
-            val parts = durationStr.split(":")
-            return when (parts.size) {
-                2 -> (parts[0].toInt() * 60 + parts[1].toInt()) * 1000L
-                3 -> (parts[0].toInt() * 3600 + parts[1].toInt() * 60 + parts[2].toInt()) * 1000L
-                else -> 0L
-            }
-        } catch (e: Exception) {
-            return 0L
-        }
-    }
+    private fun parseDuration(durationStr: String): Long =
+        SearchJsonHelpers.parseDuration(durationStr)
     
     // Implementation of search suggestions
     override suspend fun getSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
@@ -1234,11 +1156,11 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             // If we have very few sections, maybe auto-load next page?
             // For now, just return what we have (usually 3-4 sections + quick picks)
             if (sections.isEmpty()) {
-                 android.util.Log.w("SearchRepository", "Home returned empty sections")
+                 com.amurayada.music.utils.AuraLogger.w("SearchRepository", "Home returned empty sections")
             }
             sections
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("SearchRepositoryImpl", e.message ?: "Error inesperado", e)
             emptyList()
         }
     }
@@ -1334,7 +1256,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
              return parseHomeResponseRobust(responseString)
 
         } catch (e: Exception) {
-            android.util.Log.e("SearchRepository", "Error fetching Home", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchRepository", "Error fetching Home", e)
             return Pair(emptyList(), null)
         }
     }
@@ -1408,7 +1330,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             }
             
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("SearchRepositoryImpl", e.message ?: "Error inesperado", e)
         }
         
         return Pair(sections, continuationToken)
@@ -1635,7 +1557,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             val response = client.newCall(request).execute()
             
             if (!response.isSuccessful) {
-                android.util.Log.e("SearchRepository", "YTM Direct API error: ${response.code}")
+                com.amurayada.music.utils.AuraLogger.e("SearchRepository", "YTM Direct API error: ${response.code}")
                 response.close()
                 return emptyList()
             }
@@ -1644,7 +1566,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             return parseYtmSearchResponse(responseString)
             
         } catch (e: Exception) {
-            android.util.Log.e("SearchRepository", "Error in direct YTM search", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchRepository", "Error in direct YTM search", e)
             return emptyList()
         }
     }
@@ -1675,7 +1597,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                     ?.optJSONObject("sectionListRenderer")?.optJSONArray("contents")
             }
 
-            android.util.Log.d("SearchDump", "JSON Response Length: ${jsonString.length}. Contents found: ${contents != null}")
+            com.amurayada.music.utils.AuraLogger.d("SearchDump", "JSON Response Length: ${jsonString.length}. Contents found: ${contents != null}")
             
             if (contents != null) {
                 for (i in 0 until contents.length()) {
@@ -1913,7 +1835,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                                     // This kills 90-minute interviews/concerts
                                     val MAX_SONG_DURATION_MS = 20 * 60 * 1000L
                                     if (durationMs > MAX_SONG_DURATION_MS) {
-                                        android.util.Log.d("SearchParse", "Skipping LONG ITEM ($durationMs ms): $title")
+                                        com.amurayada.music.utils.AuraLogger.d("SearchParse", "Skipping LONG ITEM ($durationMs ms): $title")
                                         continue
                                     }
                                     
@@ -1963,7 +1885,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
                 }
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("SearchRepositoryImpl", e.message ?: "Error inesperado", e)
         }
         return results
     }
@@ -2085,7 +2007,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             return@withContext playlists
             
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("SearchRepositoryImpl", e.message ?: "Error inesperado", e)
             return@withContext emptyList()
         }
     }
@@ -2167,7 +2089,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             
             return@withContext sections
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("SearchRepositoryImpl", e.message ?: "Error inesperado", e)
             return@withContext null
         }
     }
@@ -2227,7 +2149,7 @@ class SearchRepositoryImpl(private val context: android.content.Context) : Searc
             val file = java.io.File(context.cacheDir, "home_cache.json")
             file.writeText(jsonArray.toString())
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("SearchRepositoryImpl", e.message ?: "Error inesperado", e)
         }
     }
 }

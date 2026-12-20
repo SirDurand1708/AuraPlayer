@@ -1,4 +1,4 @@
-﻿package com.amurayada.music.ui.screens.videos
+package com.amurayada.music.ui.screens.videos
 
 import android.app.Activity
 import android.content.Context
@@ -47,10 +47,10 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.amurayada.music.ui.viewmodel.VideoPlaylist
 import com.amurayada.music.ui.viewmodel.VideosViewModel
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.model.SortOption
-import com.omnivault.media.utils.BulkMediaStandardizer
-import com.omnivault.media.utils.StandardizeCandidate
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.model.SortOption
+import com.amurayada.music.utils.BulkMediaStandardizer
+import com.amurayada.music.utils.StandardizeCandidate
 import kotlinx.coroutines.launch
 import java.io.File
 

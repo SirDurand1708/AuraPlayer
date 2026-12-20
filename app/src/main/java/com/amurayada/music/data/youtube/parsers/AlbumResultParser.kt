@@ -72,7 +72,7 @@ object AlbumResultParser {
             )
             
         } catch (e: Exception) {
-            android.util.Log.e("AlbumParser", "Error parsing album", e)
+            com.amurayada.music.utils.AuraLogger.e("AlbumParser", "Error parsing album", e)
             return null
         }
     }

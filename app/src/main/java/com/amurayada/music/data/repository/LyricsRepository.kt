@@ -2,7 +2,7 @@ package com.amurayada.music.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Log
+import com.amurayada.music.utils.AuraLogger as Log
 import com.amurayada.music.data.model.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

@@ -3,7 +3,7 @@ package com.amurayada.music.data.repository
 import android.content.IntentSender
 import android.net.Uri
 import com.amurayada.music.data.model.Song
-import com.omnivault.media.model.DownloadItem
+import com.amurayada.music.model.DownloadItem
 import kotlinx.coroutines.flow.Flow
 
 sealed interface DuplicateDeletionResult {

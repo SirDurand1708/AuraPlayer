@@ -13,8 +13,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.amurayada.music.ui.viewmodel.DownloadViewModel
-import com.omnivault.media.downloader.PlaylistEntryPreview
-import com.omnivault.media.model.MediaFormat
+import com.amurayada.music.downloader.PlaylistEntryPreview
+import com.amurayada.music.model.MediaFormat
 
 @Composable
 internal fun DownloadDialogsHost(

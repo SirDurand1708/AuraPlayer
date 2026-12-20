@@ -5,7 +5,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class HandsFreeViewModel : ViewModel() {
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
+@HiltViewModel
+class HandsFreeViewModel @Inject constructor() : ViewModel() {
 
     private val _isHandsFreeMode = MutableStateFlow(false)
     val isHandsFreeMode: StateFlow<Boolean> = _isHandsFreeMode.asStateFlow()

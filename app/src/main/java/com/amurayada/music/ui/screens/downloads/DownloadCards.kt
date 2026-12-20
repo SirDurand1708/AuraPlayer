@@ -1,4 +1,4 @@
-﻿package com.amurayada.music.ui.screens.downloads
+package com.amurayada.music.ui.screens.downloads
 
 import android.content.Context
 import android.content.Intent
@@ -27,9 +27,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.amurayada.music.ui.components.auraPressFeedback
 import com.amurayada.music.data.model.Song
-import com.omnivault.media.downloader.UniversalDownloadState
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.model.DownloadStatus
+import com.amurayada.music.downloader.UniversalDownloadState
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.model.DownloadStatus
 
 @Composable
 fun FormatChip(

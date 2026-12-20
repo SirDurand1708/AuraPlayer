@@ -13,4 +13,13 @@
     <string name="volume_title">VOLUMEN</string>
     <string name="super_volume_title">SUPER VOLUMEN</string>
     <string name="close_label">Cerrar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_retry">Reintentar</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="settings_library_section">Biblioteca</string>
+    <string name="settings_listening_recap">Resumen de escucha</string>
+    <string name="settings_time_capsule">Cápsula del tiempo</string>
+    <string name="downloads_empty_title">Sin descargas recientes</string>
+    <string name="downloads_paste_hint">Pega un enlace para descargar audio o video</string>
 </resources>

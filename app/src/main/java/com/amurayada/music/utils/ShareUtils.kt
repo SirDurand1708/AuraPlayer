@@ -36,7 +36,7 @@ object ShareUtils {
                 context.startActivity(Intent.createChooser(shareIntent, "Compartir canción"))
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("ShareUtils", e.message ?: "Error inesperado", e)
         }
     }
 }

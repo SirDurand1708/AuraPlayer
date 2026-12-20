@@ -1,14 +1,14 @@
 {
-  "version": "2.2.0",
-  "version_code": 420,
+  "version": "2.3.0",
+  "version_code": 430,
   "release_date": "2026-12-20",
-  "title": "Aura Player v2.2.0 — Arquitectura modular, Hilt, R8 y blindaje profesional",
-  "changelog": "🏗️ v2.2.0: Arquitectura Clean Architecture + MVVM con módulo puro Kotlin (:domain), inyección de dependencias con Hilt, ofuscación R8/ProGuard reforzada con eliminación automática de logs de depuración en release, AuraLogger con censura de datos sensibles, análisis estático Detekt, prueba de interfaz Compose, migración de ActivityResult API en MainActivity, limpieza de nulabilidad en MediaExtractor, eliminación de DownloadsScreen obsoleto, UpdateManager simplificado e integración de Resumen de escucha y Cápsula del tiempo en Ajustes.",
+  "title": "Aura Player v2.3.0 — Etapas 4 a 7: arquitectura limpia, Hilt total, tests e i18n",
+  "changelog": "🚀 v2.3.0: Unificación de paquetes bajo com.amurayada.music (preservando applicationId para actualizaciones limpias), división modular de los 5 archivos más grandes, los 9 ViewModels migrados a @HiltViewModel, unificación total de logs en AuraLogger con censura de datos sensibles, eliminación de printStackTrace(), 5 nuevas suites de pruebas unitarias para flujos críticos, soporte bilingüe ES/EN en strings.xml y limpieza de iconos/APIs de UI obsoletas.",
   "android": {
-    "version": "2.2.0",
-    "version_code": 420,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.2.0/AuraPlayer-v2.2.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.2.0/AuraPlayer-v2.2.0-universal.apk",
+    "version": "2.3.0",
+    "version_code": 430,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.3.0/AuraPlayer-v2.3.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.3.0/AuraPlayer-v2.3.0-universal.apk",
     "min_version_code": 201
   }
 }

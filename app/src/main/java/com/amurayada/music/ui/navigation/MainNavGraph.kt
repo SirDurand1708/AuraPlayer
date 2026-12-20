@@ -1,4 +1,4 @@
-﻿package com.amurayada.music.ui.navigation
+package com.amurayada.music.ui.navigation
 
 import android.content.IntentSender
 import android.net.Uri
@@ -679,7 +679,7 @@ internal fun MainNavGraph(
                         onOpenYouTubeLogin = { clearCookies ->
                             navController.navigate(Screen.YouTubeLogin.createRoute(clearCookies))
                         },
-                        onPlayMedia = { item: com.omnivault.media.model.DownloadItem ->
+                        onPlayMedia = { item: com.amurayada.music.model.DownloadItem ->
                             if (!item.format.isAudio) {
                                 navController.navigate(Screen.VideoPlayer.createRoute(item.localFilePath ?: item.url, item.title))
                             } else {
@@ -811,12 +811,12 @@ internal fun MainNavGraph(
                                         try {
                                             onRequestPermission(albumId, title, artist, imageUri, e.userAction.actionIntent.intentSender)
                                         } catch (ex: Exception) {
-                                            ex.printStackTrace()
+                                            com.amurayada.music.utils.AuraLogger.w("MainNavGraph", ex.message ?: "Error inesperado", ex)
                                         }
                                     } else {
                                         val msg = e.message ?: "Error al actualizar"
                                         android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
-                                        e.printStackTrace()
+                                        com.amurayada.music.utils.AuraLogger.w("MainNavGraph", e.message ?: "Error inesperado", e)
                                     }
                                 }
                             }

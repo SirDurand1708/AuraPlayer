@@ -55,7 +55,7 @@ class MusicApplication : Application(), ImageLoaderFactory {
         kotlinx.coroutines.SupervisorJob() +
             kotlinx.coroutines.Dispatchers.IO +
             kotlinx.coroutines.CoroutineExceptionHandler { _, throwable ->
-                com.omnivault.media.utils.LocalCrashLogger.logError(
+                com.amurayada.music.utils.LocalCrashLogger.logError(
                     "MusicApplication",
                     "Error no controlado en applicationScope",
                     throwable
@@ -64,7 +64,7 @@ class MusicApplication : Application(), ImageLoaderFactory {
     )
 
     fun clearImageCache() {
-        android.util.Log.d("MusicApplication", "Clearing image cache...")
+        com.amurayada.music.utils.AuraLogger.d("MusicApplication", "Clearing image cache...")
         val loader = coil.Coil.imageLoader(this)
         loader.memoryCache?.clear()
         applicationScope.launch {
@@ -72,7 +72,7 @@ class MusicApplication : Application(), ImageLoaderFactory {
                 loader.diskCache?.clear()
             } catch (_: Exception) {}
         }
-        android.util.Log.d("MusicApplication", "Image cache cleared!")
+        com.amurayada.music.utils.AuraLogger.d("MusicApplication", "Image cache cleared!")
     }
     
     companion object {
@@ -88,13 +88,13 @@ class MusicApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        com.omnivault.media.utils.LocalCrashLogger.init(this)
+        com.amurayada.music.utils.LocalCrashLogger.init(this)
         
         // 0. Initialize notification channels for background downloads and playback
         try {
-            com.omnivault.media.utils.NotificationHelper.createNotificationChannels(this)
+            com.amurayada.music.utils.NotificationHelper.createNotificationChannels(this)
         } catch (e: Exception) {
-            android.util.Log.e("MusicApp", "Failed to create notification channels", e)
+            com.amurayada.music.utils.AuraLogger.e("MusicApp", "Failed to create notification channels", e)
         }
 
         // 0.1 Initialize YouTube Music Client (SharedPreferences for visitorData persistence)
@@ -123,7 +123,7 @@ class MusicApplication : Application(), ImageLoaderFactory {
                     .head() // Lightweight HEAD request
                     .build()
                 client.newCall(request).execute().close()
-                android.util.Log.d("MusicApp", "Network Warmed Up!")
+                com.amurayada.music.utils.AuraLogger.d("MusicApp", "Network Warmed Up!")
             } catch (e: Exception) {
                 // Ignore
             }
@@ -163,7 +163,7 @@ class MusicApplication : Application(), ImageLoaderFactory {
             val lastUpdate = prefs.getLong(KEY_LAST_UPDATE_MS, 0L)
             val now = System.currentTimeMillis()
             if (!force && !isLegacyVersion && lastUpdate > 0L && (now - lastUpdate) < SEVEN_DAYS_MS) {
-                android.util.Log.d("MusicApp", "yt-dlp update skipped (v=$installedVer, < 7 days)")
+                com.amurayada.music.utils.AuraLogger.d("MusicApp", "yt-dlp update skipped (v=$installedVer, < 7 days)")
                 return@withContext null
             }
 
@@ -181,15 +181,15 @@ class MusicApplication : Application(), ImageLoaderFactory {
             val status = try {
                 ytdl.updateYoutubeDL(this@MusicApplication, preferredChannel)
             } catch (primaryErr: Exception) {
-                android.util.Log.w("MusicApp", "yt-dlp $preferredChannel failed, trying $fallbackChannel: ${primaryErr.message}")
+                com.amurayada.music.utils.AuraLogger.w("MusicApp", "yt-dlp $preferredChannel failed, trying $fallbackChannel: ${primaryErr.message}")
                 ytdl.updateYoutubeDL(this@MusicApplication, fallbackChannel)
             }
             prefs.edit().putLong(KEY_LAST_UPDATE_MS, now).apply()
-            android.util.Log.i("MusicApp", "yt-dlp update status: $status (prev=$installedVer)")
+            com.amurayada.music.utils.AuraLogger.i("MusicApp", "yt-dlp update status: $status (prev=$installedVer)")
             status
         } catch (e: Exception) {
-            android.util.Log.w("MusicApp", "yt-dlp update failed: ${e.message}")
-            com.omnivault.media.utils.LocalCrashLogger.logError("MusicApp", "Error actualizando motor yt-dlp", e)
+            com.amurayada.music.utils.AuraLogger.w("MusicApp", "yt-dlp update failed: ${e.message}")
+            com.amurayada.music.utils.LocalCrashLogger.logError("MusicApp", "Error actualizando motor yt-dlp", e)
             null
         }
     }
@@ -209,9 +209,9 @@ class MusicApplication : Application(), ImageLoaderFactory {
             service.contentCountry = myCountry
             service.localization = myLanguage
             */
-            android.util.Log.d("MusicApp", "NewPipe Init Complete (Localization handled in Direct API)")
+            com.amurayada.music.utils.AuraLogger.d("MusicApp", "NewPipe Init Complete (Localization handled in Direct API)")
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("MusicApplication", e.message ?: "Error inesperado", e)
         }
     }
 }

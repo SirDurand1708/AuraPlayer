@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -45,10 +46,10 @@ import com.amurayada.music.data.model.Song
 import com.amurayada.music.ui.viewmodel.LibraryViewModel
 import com.amurayada.music.ui.viewmodel.PlaylistViewModel
 import com.amurayada.music.ui.viewmodel.SettingsViewModel
-import com.omnivault.media.data.LocalMediaScanner
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.utils.BulkMediaStandardizer
-import com.omnivault.media.utils.StandardizeCandidate
+import com.amurayada.music.data.LocalMediaScanner
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.utils.BulkMediaStandardizer
+import com.amurayada.music.utils.StandardizeCandidate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -423,9 +424,9 @@ fun SettingsScreen(
                         onCheckedChange = {
                             settingsViewModel.setClipboardMonitorEnabled(it)
                             if (it) {
-                                com.omnivault.media.service.ClipboardMonitorService.startService(context)
+                                com.amurayada.music.service.ClipboardMonitorService.startService(context)
                             } else {
-                                com.omnivault.media.service.ClipboardMonitorService.stopService(context)
+                                com.amurayada.music.service.ClipboardMonitorService.stopService(context)
                             }
                         }
                     )
@@ -520,7 +521,7 @@ fun SettingsScreen(
                         SettingsItem(
                             title = "Deshacer último estandarizado",
                             subtitle = "Revertir ${lastStandardizedUndoBatch.size} archivos renombrados",
-                            icon = Icons.Rounded.Undo,
+                            icon = Icons.AutoMirrored.Rounded.Undo,
                             onClick = {
                                 val undoBatch = lastStandardizedUndoBatch
                                 lastStandardizedUndoBatch = emptyList()

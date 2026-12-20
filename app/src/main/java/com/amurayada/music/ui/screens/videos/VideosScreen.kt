@@ -1,4 +1,4 @@
-﻿package com.amurayada.music.ui.screens.videos
+package com.amurayada.music.ui.screens.videos
 
 import android.app.Activity
 import android.content.Context
@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -48,10 +49,10 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.amurayada.music.ui.viewmodel.VideoPlaylist
 import com.amurayada.music.ui.viewmodel.VideosViewModel
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.model.SortOption
-import com.omnivault.media.utils.BulkMediaStandardizer
-import com.omnivault.media.utils.StandardizeCandidate
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.model.SortOption
+import com.amurayada.music.utils.BulkMediaStandardizer
+import com.amurayada.music.utils.StandardizeCandidate
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -282,7 +283,7 @@ fun VideosScreen(
                     prefsRepo.setVideoGridView(next)
                 }) {
                     Icon(
-                        imageVector = if (isGridView) Icons.Rounded.ViewList else Icons.Rounded.GridView,
+                        imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
                         contentDescription = if (isGridView) "Vista en lista" else "Vista en cuadrícula",
                         tint = VideoTextPrimary
                     )
@@ -301,7 +302,7 @@ fun VideosScreen(
                     ) {
                         DropdownMenuItem(
                             text = { Text("Ordenar videos") },
-                            leadingIcon = { Icon(Icons.Rounded.Sort, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null) },
                             onClick = {
                                 showHeaderMenu = false
                                 showSortDialog = true
@@ -548,7 +549,7 @@ fun VideosScreen(
                         },
                         modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(Icons.Rounded.PlaylistAdd, contentDescription = "Añadir a playlist", tint = VideoNeonCyan)
+                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = "Añadir a playlist", tint = VideoNeonCyan)
                     }
                     IconButton(
                         onClick = {

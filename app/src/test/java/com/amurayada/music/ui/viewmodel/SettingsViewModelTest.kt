@@ -7,8 +7,8 @@ import com.amurayada.music.data.repository.FakePreferencesRepository
 import com.amurayada.music.data.repository.MediaCleanupRepository
 import com.amurayada.music.data.repository.ReleaseInfo
 import com.amurayada.music.data.repository.UpdateRepository
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.model.MediaFormat
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.model.MediaFormat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -63,7 +63,7 @@ class SettingsViewModelTest {
     @Test
     fun `theme mode updates state and persists`() {
         val prefs = FakePreferencesRepository()
-        val vm = SettingsViewModel(prefs, FakeMediaCleanupRepository(), FakeUpdateRepository(Result.failure(RuntimeException("unused"))), currentVersion = "2.5.61")
+        val vm = SettingsViewModel(prefs, FakeMediaCleanupRepository(), FakeUpdateRepository(Result.failure(RuntimeException("unused"))), null, null, currentVersion = "2.5.61")
 
         assertEquals("system", vm.themeMode.value)
         assertNull(vm.isDarkThemeOverride.value)
@@ -81,7 +81,7 @@ class SettingsViewModelTest {
     @Test
     fun `clipboard monitor and short audio filter persist via repository`() {
         val prefs = FakePreferencesRepository()
-        val vm = SettingsViewModel(prefs, FakeMediaCleanupRepository(), FakeUpdateRepository(Result.failure(RuntimeException("unused"))), currentVersion = "2.5.61")
+        val vm = SettingsViewModel(prefs, FakeMediaCleanupRepository(), FakeUpdateRepository(Result.failure(RuntimeException("unused"))), null, null, currentVersion = "2.5.61")
 
         assertTrue(vm.clipboardMonitorEnabled.value)
         vm.setClipboardMonitorEnabled(false)
@@ -103,7 +103,7 @@ class SettingsViewModelTest {
             storedPlayerBgColor = 0x112233
             storedPlayerArtScale = 1.5f
         }
-        val vm = SettingsViewModel(prefs, FakeMediaCleanupRepository(), FakeUpdateRepository(Result.failure(RuntimeException("unused"))), currentVersion = "2.5.61")
+        val vm = SettingsViewModel(prefs, FakeMediaCleanupRepository(), FakeUpdateRepository(Result.failure(RuntimeException("unused"))), null, null, currentVersion = "2.5.61")
 
         vm.resetPersonalization()
 
@@ -125,7 +125,7 @@ class SettingsViewModelTest {
             body = "Mejoras"
         )
         val updateRepo = FakeUpdateRepository(Result.success(release))
-        val vm = SettingsViewModel(prefs, FakeMediaCleanupRepository(), updateRepo, currentVersion = "2.5.61")
+        val vm = SettingsViewModel(prefs, FakeMediaCleanupRepository(), updateRepo, null, null, currentVersion = "2.5.61")
 
         vm.checkForUpdates()
         assertEquals(SettingsViewModel.UpdateStatus.UpdateAvailable(release), vm.updateStatus.value)
@@ -138,7 +138,7 @@ class SettingsViewModelTest {
     @Test
     fun `deleteDuplicateVideos and deleteDuplicateAudios emit one-shot results`() = runTest {
         val cleanupRepo = FakeMediaCleanupRepository()
-        val vm = SettingsViewModel(FakePreferencesRepository(), cleanupRepo, FakeUpdateRepository(Result.failure(RuntimeException("unused"))), currentVersion = "2.5.61")
+        val vm = SettingsViewModel(FakePreferencesRepository(), cleanupRepo, FakeUpdateRepository(Result.failure(RuntimeException("unused"))), null, null, currentVersion = "2.5.61")
 
         vm.deleteDuplicateVideos(listOf(DownloadItem(url = "https://youtu.be/abc", format = MediaFormat.MP4_720)))
         val videoEvent = vm.duplicateDeletionEvents.first()

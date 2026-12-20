@@ -126,7 +126,7 @@ fun captureBitmapFromView(view: View): Bitmap? {
         view.draw(canvas)
         return bitmap
     } catch (e: Exception) {
-        e.printStackTrace()
+        com.amurayada.music.utils.AuraLogger.w("ShareDialog", e.message ?: "Error inesperado", e)
         return null
     }
 }

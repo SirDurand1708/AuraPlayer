@@ -39,7 +39,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.omnivault.media.model.DownloadItem
+import com.amurayada.music.model.DownloadItem
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -175,7 +175,7 @@ fun VideoPlayerScreen(
         }
     }
 
-    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val initialBrightness = remember(activity) {
         activity?.window?.attributes?.screenBrightness ?: -1f
     }

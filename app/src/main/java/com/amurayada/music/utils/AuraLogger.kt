@@ -2,7 +2,7 @@ package com.amurayada.music.utils
 
 import android.util.Log
 import com.amurayada.music.BuildConfig
-import com.omnivault.media.utils.LocalCrashLogger
+import com.amurayada.music.utils.LocalCrashLogger
 
 /**
  * Logger centralizado para Aura Player:
@@ -32,33 +32,37 @@ object AuraLogger {
 
     fun v(tag: String, message: String) {
         if (BuildConfig.DEBUG) {
-            Log.v(tag, sanitize(message))
+            try { Log.v(tag, sanitize(message)) } catch (_: Throwable) {}
         }
     }
 
     fun d(tag: String, message: String) {
         if (BuildConfig.DEBUG) {
-            Log.d(tag, sanitize(message))
+            try { Log.d(tag, sanitize(message)) } catch (_: Throwable) {}
         }
     }
 
     fun i(tag: String, message: String) {
         if (BuildConfig.DEBUG) {
-            Log.i(tag, sanitize(message))
+            try { Log.i(tag, sanitize(message)) } catch (_: Throwable) {}
         }
     }
 
     fun w(tag: String, message: String, throwable: Throwable? = null) {
         val safeMessage = sanitize(message)
         if (BuildConfig.DEBUG) {
-            if (throwable != null) Log.w(tag, safeMessage, throwable) else Log.w(tag, safeMessage)
+            try {
+                if (throwable != null) Log.w(tag, safeMessage, throwable) else Log.w(tag, safeMessage)
+            } catch (_: Throwable) {}
         }
     }
 
     fun e(tag: String, message: String, throwable: Throwable? = null) {
         val safeMessage = sanitize(message)
         if (BuildConfig.DEBUG) {
-            if (throwable != null) Log.e(tag, safeMessage, throwable) else Log.e(tag, safeMessage)
+            try {
+                if (throwable != null) Log.e(tag, safeMessage, throwable) else Log.e(tag, safeMessage)
+            } catch (_: Throwable) {}
         }
         LocalCrashLogger.logError(tag, safeMessage, throwable)
     }

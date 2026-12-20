@@ -61,7 +61,7 @@ object SearchSuggestions {
             result.take(8) // Limit to 8 suggestions
             
         } catch (e: Exception) {
-            android.util.Log.e("SearchSuggestions", "Error getting Google suggestions", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchSuggestions", "Error getting Google suggestions", e)
             emptyList()
         }
     }
@@ -113,7 +113,7 @@ object SearchSuggestions {
             parseYTMSuggestionsResponse(responseString)
             
         } catch (e: Exception) {
-            android.util.Log.e("SearchSuggestions", "Error getting YTM suggestions", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchSuggestions", "Error getting YTM suggestions", e)
             SearchSuggestionsResult()
         }
     }
@@ -156,7 +156,7 @@ object SearchSuggestions {
             }
             
         } catch (e: Exception) {
-            android.util.Log.e("SearchSuggestions", "Error parsing YTM suggestions", e)
+            com.amurayada.music.utils.AuraLogger.e("SearchSuggestions", "Error parsing YTM suggestions", e)
         }
         
         return SearchSuggestionsResult(queries = queries.take(8))

@@ -1,0 +1,92 @@
+package com.amurayada.music.ui.viewmodel
+
+import com.amurayada.music.MainDispatcherRule
+import com.amurayada.music.data.model.Playlist
+import com.amurayada.music.domain.repository.PlaylistStoreRepository
+import com.amurayada.music.domain.usecase.ManagePlaylistsUseCase
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlaylistViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private class FakePlaylistStoreRepository : PlaylistStoreRepository {
+        private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
+        override val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+        private var nextId = 1L
+
+        override suspend fun loadPlaylists() {}
+        override suspend fun createPlaylist(name: String, initialSongIds: List<Long>) {
+            _playlists.update { it + Playlist(nextId++, name, initialSongIds, 0L) }
+        }
+        override suspend fun deletePlaylist(playlistId: Long) {
+            _playlists.update { list -> list.filterNot { it.id == playlistId } }
+        }
+        override suspend fun renamePlaylist(playlistId: Long, newName: String) {
+            _playlists.update { list -> list.map { if (it.id == playlistId) it.copy(name = newName) else it } }
+        }
+        override suspend fun duplicatePlaylist(playlistId: Long) {
+            val orig = _playlists.value.firstOrNull { it.id == playlistId } ?: return
+            _playlists.update { it + orig.copy(id = nextId++, name = "${orig.name} (copia)") }
+        }
+        override suspend fun addSongToPlaylist(playlistId: Long, songId: Long) {
+            _playlists.update { list ->
+                list.map { if (it.id == playlistId && songId !in it.songIds) it.copy(songIds = it.songIds + songId) else it }
+            }
+        }
+        override suspend fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>) {
+            songIds.forEach { addSongToPlaylist(playlistId, it) }
+        }
+        override suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
+            _playlists.update { list ->
+                list.map { if (it.id == playlistId) it.copy(songIds = it.songIds - songId) else it }
+            }
+        }
+        override suspend fun removeSongsFromPlaylist(playlistId: Long, songIds: List<Long>) {
+            songIds.forEach { removeSongFromPlaylist(playlistId, it) }
+        }
+        override suspend fun removeSongFromAllPlaylists(songId: Long) {
+            _playlists.update { list -> list.map { it.copy(songIds = it.songIds - songId) } }
+        }
+        override suspend fun moveSongToBoundary(playlistId: Long, songId: Long, toTop: Boolean) {}
+        override suspend fun moveSongInPlaylistById(playlistId: Long, fromSongId: Long, toSongId: Long) {}
+        override suspend fun moveSongInPlaylist(playlistId: Long, fromIndex: Int, toIndex: Int) {}
+        override suspend fun updatePlaylistArtworkUri(playlistId: Long, sourceUriString: String?) {}
+        override fun exportPlaylistsJson(): String = "[]"
+        override suspend fun importPlaylistsJson(jsonText: String): Int = 0
+        override suspend fun pruneMissingSongs(validSongIds: Set<Long>) {}
+    }
+
+    @Test
+    fun `create rename add remove and delete playlist work end to end`() = runTest {
+        val repo = FakePlaylistStoreRepository()
+        val vm = PlaylistViewModel(ManagePlaylistsUseCase(repo))
+
+        vm.createPlaylist("Favoritas", listOf(10L))
+        assertEquals(1, vm.playlists.value.size)
+        val id = vm.playlists.value.first().id
+
+        vm.renamePlaylist(id, "Top Mix")
+        assertEquals("Top Mix", vm.playlists.value.first().name)
+
+        vm.addSongToPlaylist(id, 20L)
+        assertEquals(listOf(10L, 20L), vm.playlists.value.first().songIds)
+
+        vm.removeSongFromPlaylist(id, 10L)
+        assertEquals(listOf(20L), vm.playlists.value.first().songIds)
+
+        vm.deletePlaylist(id)
+        assertTrue(vm.playlists.value.isEmpty())
+    }
+}

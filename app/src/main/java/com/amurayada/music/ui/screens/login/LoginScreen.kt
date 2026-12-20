@@ -104,7 +104,7 @@ fun LoginScreen(
                                                 }
                                             }
                                         } catch (e: Exception) {
-                                            e.printStackTrace()
+                                            com.amurayada.music.utils.AuraLogger.w("LoginScreen", e.message ?: "Error inesperado", e)
                                             withContext(Dispatchers.Main) {
                                                 if (!isDestroyed) {
                                                     onLoginFailed("Error guardando sesión: ${e.message}")
@@ -136,7 +136,7 @@ fun LoginScreen(
                         webView.removeAllViews()
                         webView.destroy()
                     } catch (e: Exception) {
-                        e.printStackTrace()
+                        com.amurayada.music.utils.AuraLogger.w("LoginScreen", e.message ?: "Error inesperado", e)
                     }
                 }
             )

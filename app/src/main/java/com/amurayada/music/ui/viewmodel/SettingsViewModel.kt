@@ -12,7 +12,7 @@ import com.amurayada.music.data.repository.PreferencesRepository
 import com.amurayada.music.data.repository.ReleaseInfo
 import com.amurayada.music.data.repository.UpdateRepository
 import com.amurayada.music.data.repository.UpdateRepositoryImpl
-import com.omnivault.media.model.DownloadItem
+import com.amurayada.music.model.DownloadItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,13 +29,18 @@ import java.io.FileOutputStream
  * ViewModel encargado de la gestión de configuraciones globales de la aplicación,
  * persistencia de preferencias de usuario, limpieza de duplicados y actualizaciones.
  */
-class SettingsViewModel(
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import javax.inject.Named
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val mediaCleanupRepository: MediaCleanupRepository,
-    private val updateRepository: UpdateRepository = UpdateRepositoryImpl(OkHttpClient()),
-    private val appCacheDir: File? = null,
-    private val appFilesDir: File? = null,
-    private val currentVersion: String = BuildConfig.VERSION_NAME
+    private val updateRepository: UpdateRepository,
+    @Named("appCacheDir") private val appCacheDir: File?,
+    @Named("appFilesDir") private val appFilesDir: File?,
+    @Named("appVersion") private val currentVersion: String
 ) : ViewModel() {
 
     private val client = OkHttpClient()
@@ -207,11 +212,11 @@ class SettingsViewModel(
     }
 
     fun installApk(context: Context, apkFile: File) {
-        com.omnivault.media.utils.UpdateManager.installApk(context, apkFile)
+        com.amurayada.music.utils.UpdateManager.installApk(context, apkFile)
     }
 
     private fun isNewerVersion(current: String, latest: String): Boolean =
-        com.omnivault.media.utils.VersionUtils.isRemoteNewer(latest, current)
+        com.amurayada.music.utils.VersionUtils.isRemoteNewer(latest, current)
 
     // --- Métodos de Setter con Persistencia ---
 
@@ -279,7 +284,7 @@ class SettingsViewModel(
             }
             file.absolutePath
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("SettingsViewModel", e.message ?: "Error inesperado", e)
             null
         }
     }

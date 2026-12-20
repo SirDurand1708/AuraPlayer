@@ -44,7 +44,7 @@ object UserHomePersistence {
             }
             YouTubeMusicClient.savePreference(PREF_KEY_SECTIONS, jsonArray.toString())
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("UserHomePersistence", e.message ?: "Error inesperado", e)
         }
     }
 
@@ -86,7 +86,7 @@ object UserHomePersistence {
                 sections.add(HomeSection(title, songs, albums, artists))
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("UserHomePersistence", e.message ?: "Error inesperado", e)
         }
         return sections
     }

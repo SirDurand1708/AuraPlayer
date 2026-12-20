@@ -1,4 +1,4 @@
-﻿package com.amurayada.music
+package com.amurayada.music
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -100,28 +100,14 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_MEDIA_IS_VIDEO = "extra_media_is_video"
     }
     
-    private val libraryViewModel: LibraryViewModel by viewModels {
-        (application as MusicApplication).appContainer.libraryViewModelFactory
-    }
-    private val playbackViewModel: PlaybackViewModel by viewModels {
-        (application as MusicApplication).appContainer.playbackViewModelFactory
-    }
-    private val settingsViewModel: SettingsViewModel by viewModels {
-        (application as MusicApplication).appContainer.settingsViewModelFactory
-    }
-    private val playlistViewModel: com.amurayada.music.ui.viewmodel.PlaylistViewModel by viewModels {
-        (application as MusicApplication).appContainer.playlistViewModelFactory
-    }
+    private val libraryViewModel: LibraryViewModel by viewModels()
+    private val playbackViewModel: PlaybackViewModel by viewModels()
+    private val settingsViewModel: SettingsViewModel by viewModels()
+    private val playlistViewModel: com.amurayada.music.ui.viewmodel.PlaylistViewModel by viewModels()
     private val handsFreeViewModel: HandsFreeViewModel by viewModels()
-    private val searchViewModel: SearchViewModel by viewModels {
-        (application as MusicApplication).appContainer.searchViewModelFactory
-    }
-    val downloadViewModel: DownloadViewModel by viewModels {
-        (application as MusicApplication).appContainer.downloadViewModelFactory
-    }
-    val videosViewModel: VideosViewModel by viewModels {
-        (application as MusicApplication).appContainer.videosViewModelFactory
-    }
+    private val searchViewModel: SearchViewModel by viewModels()
+    val downloadViewModel: DownloadViewModel by viewModels()
+    val videosViewModel: VideosViewModel by viewModels()
     private var pendingSharedDownloadsNav by mutableStateOf(false)
     
     private var pendingAlbumUpdate: Triple<Long, String, String>? = null
@@ -255,7 +241,7 @@ class MainActivity : ComponentActivity() {
         
         // Aplicar modo inmersivo de pantalla completa
         try {
-            com.omnivault.media.utils.NotificationHelper.createNotificationChannels(this)
+            com.amurayada.music.utils.NotificationHelper.createNotificationChannels(this)
         } catch (_: Exception) {}
         setupFullScreen()
         if (savedInstanceState != null) {
@@ -499,7 +485,7 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> {
                 if (intent.type == "text/plain") {
                     val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
-                    val extracted = com.omnivault.media.utils.UrlUtils.extractUrlFromText(text)?.trim()
+                    val extracted = com.amurayada.music.utils.UrlUtils.extractUrlFromText(text)?.trim()
                     if (!extracted.isNullOrBlank() &&
                         (extracted.startsWith("http://", ignoreCase = true) || extracted.startsWith("https://", ignoreCase = true))
                     ) {

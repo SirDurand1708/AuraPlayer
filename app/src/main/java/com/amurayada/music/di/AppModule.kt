@@ -2,7 +2,12 @@ package com.amurayada.music.di
 
 import android.app.Application
 import android.content.Context
+import com.amurayada.music.BuildConfig
 import com.amurayada.music.data.auth.YouTubeAuthManager
+import com.amurayada.music.data.database.DownloadDao
+import com.amurayada.music.data.database.DownloadDatabase
+import com.amurayada.music.data.repository.DownloadRepository
+import com.amurayada.music.data.repository.DownloadRepositoryImpl
 import com.amurayada.music.data.repository.AndroidMediaCleanupRepository
 import com.amurayada.music.data.repository.MediaCleanupRepository
 import com.amurayada.music.data.repository.MediaRepository
@@ -19,7 +24,7 @@ import com.amurayada.music.domain.usecase.FilterMissingPlaylistUrlsUseCase
 import com.amurayada.music.domain.usecase.FilterVisibleSongsUseCase
 import com.amurayada.music.domain.usecase.ManagePlaylistsUseCase
 import com.amurayada.music.domain.usecase.ManageYouTubeSessionUseCase
-import com.omnivault.media.utils.UrlUtils
+import com.amurayada.music.utils.UrlUtils
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.EntryPoint
@@ -27,6 +32,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
+import java.io.File
+import javax.inject.Named
 import javax.inject.Singleton
 
 /**
@@ -130,4 +137,39 @@ object AppModule {
     @Singleton
     fun provideFilterMissingPlaylistUrlsUseCase(): FilterMissingPlaylistUrlsUseCase =
         FilterMissingPlaylistUrlsUseCase(normalizeUrl = { UrlUtils.normalizeMediaUrl(it) })
+
+    @Provides
+    @Singleton
+    fun provideDownloadDatabase(
+        @ApplicationContext context: Context
+    ): DownloadDatabase = DownloadDatabase.getDatabase(context)
+
+    @Provides
+    @Singleton
+    fun provideDownloadDao(
+        database: DownloadDatabase
+    ): DownloadDao = database.downloadDao()
+
+    @Provides
+    @Singleton
+    fun provideDownloadRepository(
+        @ApplicationContext context: Context,
+        downloadDao: DownloadDao
+    ): DownloadRepository = DownloadRepositoryImpl(context, downloadDao)
+
+    @Provides
+    @Named("appCacheDir")
+    fun provideAppCacheDir(
+        @ApplicationContext context: Context
+    ): File = context.cacheDir
+
+    @Provides
+    @Named("appFilesDir")
+    fun provideAppFilesDir(
+        @ApplicationContext context: Context
+    ): File = context.filesDir
+
+    @Provides
+    @Named("appVersion")
+    fun provideAppVersion(): String = BuildConfig.VERSION_NAME
 }

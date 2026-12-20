@@ -1,4 +1,4 @@
-﻿package com.amurayada.music.ui.screens.music
+package com.amurayada.music.ui.screens.music
 
 import android.content.Intent
 import android.media.MediaScannerConnection
@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -59,7 +60,7 @@ import com.amurayada.music.ui.components.EqualizerIndicator
 import com.amurayada.music.ui.viewmodel.LibraryViewModel
 import com.amurayada.music.ui.viewmodel.PlaybackViewModel
 import com.amurayada.music.ui.viewmodel.PlaylistViewModel
-import com.omnivault.media.utils.FilenameStandardizer
+import com.amurayada.music.utils.FilenameStandardizer
 import java.io.File
 
 internal fun resolveAudioFormatLabel(song: Song): String {
@@ -112,7 +113,7 @@ internal fun LarkSongRow(
         else {
             val byPath = song.path.startsWith("/") && lrcKeys.contains(song.path.substringBeforeLast("."))
             val byTitle = lrcKeys.contains(song.title.trim().lowercase()) ||
-                lrcKeys.contains(com.omnivault.media.utils.FilenameStandardizer.standardizeTitle(song.title).lowercase())
+                lrcKeys.contains(com.amurayada.music.utils.FilenameStandardizer.standardizeTitle(song.title).lowercase())
             byPath || byTitle
         }
     }
@@ -311,7 +312,7 @@ internal fun LarkSongRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Reproducir a continuación") },
-                    leadingIcon = { Icon(Icons.Rounded.QueueMusic, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onPlayNext()
@@ -327,7 +328,7 @@ internal fun LarkSongRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Añadir a playlist") },
-                    leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onAddToPlaylist()

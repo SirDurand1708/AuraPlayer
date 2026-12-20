@@ -5,7 +5,11 @@ import androidx.lifecycle.AndroidViewModel
 import com.amurayada.music.utils.AudioEffectsManager
 import kotlinx.coroutines.flow.asStateFlow
 
-class EqualizerViewModel(application: Application) : AndroidViewModel(application) {
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
+@HiltViewModel
+class EqualizerViewModel @Inject constructor(application: Application) : AndroidViewModel(application) {
     val isEnabled = AudioEffectsManager.isEnabled
     val bandLevels = AudioEffectsManager.bandLevels
     val bassBoost = AudioEffectsManager.bassBoostStrength

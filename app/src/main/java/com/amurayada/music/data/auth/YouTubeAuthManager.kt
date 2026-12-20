@@ -56,7 +56,7 @@ class YouTubeAuthManager(context: Context) : YouTubeAuthRepository {
         try {
             createEncrypted()
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("YouTubeAuthManager", e.message ?: "Error inesperado", e)
             // Si la MasterKey quedó corrupta (p. ej. tras restauración de backup), regeneramos sin caer a texto plano
             try {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
@@ -64,7 +64,7 @@ class YouTubeAuthManager(context: Context) : YouTubeAuthRepository {
                 }
                 createEncrypted()
             } catch (e2: Exception) {
-                e2.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("YouTubeAuthManager", e2.message ?: "Error inesperado", e2)
                 // Nunca persistimos cookies de Google en texto plano
                 null
             }
@@ -164,7 +164,7 @@ class YouTubeAuthManager(context: Context) : YouTubeAuthRepository {
             val hashHex = hashBytes.joinToString("") { "%02x".format(it) }
             "SAPISIDHASH ${timestamp}_$hashHex"
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("YouTubeAuthManager", e.message ?: "Error inesperado", e)
             null
         }
     }

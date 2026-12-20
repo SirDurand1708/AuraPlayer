@@ -67,12 +67,12 @@ import coil.compose.AsyncImage
 import com.amurayada.music.data.model.Song
 import com.amurayada.music.ui.theme.AuraAdaptivePalette
 import com.amurayada.music.ui.viewmodel.DownloadViewModel
-import com.omnivault.media.downloader.MediaPreview
-import com.omnivault.media.downloader.UniversalDownloadState
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.model.DownloadStatus
-import com.omnivault.media.model.MediaFormat
-import com.omnivault.media.utils.UrlUtils
+import com.amurayada.music.downloader.MediaPreview
+import com.amurayada.music.downloader.UniversalDownloadState
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.model.DownloadStatus
+import com.amurayada.music.model.MediaFormat
+import com.amurayada.music.utils.UrlUtils
 
 internal fun LazyListScope.newDownloadPreviewAndControls(
     context: Context,

@@ -145,10 +145,10 @@ class MusicPlaybackService : MediaLibraryService() {
                     val safeIndex = currentIndex.coerceIn(0, mediaItems.size - 1)
                     player.setMediaItems(mediaItems, safeIndex, currentPos)
                     player.prepare()
-                    android.util.Log.d("MusicPlaybackService", "Restored queue: ${mediaItems.size} items, index: $safeIndex, pos: $currentPos")
+                    com.amurayada.music.utils.AuraLogger.d("MusicPlaybackService", "Restored queue: ${mediaItems.size} items, index: $safeIndex, pos: $currentPos")
                 }
             } catch (e: Exception) {
-                android.util.Log.e("MusicPlaybackService", "Error restoring queue", e)
+                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "Error restoring queue", e)
             }
         } else {
             // Fallback: Si no hay cola guardada, intentamos restaurar desde el historial (Legacy o primer inicio tras actualización)
@@ -173,7 +173,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         player.prepare()
                     }
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", e.message ?: "Error inesperado", e)
                 }
             }
         }
@@ -205,11 +205,11 @@ class MusicPlaybackService : MediaLibraryService() {
 
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                android.util.Log.e("MusicPlaybackService", "❌ ERROR FATAL DEL REPRODUCTOR (Principal): ${error.message}")
-                android.util.Log.e("MusicPlaybackService", "   - Nombre Error: ${error.errorCodeName}")
-                android.util.Log.e("MusicPlaybackService", "   - Causa: ${error.cause?.message}")
-                android.util.Log.e("MusicPlaybackService", "   - ID Media: ${player.currentMediaItem?.mediaId}")
-                android.util.Log.e("MusicPlaybackService", "   - URI: ${player.currentMediaItem?.localConfiguration?.uri}")
+                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "❌ ERROR FATAL DEL REPRODUCTOR (Principal): ${error.message}")
+                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "   - Nombre Error: ${error.errorCodeName}")
+                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "   - Causa: ${error.cause?.message}")
+                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "   - ID Media: ${player.currentMediaItem?.mediaId}")
+                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "   - URI: ${player.currentMediaItem?.localConfiguration?.uri}")
                 
                 mainHandler.post {
                     if (!isServiceDestroyed) {
@@ -234,14 +234,14 @@ class MusicPlaybackService : MediaLibraryService() {
                          // ¡ÉXITO! La reproducción inició, reseteamos todos los guardias
                         cancelPlaybackTimeout()
                         resetIdleRetryCounter()
-                        android.util.Log.d("MusicPlaybackService", "Player READY - reproducción iniciada correctamente")
+                        com.amurayada.music.utils.AuraLogger.d("MusicPlaybackService", "Player READY - reproducción iniciada correctamente")
                     }
                     
                     Player.STATE_BUFFERING -> {
                         // Iniciamos cuenta regresiva de timeout al comenzar el buffering
                         if (player.playWhenReady) {
                             startPlaybackTimeout()
-                            android.util.Log.d("MusicPlaybackService", "Buffering... guardia de timeout activo")
+                            com.amurayada.music.utils.AuraLogger.d("MusicPlaybackService", "Buffering... guardia de timeout activo")
                         }
                     }
                     
@@ -258,11 +258,11 @@ class MusicPlaybackService : MediaLibraryService() {
                             idleRetryCount++
                             
                             if (idleRetryCount <= MAX_IDLE_RETRIES) {
-                                android.util.Log.w("MusicPlaybackService", " WATCHDOG: Reintento IDLE $idleRetryCount/$MAX_IDLE_RETRIES - llamando prepare()")
+                                com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", " WATCHDOG: Reintento IDLE $idleRetryCount/$MAX_IDLE_RETRIES - llamando prepare()")
                                 startPlaybackTimeout()
                                 player.prepare()
                             } else {
-                                android.util.Log.e("MusicPlaybackService", "WATCHDOG: Límites de reintentos excedidos para esta canción!")
+                                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "WATCHDOG: Límites de reintentos excedidos para esta canción!")
                                 forceSkipToNext("Máximos reintentos excedidos")
                             }
                         }
@@ -272,7 +272,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         cancelPlaybackTimeout()
                         // Forzamos reproducción si la cola tiene más items (autoplay manual)
                         if (player.mediaItemCount > 0 && player.hasNextMediaItem()) {
-                            android.util.Log.i("MusicPlaybackService", " Canción terminada, reproduciendo siguiente en cola")
+                            com.amurayada.music.utils.AuraLogger.i("MusicPlaybackService", " Canción terminada, reproduciendo siguiente en cola")
                             resetIdleRetryCounter()
                             player.seekToNextMediaItem()
                             player.play()
@@ -315,7 +315,7 @@ class MusicPlaybackService : MediaLibraryService() {
                                     }
                                 }
                             } catch (e: Exception) {
-                                android.util.Log.e("MusicPlaybackService", "Fallo al capturar datos de artwork", e)
+                                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "Fallo al capturar datos de artwork", e)
                             }
                         }
                     }
@@ -476,7 +476,7 @@ class MusicPlaybackService : MediaLibraryService() {
             delay(PLAYBACK_TIMEOUT_MS)
             // Si el timeout expira y el reproductor sigue sin arrancar, forzamos la acción
             if (!player.isPlaying && player.playWhenReady) {
-                android.util.Log.e("MusicPlaybackService", " TIMEOUT: La reproducción falló en iniciar tras ${PLAYBACK_TIMEOUT_MS/1000}s. Saltando...")
+                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", " TIMEOUT: La reproducción falló en iniciar tras ${PLAYBACK_TIMEOUT_MS/1000}s. Saltando...")
                 forceSkipToNext("Timeout de Buffering agotado")
             }
         }
@@ -488,7 +488,7 @@ class MusicPlaybackService : MediaLibraryService() {
     }
     
     private fun forceSkipToNext(reason: String) {
-        android.util.Log.e("MusicPlaybackService", "RECUPERACIÓN DE ERROR: $reason - Saltando pista problemática")
+        com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "RECUPERACIÓN DE ERROR: $reason - Saltando pista problemática")
         
         // Limpiamos contadores de error
         idleRetryCount = 0
@@ -499,13 +499,13 @@ class MusicPlaybackService : MediaLibraryService() {
         
         // Intentar reproducción del siguiente item
         if (player.hasNextMediaItem()) {
-            android.util.Log.i("MusicPlaybackService", "Intentando reproducir siguiente pista...")
+            com.amurayada.music.utils.AuraLogger.i("MusicPlaybackService", "Intentando reproducir siguiente pista...")
             player.seekToNextMediaItem()
             player.prepare()
             player.play()
             startPlaybackTimeout() // Reiniciamos guardia para la nueva pista
         } else {
-            android.util.Log.w("MusicPlaybackService", "Fin de la cola alcanzado tras error. Deteniendo servicio.")
+            com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", "Fin de la cola alcanzado tras error. Deteniendo servicio.")
             player.playWhenReady = false
         }
     }
@@ -640,7 +640,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         favoritesList.add(jsonArray.getJSONObject(i))
                     }
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", e.message ?: "Error inesperado", e)
                 }
             }
 
@@ -688,7 +688,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 if (item.optLong("id") == songId) return true
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", e.message ?: "Error inesperado", e)
         }
         return false
     }
@@ -702,11 +702,11 @@ class MusicPlaybackService : MediaLibraryService() {
         val artworkUri = mediaItem?.mediaMetadata?.artworkUri?.toString()
         val songId = mediaItem?.mediaId?.toLongOrNull() ?: -1L
         if (songId == -1L) {
-             android.util.Log.d("WidgetUpdate", "Skipping update: Invalid songId (-1)")
+             com.amurayada.music.utils.AuraLogger.d("WidgetUpdate", "Skipping update: Invalid songId (-1)")
              // Quick exit if no valid song
              return 
         }
-        android.util.Log.d("WidgetUpdate", "Updating widget for song: $title ($songId) | Playing: $isPlaying")
+        com.amurayada.music.utils.AuraLogger.d("WidgetUpdate", "Updating widget for song: $title ($songId) | Playing: $isPlaying")
 
         widgetUpdateJob?.cancel()
         widgetUpdateJob = serviceScope.launch(Dispatchers.IO) {
@@ -730,7 +730,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         finalArtworkUri = android.net.Uri.fromFile(file).toString()
                     }
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", e.message ?: "Error inesperado", e)
                 }
             }
 
@@ -738,7 +738,7 @@ class MusicPlaybackService : MediaLibraryService() {
             val widget = MusicWidget()
             val glanceIds = manager.getGlanceIds(MusicWidget::class.java)
             
-            android.util.Log.d("WidgetUpdate", "Found ${glanceIds.size} widgets to update")
+            com.amurayada.music.utils.AuraLogger.d("WidgetUpdate", "Found ${glanceIds.size} widgets to update")
             
             glanceIds.forEach { glanceId ->
                 try {
@@ -754,39 +754,16 @@ class MusicPlaybackService : MediaLibraryService() {
                         prefs[MusicWidgetState.isFavoriteKey] = isFavorite
                     }
                     widget.update(applicationContext, glanceId)
-                    android.util.Log.d("WidgetUpdate", "Widget updated successfully: $glanceId")
+                    com.amurayada.music.utils.AuraLogger.d("WidgetUpdate", "Widget updated successfully: $glanceId")
                 } catch (e: Exception) {
-                    android.util.Log.e("WidgetUpdate", "Failed to update widget $glanceId", e)
+                    com.amurayada.music.utils.AuraLogger.e("WidgetUpdate", "Failed to update widget $glanceId", e)
                 }
             }
         }
     }
 
-    private fun downloadBitmap(url: String): android.graphics.Bitmap? {
-        var connection: java.net.HttpURLConnection? = null
-        return try {
-            connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
-                doInput = true
-                connect()
-            }
-            val bytes = connection.inputStream.use { it.readBytes() }
-            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            var sampleSize = 1
-            while (bounds.outWidth / sampleSize > 512 || bounds.outHeight / sampleSize > 512) {
-                sampleSize *= 2
-            }
-            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        } finally {
-            try { connection?.disconnect() } catch (_: Exception) {}
-        }
-    }
+    private fun downloadBitmap(url: String): android.graphics.Bitmap? =
+        PlaybackServiceMediaHelper.downloadBitmap(url)
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaSession
@@ -911,12 +888,12 @@ class MusicPlaybackService : MediaLibraryService() {
     private fun recreatePlayerPreservingSession() {
         val currentTime = System.currentTimeMillis()
         if (currentTime - lastRecreationTime < RECREATION_THROTTLE_MS) {
-            android.util.Log.e("MusicPlaybackService", "ZOMBIE THROTTLE: Recreación demasiado rápida. Abortando para prevenir bucles.")
+            com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "ZOMBIE THROTTLE: Recreación demasiado rápida. Abortando para prevenir bucles.")
             return
         }
         lastRecreationTime = currentTime
         
-        android.util.Log.e("MusicPlaybackService", "PROTOCOLO ZOMBIE: Recreando Reproductor Muerto...")
+        com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "PROTOCOLO ZOMBIE: Recreando Reproductor Muerto...")
         
         // UX: Mostrar estado de "Cargando"
         isLoading = true
@@ -957,9 +934,9 @@ class MusicPlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                android.util.Log.e("MusicPlaybackService", "ERROR FATAL ZOMBIE: ${error.message}")
-                android.util.Log.e("MusicPlaybackService", "   - Nombre Error: ${error.errorCodeName}")
-                android.util.Log.e("MusicPlaybackService", "   - URI: ${player.currentMediaItem?.localConfiguration?.uri}")
+                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "ERROR FATAL ZOMBIE: ${error.message}")
+                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "   - Nombre Error: ${error.errorCodeName}")
+                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "   - URI: ${player.currentMediaItem?.localConfiguration?.uri}")
                 mainHandler.post {
                      if (!isServiceDestroyed) recreatePlayerPreservingSession()
                 }
@@ -990,7 +967,7 @@ class MusicPlaybackService : MediaLibraryService() {
                             }
                             idleRetryCount++
                             if (idleRetryCount <= MAX_IDLE_RETRIES) {
-                                android.util.Log.w("MusicPlaybackService", " WATCHDOG (Resurrección): IDLE retry $idleRetryCount/$MAX_IDLE_RETRIES")
+                                com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", " WATCHDOG (Resurrección): IDLE retry $idleRetryCount/$MAX_IDLE_RETRIES")
                                 startPlaybackTimeout()
                                 player.prepare()
                             } else {
@@ -1039,7 +1016,7 @@ class MusicPlaybackService : MediaLibraryService() {
                                     }
                                 }
                             } catch (e: Exception) {
-                                android.util.Log.e("MusicPlaybackService", "Fallo al cachear artwork", e)
+                                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "Fallo al cachear artwork", e)
                             }
                         }
                     }
@@ -1103,13 +1080,13 @@ class MusicPlaybackService : MediaLibraryService() {
                     filename = decodedPath.substringAfterLast("/")
                     if (filename.isEmpty()) filename = null
                 } catch (e: Exception) {
-                    android.util.Log.w("MusicPlaybackService", "Fallo al extraer nombre de archivo de URI SAF: $path")
+                    com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", "Fallo al extraer nombre de archivo de URI SAF: $path")
                 }
             }
             
             if (title.isNotEmpty() || filename != null) {
                 try {
-                    android.util.Log.d("MusicPlaybackService", "🛠️ Intentando reparar URI rota (Título: $title, Archivo: $filename)")
+                    com.amurayada.music.utils.AuraLogger.d("MusicPlaybackService", "🛠️ Intentando reparar URI rota (Título: $title, Archivo: $filename)")
                     val mediaRepository = com.amurayada.music.data.repository.MediaRepository(this@MusicPlaybackService)
                     
                     var newUri: Uri? = null
@@ -1117,13 +1094,13 @@ class MusicPlaybackService : MediaLibraryService() {
                     // Estrategia A: Búsqueda por Nombre de Archivo (Alta prioridad para descargas)
                     if (filename != null) {
                         newUri = mediaRepository.findSongUriInMediaStoreByFilename(filename)
-                        if (newUri != null) android.util.Log.i("MusicPlaybackService", " REPARADO vía Nombre Archivo: $filename")
+                        if (newUri != null) com.amurayada.music.utils.AuraLogger.i("MusicPlaybackService", " REPARADO vía Nombre Archivo: $filename")
                     }
                     
                     // Estrategia B: Búsqueda por Título + Artista / Solo Título
                     if (newUri == null && title.isNotEmpty()) {
                         newUri = mediaRepository.findSongUriInMediaStore(title, artist)
-                        if (newUri != null) android.util.Log.i("MusicPlaybackService", " REPARADO vía metadatos: $title")
+                        if (newUri != null) com.amurayada.music.utils.AuraLogger.i("MusicPlaybackService", " REPARADO vía metadatos: $title")
                     }
                     
                     if (newUri != null && newUri != uri) {
@@ -1131,7 +1108,7 @@ class MusicPlaybackService : MediaLibraryService() {
                             .setUri(newUri)
                             .build()
                     } else if (newUri == null) {
-                        android.util.Log.w("MusicPlaybackService", "Reparación fallida para '$title' ($filename)")
+                        com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", "Reparación fallida para '$title' ($filename)")
                         
                         // Si es una descarga y falta permanentemente, borrar de DB para evitar bucles de salto
                         if (isSaf || isAbsolute) {
@@ -1139,54 +1116,23 @@ class MusicPlaybackService : MediaLibraryService() {
                                 val songIdString = mediaItem.mediaId
                                 if (songIdString.isNotEmpty() && songIdString.all { it.isDigit() }) {
                                     val songId = songIdString.toLong()
-                                    android.util.Log.i("MusicPlaybackService", " Auto-limpiando descarga fantasma: $title (ID: $songId)")
+                                    com.amurayada.music.utils.AuraLogger.i("MusicPlaybackService", " Auto-limpiando descarga fantasma: $title (ID: $songId)")
                                     val db = com.amurayada.music.data.database.DownloadDatabase.getDatabase(this@MusicPlaybackService)
                                     db.downloadDao().deleteDownloadById(songId)
                                 }
                             } catch (e: Exception) {
-                                android.util.Log.e("MusicPlaybackService", "Fallo al auto-limpiar descarga fantasma", e)
+                                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "Fallo al auto-limpiar descarga fantasma", e)
                             }
                         }
                     }
                 } catch (e: Exception) {
-                    android.util.Log.e("MusicPlaybackService", "error durante reparación de URI", e)
+                    com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "error durante reparación de URI", e)
                 }
             }
         }
         return mediaItem
     }
 
-    private fun createMediaItemFromSong(song: com.amurayada.music.data.model.Song): androidx.media3.common.MediaItem {
-        android.util.Log.d("MusicPlaybackService", "Creating MediaItem for: ${song.title} (ID: ${song.id})")
-        android.util.Log.d("MusicPlaybackService", "   - Path: ${song.path}")
-        
-        val metadata = androidx.media3.common.MediaMetadata.Builder()
-            .setTitle(song.title)
-            .setArtist(song.artist)
-            .setAlbumTitle(song.album)
-            .setArtworkUri(song.albumArtUri)
-            .build()
-        
-        val parsedUri = if (
-            song.path.startsWith("content://") ||
-            song.path.startsWith("http://") ||
-            song.path.startsWith("https://") ||
-            song.path.startsWith("file://")
-        ) {
-            android.net.Uri.parse(song.path)
-        } else {
-            android.net.Uri.fromFile(java.io.File(song.path))
-        }
-
-        val requestMetadata = androidx.media3.common.MediaItem.RequestMetadata.Builder()
-            .setMediaUri(parsedUri)
-            .build()
-        
-        return androidx.media3.common.MediaItem.Builder()
-            .setUri(parsedUri)
-            .setMediaMetadata(metadata)
-            .setRequestMetadata(requestMetadata)
-            .setMediaId(song.id.toString())
-            .build()
-    }
+    private fun createMediaItemFromSong(song: com.amurayada.music.data.model.Song): androidx.media3.common.MediaItem =
+        PlaybackServiceMediaHelper.createMediaItemFromSong(song)
 }

@@ -4,7 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.amurayada.music.utils.AuraLogger as Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,10 +48,13 @@ import org.json.JSONObject
  * - Gestionar la búsqueda y verificación de videos (Canva) para canciones online.
  * - Administrar la cola de reproducción y la persistencia del estado.
  */
-class PlaybackViewModel(
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
+@HiltViewModel
+class PlaybackViewModel @Inject constructor(
     application: Application,
-    private val preferencesRepository: com.amurayada.music.data.repository.PreferencesRepository =
-        com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl(application)
+    private val preferencesRepository: com.amurayada.music.data.repository.PreferencesRepository
 ) : AndroidViewModel(application) {
     
     /**
@@ -379,34 +382,9 @@ class PlaybackViewModel(
         }
     }
     
-    private fun songToJson(song: Song): JSONObject {
-        return JSONObject().apply {
-            put("id", song.id)
-            put("title", song.title)
-            put("artist", song.artist)
-            put("album", song.album)
-            put("duration", song.duration)
-            put("path", song.path)
-            put("albumArtUri", song.albumArtUri?.toString() ?: "")
-            put("dateAdded", song.dateAdded)
-            put("albumId", song.albumId)
-        }
-    }
-    
-    private fun songFromJson(json: JSONObject): Song {
-        val albumArtUriString = json.optString("albumArtUri", "")
-        return Song(
-            id = json.getLong("id"),
-            title = json.getString("title"),
-            artist = json.getString("artist"),
-            album = json.getString("album"),
-            duration = json.getLong("duration"),
-            albumArtUri = if (albumArtUriString.isNotEmpty()) Uri.parse(albumArtUriString) else null,
-            path = json.getString("path"),
-            dateAdded = json.optLong("dateAdded", 0L),
-            albumId = json.optLong("albumId", 0L)
-        )
-    }
+    private fun songToJson(song: Song): JSONObject = PlaybackJsonCodec.songToJson(song)
+
+    private fun songFromJson(json: JSONObject): Song = PlaybackJsonCodec.songFromJson(json)
     
     private fun initializeMediaController() {
         val sessionToken = SessionToken(
@@ -683,12 +661,12 @@ class PlaybackViewModel(
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                error.printStackTrace()
-                android.util.Log.e("PlaybackViewModel", "Player Error: ${error.message}")
+                com.amurayada.music.utils.AuraLogger.w("PlaybackViewModel", error.message ?: "Error inesperado", error)
+                com.amurayada.music.utils.AuraLogger.e("PlaybackViewModel", "Player Error: ${error.message}")
                 
                 // CRITICAL FIX: If error occurs during video playback/loading, revert to "Base State" (Audio)
                 if (videoState == VideoState.VIDEO_READY || videoState == VideoState.CHECKING) {
-                    android.util.Log.d("PlaybackViewModel", "Error during video playback. Reverting to Audio Base State.")
+                    com.amurayada.music.utils.AuraLogger.d("PlaybackViewModel", "Error during video playback. Reverting to Audio Base State.")
                     userWantsVideo = false // Reset preference
                     canShowVideo = false // Disable toggle for this song
                     currentSong?.let { unsupportedVideoIds.add(it.path) }
@@ -1415,7 +1393,7 @@ class PlaybackViewModel(
             val (parsedArtist, parsedTitle) = com.amurayada.music.utils.YouTubeMusicParser.parseTitle(song.title)
             val cleanTitle = com.amurayada.music.utils.YouTubeMusicParser.cleanTitleForLyrics(parsedTitle)
             
-            android.util.Log.d("PlaybackViewModel", "Parsed title: '${song.title}' -> Artist: '$parsedArtist', Title: '$cleanTitle'")
+            com.amurayada.music.utils.AuraLogger.d("PlaybackViewModel", "Parsed title: '${song.title}' -> Artist: '$parsedArtist', Title: '$cleanTitle'")
             
             val finalArtist = if (parsedArtist != "Unknown") {
                 parsedArtist
@@ -1471,7 +1449,7 @@ class PlaybackViewModel(
                     val nextSong = queue[nextIndex]
                     // Only prefetch if not already cached (getLyrics will check cache first)
                     lyricsRepository.getLyrics(nextSong)
-                    android.util.Log.d("PlaybackViewModel", "Prefetched lyrics for: ${nextSong.title}")
+                    com.amurayada.music.utils.AuraLogger.d("PlaybackViewModel", "Prefetched lyrics for: ${nextSong.title}")
                 }
             } catch (e: Exception) {
                 // Silently ignore prefetch errors

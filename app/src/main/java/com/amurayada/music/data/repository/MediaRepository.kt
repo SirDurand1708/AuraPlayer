@@ -356,7 +356,7 @@ class MediaRepository(private val context: Context) {
         } catch (e: SecurityException) {
             throw e
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("MediaRepository", e.message ?: "Error inesperado", e)
             false
         }
     }
@@ -430,7 +430,7 @@ class MediaRepository(private val context: Context) {
                     artwork = org.jaudiotagger.tag.images.StandardArtwork.createArtworkFromFile(tempImageFile)
                     tempImageFile.delete()
                 } catch (e: Exception) {
-                    android.util.Log.e("MediaRepository", "Error preparing artwork", e)
+                    com.amurayada.music.utils.AuraLogger.e("MediaRepository", "Error preparing artwork", e)
                 }
             }
 
@@ -487,7 +487,7 @@ class MediaRepository(private val context: Context) {
                 } catch (e: SecurityException) {
                     urisNeedingPermission.add(uri)
                 } catch (e: Exception) {
-                    android.util.Log.e("MediaRepository", "Error updating tags for $uri: ${e.message}", e)
+                    com.amurayada.music.utils.AuraLogger.e("MediaRepository", "Error updating tags for $uri: ${e.message}", e)
                 } finally {
                     tempFile.delete()
                 }
@@ -545,7 +545,7 @@ class MediaRepository(private val context: Context) {
             }
             throw e
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.amurayada.music.utils.AuraLogger.w("MediaRepository", e.message ?: "Error inesperado", e)
             return@withContext Result.failure(e)
         }
     }
@@ -576,7 +576,7 @@ class MediaRepository(private val context: Context) {
                 }
             }
         } catch (e: Exception) {
-            android.util.Log.e("MediaRepo", "Error searching strictly (title+artist): ${e.message}")
+            com.amurayada.music.utils.AuraLogger.e("MediaRepo", "Error searching strictly (title+artist): ${e.message}")
         }
         
         // Strategy 2: Title only (Relaxed)
@@ -598,7 +598,7 @@ class MediaRepository(private val context: Context) {
                     }
                 }
             } catch (e: Exception) {
-                android.util.Log.e("MediaRepo", "Error searching relaxed (title): ${e.message}")
+                com.amurayada.music.utils.AuraLogger.e("MediaRepo", "Error searching relaxed (title): ${e.message}")
             }
         }
 
@@ -628,7 +628,7 @@ class MediaRepository(private val context: Context) {
                 }
             }
         } catch (e: Exception) {
-            android.util.Log.e("MediaRepo", "Error searching by filename: ${e.message}")
+            com.amurayada.music.utils.AuraLogger.e("MediaRepo", "Error searching by filename: ${e.message}")
         }
         null
     }
@@ -681,7 +681,7 @@ class MediaRepository(private val context: Context) {
                         audioFile.commit()
                         tagCommitted = true
                     } catch (e: Exception) {
-                        android.util.Log.w("MediaRepo", "JAudioTagger skipped/unsupported for $ext: ${e.message}")
+                        com.amurayada.music.utils.AuraLogger.w("MediaRepo", "JAudioTagger skipped/unsupported for $ext: ${e.message}")
                     }
 
                     // Escribir al descriptor solo si JAudioTagger completó commit correctamente

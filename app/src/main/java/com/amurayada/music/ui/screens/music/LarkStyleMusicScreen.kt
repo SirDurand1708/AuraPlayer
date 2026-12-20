@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -65,7 +66,7 @@ import com.amurayada.music.ui.components.EqualizerIndicator
 import com.amurayada.music.ui.viewmodel.LibraryViewModel
 import com.amurayada.music.ui.viewmodel.PlaybackViewModel
 import com.amurayada.music.ui.viewmodel.PlaylistViewModel
-import com.omnivault.media.utils.FilenameStandardizer
+import com.amurayada.music.utils.FilenameStandardizer
 import java.io.File
 
 internal val MusicAccent @Composable get() = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent
@@ -282,7 +283,7 @@ fun LarkStyleMusicScreen(
                         modifier = Modifier.auraPressFeedback(pressedScale = 0.88f)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Sort,
+                            imageVector = Icons.AutoMirrored.Rounded.Sort,
                             contentDescription = "Ordenar",
                             tint = MusicTextPrimary
                         )

@@ -50,7 +50,7 @@ object SongResultParser {
             
             // Skip videos explicitly marked as such
             if (contentType == "video") {
-                android.util.Log.d("SongParser", "Skipping video: $title")
+                com.amurayada.music.utils.AuraLogger.d("SongParser", "Skipping video: $title")
                 return null
             }
             
@@ -72,7 +72,7 @@ object SongResultParser {
             
             // Filter out long content (interviews, concerts, etc.)
             if (durationSeconds > MAX_SONG_DURATION_SECONDS) {
-                android.util.Log.d("SongParser", "Skipping long item ($durationSeconds s): $title")
+                com.amurayada.music.utils.AuraLogger.d("SongParser", "Skipping long item ($durationSeconds s): $title")
                 return null
             }
             
@@ -95,7 +95,7 @@ object SongResultParser {
             )
             
         } catch (e: Exception) {
-            android.util.Log.e("SongParser", "Error parsing song", e)
+            com.amurayada.music.utils.AuraLogger.e("SongParser", "Error parsing song", e)
             return null
         }
     }

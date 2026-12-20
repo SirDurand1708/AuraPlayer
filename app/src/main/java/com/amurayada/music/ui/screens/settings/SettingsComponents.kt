@@ -1,4 +1,4 @@
-﻿package com.amurayada.music.ui.screens.settings
+package com.amurayada.music.ui.screens.settings
 
 import android.app.Activity
 import android.content.Context
@@ -49,10 +49,10 @@ import com.amurayada.music.data.model.Song
 import com.amurayada.music.ui.viewmodel.LibraryViewModel
 import com.amurayada.music.ui.viewmodel.PlaylistViewModel
 import com.amurayada.music.ui.viewmodel.SettingsViewModel
-import com.omnivault.media.data.LocalMediaScanner
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.utils.BulkMediaStandardizer
-import com.omnivault.media.utils.StandardizeCandidate
+import com.amurayada.music.data.LocalMediaScanner
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.utils.BulkMediaStandardizer
+import com.amurayada.music.utils.StandardizeCandidate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

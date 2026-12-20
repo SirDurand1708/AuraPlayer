@@ -28,7 +28,7 @@
 
 # Keep model classes used with JSON serialization
 -keep class com.amurayada.music.data.model.** { *; }
--keep class com.omnivault.media.model.** { *; }
+-keep class com.amurayada.music.model.** { *; }
 
 # jaudiotagger - reflection readers/writers + ignore missing Java AWT/ImageIO classes (not available on Android)
 -keep class org.jaudiotagger.** { *; }

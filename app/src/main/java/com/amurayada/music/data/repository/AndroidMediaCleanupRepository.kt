@@ -11,8 +11,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import com.amurayada.music.data.model.Song
-import com.omnivault.media.data.LocalMediaScanner
-import com.omnivault.media.model.DownloadItem
+import com.amurayada.music.data.LocalMediaScanner
+import com.amurayada.music.model.DownloadItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow

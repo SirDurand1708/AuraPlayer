@@ -52,15 +52,15 @@ class ResolvingDataSource(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                android.util.Log.e("ResolvingDataSource", "Error resolving: $originalUri", e)
+                com.amurayada.music.utils.AuraLogger.e("ResolvingDataSource", "Error resolving: $originalUri", e)
                 null
             }
 
             if (resolvedString != null) {
                 resolvedUri = Uri.parse(resolvedString)
-                android.util.Log.d("ResolvingDataSource", "Resolved: $originalUri -> $resolvedUri")
+                com.amurayada.music.utils.AuraLogger.d("ResolvingDataSource", "Resolved: $originalUri -> $resolvedUri")
             } else {
-                android.util.Log.e("ResolvingDataSource", "Failed to resolve: $originalUri")
+                com.amurayada.music.utils.AuraLogger.e("ResolvingDataSource", "Failed to resolve: $originalUri")
                 throw IOException("No se pudo resolver la URL de audio: $originalUri")
             }
         }

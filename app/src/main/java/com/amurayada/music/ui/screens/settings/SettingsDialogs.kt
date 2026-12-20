@@ -41,10 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amurayada.music.data.model.Song
 import com.amurayada.music.ui.viewmodel.SettingsViewModel
-import com.omnivault.media.model.DownloadItem
-import com.omnivault.media.utils.BulkMediaStandardizer
-import com.omnivault.media.utils.LocalCrashLogger
-import com.omnivault.media.utils.StandardizeCandidate
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.utils.BulkMediaStandardizer
+import com.amurayada.music.utils.LocalCrashLogger
+import com.amurayada.music.utils.StandardizeCandidate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File

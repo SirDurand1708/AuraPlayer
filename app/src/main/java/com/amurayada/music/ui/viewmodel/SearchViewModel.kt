@@ -1,5 +1,8 @@
 package com.amurayada.music.ui.viewmodel
 
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -37,7 +40,8 @@ enum class SearchType {
     ALL, SONGS, ALBUMS, ARTISTS, PLAYLISTS
 }
 
-class SearchViewModel(
+@HiltViewModel
+class SearchViewModel @Inject constructor(
     private val searchRepository: SearchRepository
 ) : ViewModel() {
 
@@ -124,7 +128,7 @@ class SearchViewModel(
                 // Merge
                 updateOnlineHomeSections()
             } catch (e: Exception) {
-                e.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("SearchViewModel", e.message ?: "Error inesperado", e)
             } finally {
                 isHomeLoading = false
             }
@@ -137,12 +141,12 @@ class SearchViewModel(
         viewModelScope.launch {
             try {
                 isHomeContinuing = true
-                android.util.Log.d("SearchViewModel", "Loading more home sections...")
+                com.amurayada.music.utils.AuraLogger.d("SearchViewModel", "Loading more home sections...")
                 
                 val result = searchRepository.getContinueHome("") // Repo manages token state internally
                 result.onSuccess { newSections ->
                     if (newSections.isNotEmpty()) {
-                        android.util.Log.d("SearchViewModel", "Loaded ${newSections.size} more sections.")
+                        com.amurayada.music.utils.AuraLogger.d("SearchViewModel", "Loaded ${newSections.size} more sections.")
                         youtubeSections = youtubeSections + newSections
                         updateOnlineHomeSections()
                     } else {
@@ -151,11 +155,11 @@ class SearchViewModel(
                     }
                 }.onFailure {
                      // Failure (likely "No continuation token") means we are done
-                     android.util.Log.e("SearchViewModel", "Home continuation failed/ended", it)
+                     com.amurayada.music.utils.AuraLogger.e("SearchViewModel", "Home continuation failed/ended", it)
                      isHomeExhausted = true
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("SearchViewModel", e.message ?: "Error inesperado", e)
                 isHomeExhausted = true
             } finally {
                 isHomeContinuing = false
@@ -447,7 +451,7 @@ class SearchViewModel(
                     state = state.copy(songs = songsList)
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    e.printStackTrace()
+                    com.amurayada.music.utils.AuraLogger.w("SearchViewModel", e.message ?: "Error inesperado", e)
                 }
             }
 
@@ -457,7 +461,7 @@ class SearchViewModel(
                     state = state.copy(artists = artistsList)
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    e.printStackTrace()
+                    com.amurayada.music.utils.AuraLogger.w("SearchViewModel", e.message ?: "Error inesperado", e)
                 }
             }
 
@@ -467,7 +471,7 @@ class SearchViewModel(
                     state = state.copy(albums = albumsList)
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    e.printStackTrace()
+                    com.amurayada.music.utils.AuraLogger.w("SearchViewModel", e.message ?: "Error inesperado", e)
                 }
             }
 
@@ -477,7 +481,7 @@ class SearchViewModel(
                     state = state.copy(playlists = playlistsList)
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    e.printStackTrace()
+                    com.amurayada.music.utils.AuraLogger.w("SearchViewModel", e.message ?: "Error inesperado", e)
                 }
             }
 
@@ -514,7 +518,7 @@ class SearchViewModel(
             try {
                 selectedArtistDetails = searchRepository.getArtistDetails(url)
             } catch (e: Exception) {
-                e.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("SearchViewModel", e.message ?: "Error inesperado", e)
             }
         }
     }
@@ -525,7 +529,7 @@ class SearchViewModel(
             try {
                 selectedAlbumSongs = searchRepository.getAlbumDetails(url)
             } catch (e: Exception) {
-                e.printStackTrace()
+                com.amurayada.music.utils.AuraLogger.w("SearchViewModel", e.message ?: "Error inesperado", e)
             }
         }
     }
