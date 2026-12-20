@@ -14,8 +14,17 @@
 
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
-# Preserve line number information for crash logs
+# Preserve line number information for crash logs while stripping real source filenames
 -keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Strip verbose, debug, and info logs in release builds (prevents leaking runtime details)
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
 
 # Keep model classes used with JSON serialization
 -keep class com.amurayada.music.data.model.** { *; }
@@ -44,8 +53,13 @@
 -keepattributes InnerClasses
 -keepattributes EnclosingMethod
 
-# Keep YouTube data, config, and enums (Fixes Filter Buttons)
--keep class com.amurayada.music.data.youtube.** { *; }
+# Keep YouTube search filter enum & metadata (Fixes Filter Buttons)
+-keep class com.amurayada.music.data.youtube.SearchFilter { *; }
+-keep class com.amurayada.music.data.youtube.SearchFilter$* { *; }
+-keepclassmembers enum com.amurayada.music.data.youtube.SearchFilter {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 
 # youtubedl-android (yt-dlp + FFmpeg + Aria2c + Commons Compress + Jackson)
 -keep class com.yausername.** { *; }
@@ -63,7 +77,10 @@
     @com.google.gson.annotations.SerializedName <fields>;
     @com.google.gson.annotations.Expose <fields>;
 }
--keep class com.amurayada.music.data.database.** { *; }
+# Room entities & database (DAOs use generated rules)
+-keep class com.amurayada.music.data.database.DownloadEntity { *; }
+-keep class com.amurayada.music.data.database.DownloadQueueEntity { *; }
+-keep class com.amurayada.music.data.database.DownloadDatabase { *; }
 
 # Security Crypto (EncryptedSharedPreferences) - Critical for Release builds
 -keep class androidx.security.crypto.** { *; }

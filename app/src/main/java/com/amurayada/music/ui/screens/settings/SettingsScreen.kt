@@ -64,6 +64,8 @@ fun SettingsScreen(
     onPersonalizationClick: () -> Unit = {},
     onEqualizerClick: () -> Unit = {},
     onChangeDownloadLocation: () -> Unit = {},
+    onRecapClick: () -> Unit = {},
+    onTimeCapsuleClick: () -> Unit = {},
     playlistViewModel: PlaylistViewModel? = null,
     libraryViewModel: LibraryViewModel? = null,
     modifier: Modifier = Modifier
@@ -472,6 +474,18 @@ fun SettingsScreen(
                             settingsViewModel.setFilterShortAudio(enabled)
                             onRescanLibrary()
                         }
+                    )
+                    SettingsItem(
+                        title = "Resumen de escucha",
+                        subtitle = "Tus canciones y artistas más reproducidos",
+                        icon = Icons.Rounded.Insights,
+                        onClick = onRecapClick
+                    )
+                    SettingsItem(
+                        title = "Cápsula del tiempo",
+                        subtitle = "Redescubre música de distintas etapas de tu biblioteca",
+                        icon = Icons.Rounded.History,
+                        onClick = onTimeCapsuleClick
                     )
                     SettingsItem(
                         title = "Reescanear biblioteca",

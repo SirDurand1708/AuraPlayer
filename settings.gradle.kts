@@ -21,5 +21,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "music"
-include(":app")
+include(":app", ":domain")
  

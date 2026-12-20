@@ -1,14 +1,14 @@
 {
-  "version": "2.1.2",
-  "version_code": 412,
+  "version": "2.2.0",
+  "version_code": 420,
   "release_date": "2026-12-20",
-  "title": "Aura Player v2.1.2 — Auditoría y correcciones por capas",
-  "changelog": "🛠️ v2.1.2: 11 correcciones críticas y mayores en todas las capas de Aura Player: validación real Result.isSuccess al actualizar álbumes, liberación segura de ExoPlayer, WIFI_MODE_FULL_LOW_LATENCY, null-checks en UrlUtils/MediaExtractor, applicationContext en YouTubeAuthManager, refresco de permiso de videos en ON_RESUME, seguridad en MediaRepository/MediaDownloadService, estado YT elevado en Descargas y MiniPlayer pulido.",
+  "title": "Aura Player v2.2.0 — Arquitectura modular, Hilt, R8 y blindaje profesional",
+  "changelog": "🏗️ v2.2.0: Arquitectura Clean Architecture + MVVM con módulo puro Kotlin (:domain), inyección de dependencias con Hilt, ofuscación R8/ProGuard reforzada con eliminación automática de logs de depuración en release, AuraLogger con censura de datos sensibles, análisis estático Detekt, prueba de interfaz Compose, migración de ActivityResult API en MainActivity, limpieza de nulabilidad en MediaExtractor, eliminación de DownloadsScreen obsoleto, UpdateManager simplificado e integración de Resumen de escucha y Cápsula del tiempo en Ajustes.",
   "android": {
-    "version": "2.1.2",
-    "version_code": 412,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.1.2/AuraPlayer-v2.1.2-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.1.2/AuraPlayer-v2.1.2-universal.apk",
+    "version": "2.2.0",
+    "version_code": 420,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.2.0/AuraPlayer-v2.2.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.2.0/AuraPlayer-v2.2.0-universal.apk",
     "min_version_code": 201
   }
 }

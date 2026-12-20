@@ -8,7 +8,14 @@ import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import kotlinx.coroutines.launch
 
+import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
+
+@HiltAndroidApp
 class MusicApplication : Application(), ImageLoaderFactory {
+
+    @Inject
+    lateinit var preferencesRepository: com.amurayada.music.data.repository.PreferencesRepository
 
     val appContainer: com.amurayada.music.di.AppContainer by lazy {
         com.amurayada.music.di.AppContainer(this)

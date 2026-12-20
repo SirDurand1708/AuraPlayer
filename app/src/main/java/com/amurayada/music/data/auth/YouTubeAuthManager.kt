@@ -7,6 +7,7 @@ import android.os.Looper
 import android.webkit.CookieManager
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.amurayada.music.domain.repository.YouTubeAuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,7 +17,7 @@ import java.security.MessageDigest
  * Manages YouTube Music authentication via cookies.
  * Uses encrypted SharedPreferences for secure storage.
  */
-class YouTubeAuthManager(context: Context) {
+class YouTubeAuthManager(context: Context) : YouTubeAuthRepository {
     private val appContext: Context = context.applicationContext
     
     companion object {
@@ -71,13 +72,13 @@ class YouTubeAuthManager(context: Context) {
     }
 
     private val _isLoggedInFlow = MutableStateFlow(computeIsLoggedIn())
-    val isLoggedInFlow: StateFlow<Boolean> = _isLoggedInFlow.asStateFlow()
+    override val isLoggedInFlow: StateFlow<Boolean> = _isLoggedInFlow.asStateFlow()
 
     /**
      * Save cookies extracted from WebView after successful login.
      * Returns false if encrypted storage is unavailable.
      */
-    fun saveCookies(cookieString: String): Boolean {
+    override fun saveCookies(cookieString: String): Boolean {
         val store = prefs ?: return false
         store.edit().putString(KEY_COOKIES, cookieString).apply()
         _isLoggedInFlow.value = hasValidCookies(cookieString)
@@ -87,14 +88,14 @@ class YouTubeAuthManager(context: Context) {
     /**
      * Get stored cookies.
      */
-    fun getCookies(): String? {
+    override fun getCookies(): String? {
         return prefs?.getString(KEY_COOKIES, null)
     }
 
     /**
      * Validate that a cookie string contains both a session cookie and a signing cookie.
      */
-    fun hasValidCookies(cookieString: String?): Boolean {
+    override fun hasValidCookies(cookieString: String?): Boolean {
         if (cookieString.isNullOrBlank()) return false
         val hasSession = SESSION_COOKIE_KEYS.any { !extractCookieValue(cookieString, it).isNullOrBlank() }
         val hasSignature = SIGNATURE_COOKIE_KEYS.any { !extractCookieValue(cookieString, it).isNullOrBlank() }
@@ -108,7 +109,7 @@ class YouTubeAuthManager(context: Context) {
     /**
      * Check if user is logged in (has valid encrypted cookies).
      */
-    fun isLoggedIn(): Boolean {
+    override fun isLoggedIn(): Boolean {
         val loggedIn = computeIsLoggedIn()
         if (_isLoggedInFlow.value != loggedIn) {
             _isLoggedInFlow.value = loggedIn
@@ -119,7 +120,7 @@ class YouTubeAuthManager(context: Context) {
     /**
      * Clear all authentication data (logout) and WebView cookies to avoid silent re-login.
      */
-    fun logout() {
+    override fun logout() {
         prefs?.edit()?.clear()?.apply()
         _isLoggedInFlow.value = false
         val clearWebViewCookies = Runnable {

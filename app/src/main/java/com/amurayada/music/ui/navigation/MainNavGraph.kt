@@ -611,7 +611,9 @@ internal fun MainNavGraph(
                         },
                         onPersonalizationClick = { navController.navigate(Screen.Personalization.route) },
                         onEqualizerClick = { navController.navigate(Screen.Equalizer.route) },
-                        onChangeDownloadLocation = { downloadViewModel.requestChangeLocation() }
+                        onChangeDownloadLocation = { downloadViewModel.requestChangeLocation() },
+                        onRecapClick = { navController.navigate(Screen.Recap.route) },
+                        onTimeCapsuleClick = { navController.navigate(Screen.TimeCapsule.route) }
                     )
                 }
                 

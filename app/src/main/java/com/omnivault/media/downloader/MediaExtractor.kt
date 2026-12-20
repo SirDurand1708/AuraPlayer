@@ -356,11 +356,11 @@ object MediaExtractor {
                     var thumbUrl = ""
                     val imgMatcher = Pattern.compile("<meta\\s+(?:property|name)=[\"']og:image(?::url)?[\"']\\s+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html)
                     if (imgMatcher.find()) {
-                        thumbUrl = cleanFbUrl(imgMatcher.group(1))
+                        thumbUrl = imgMatcher.group(1)?.let { cleanFbUrl(it) } ?: ""
                     } else {
                         val jsonThumb = Pattern.compile("\"(?:preferred_thumbnail|thumbnailImage)\":\\{\"image\":\\{\"uri\":\"([^\"]+)\"").matcher(html)
                         if (jsonThumb.find()) {
-                            thumbUrl = cleanFbUrl(jsonThumb.group(1))
+                            thumbUrl = jsonThumb.group(1)?.let { cleanFbUrl(it) } ?: ""
                         }
                     }
 
@@ -368,7 +368,7 @@ object MediaExtractor {
                     var author = "Facebook Video"
                     val authorMatcher = Pattern.compile("\"video_owner\":\\{\"name\":\"([^\"]+)\"").matcher(html)
                     if (authorMatcher.find()) {
-                        author = authorMatcher.group(1)
+                        author = authorMatcher.group(1) ?: author
                     }
 
                     return MediaPreview(
@@ -1101,17 +1101,17 @@ object MediaExtractor {
                 val muxedList = extractor.videoStreams
                     .filter { it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 }
                 val bestMuxed = muxedList
-                    .filter { (it.resolution.replace("p", "").toIntOrNull() ?: 0) <= targetHeight }
-                    .maxByOrNull { it.resolution.replace("p", "").toIntOrNull() ?: 0 }
-                    ?: muxedList.maxByOrNull { it.resolution.replace("p", "").toIntOrNull() ?: 0 }
+                    .filter { (it.getResolution().orEmpty().replace("p", "").toIntOrNull() ?: 0) <= targetHeight }
+                    .maxByOrNull { it.getResolution().orEmpty().replace("p", "").toIntOrNull() ?: 0 }
+                    ?: muxedList.maxByOrNull { it.getResolution().orEmpty().replace("p", "").toIntOrNull() ?: 0 }
                 val progBackups = muxedList.map { it.content }
 
                 val mp4VideoOnly = extractor.videoOnlyStreams
                     .filter { it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 }
                 val bestVideoOnly = mp4VideoOnly
-                    .filter { (it.resolution.replace("p", "").toIntOrNull() ?: 0) <= targetHeight }
-                    .maxByOrNull { it.resolution.replace("p", "").toIntOrNull() ?: 0 }
-                    ?: mp4VideoOnly.maxByOrNull { it.resolution.replace("p", "").toIntOrNull() ?: 0 }
+                    .filter { (it.getResolution().orEmpty().replace("p", "").toIntOrNull() ?: 0) <= targetHeight }
+                    .maxByOrNull { it.getResolution().orEmpty().replace("p", "").toIntOrNull() ?: 0 }
+                    ?: mp4VideoOnly.maxByOrNull { it.getResolution().orEmpty().replace("p", "").toIntOrNull() ?: 0 }
 
                 val mp4Audio = extractor.audioStreams
                     .filter { it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 }
@@ -1306,7 +1306,7 @@ object MediaExtractor {
                     for (p in hdPatterns) {
                         val m = Pattern.compile(p).matcher(html)
                         if (m.find()) {
-                            hdUrl = cleanFbUrl(m.group(1))
+                            hdUrl = m.group(1)?.let { cleanFbUrl(it) }
                             break
                         }
                     }
@@ -1323,7 +1323,7 @@ object MediaExtractor {
                     for (p in sdPatterns) {
                         val m = Pattern.compile(p, Pattern.CASE_INSENSITIVE).matcher(html)
                         if (m.find()) {
-                            sdUrl = cleanFbUrl(m.group(1))
+                            sdUrl = m.group(1)?.let { cleanFbUrl(it) }
                             break
                         }
                     }
@@ -1339,24 +1339,25 @@ object MediaExtractor {
                         val titleMatcher = Pattern.compile("<meta\\s+(?:property|name)=[\"']og:title[\"']\\s+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html)
                         if (titleMatcher.find()) {
                             title = titleMatcher.group(1)
-                                .replace("&amp;", "&")
-                                .replace("&#xb7;", "•")
-                                .replace("&#039;", "'")
-                                .replace("&quot;", "\"")
-                                .replace(" | Facebook", "")
-                                .trim()
+                                ?.replace("&amp;", "&")
+                                ?.replace("&#xb7;", "•")
+                                ?.replace("&#039;", "'")
+                                ?.replace("&quot;", "\"")
+                                ?.replace(" | Facebook", "")
+                                ?.trim()
+                                ?: title
                         }
 
                         var thumbUrl = ""
                         val imgMatcher = Pattern.compile("<meta\\s+(?:property|name)=[\"']og:image(?::url)?[\"']\\s+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html)
                         if (imgMatcher.find()) {
-                            thumbUrl = cleanFbUrl(imgMatcher.group(1))
+                            thumbUrl = imgMatcher.group(1)?.let { cleanFbUrl(it) } ?: ""
                         }
 
                         var author = "Facebook Creator"
                         val authorMatcher = Pattern.compile("\"video_owner\":\\{\"name\":\"([^\"]+)\"").matcher(html)
                         if (authorMatcher.find()) {
-                            author = authorMatcher.group(1)
+                            author = authorMatcher.group(1) ?: author
                         }
 
                         return ExtractedMediaInfo(
@@ -1498,28 +1499,28 @@ object MediaExtractor {
                     if (streamUrl.isNullOrBlank()) {
                         val videoUrlMatcher = Pattern.compile("['\"]videoUrl['\"]\\s*:\\s*['\"]([^'\"]+)['\"]").matcher(html)
                         if (videoUrlMatcher.find()) {
-                            streamUrl = cleanStreamUrl(videoUrlMatcher.group(1))
+                            streamUrl = videoUrlMatcher.group(1)?.let { cleanStreamUrl(it) }
                         }
                     }
 
                     if (streamUrl.isNullOrBlank()) {
                         val videoUrlMatcher2 = Pattern.compile("['\"]video_url['\"]\\s*:\\s*['\"]([^'\"]+)['\"]").matcher(html)
                         if (videoUrlMatcher2.find()) {
-                            streamUrl = cleanStreamUrl(videoUrlMatcher2.group(1))
+                            streamUrl = videoUrlMatcher2.group(1)?.let { cleanStreamUrl(it) }
                         }
                     }
 
                     if (streamUrl.isNullOrBlank()) {
                         val streamUrlMatcher = Pattern.compile("['\"]stream_url['\"]\\s*:\\s*['\"]([^'\"]+)['\"]").matcher(html)
                         if (streamUrlMatcher.find()) {
-                            streamUrl = cleanStreamUrl(streamUrlMatcher.group(1))
+                            streamUrl = streamUrlMatcher.group(1)?.let { cleanStreamUrl(it) }
                         }
                     }
 
                     if (streamUrl.isNullOrBlank()) {
                         val qualityMatcher = Pattern.compile("['\"]quality_(?:1080p|720p|480p|best)['\"]\\s*:\\s*['\"]([^'\"]+)['\"]").matcher(html)
                         if (qualityMatcher.find()) {
-                            streamUrl = cleanStreamUrl(qualityMatcher.group(1))
+                            streamUrl = qualityMatcher.group(1)?.let { cleanStreamUrl(it) }
                         }
                     }
 
@@ -1542,7 +1543,8 @@ object MediaExtractor {
                     if (streamUrl.isNullOrBlank()) {
                         val progressiveMatcher = Pattern.compile("(https?:[/\\\\]{2}[a-zA-Z0-9_.-]+(?:[/\\\\][a-zA-Z0-9_.-]+)*\\.(?:mp4|webm)(?:\\?[^\"'\\s<>]*)?)").matcher(html)
                         while (progressiveMatcher.find()) {
-                            val candidate = cleanStreamUrl(progressiveMatcher.group(1))
+                            val rawCandidate = progressiveMatcher.group(1) ?: continue
+                            val candidate = cleanStreamUrl(rawCandidate)
                             if (!candidate.contains("doubleclick") && !candidate.contains("googleads") && !candidate.contains("pixel")) {
                                 streamUrl = candidate
                                 break
@@ -1641,15 +1643,15 @@ object MediaExtractor {
 
                     // Regex para og:video
                     val videoMatcher = Pattern.compile("<meta\\s+(?:property|name)=[\"']og:video[\"']\\s+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html)
-                    if (videoMatcher.find()) result["video"] = videoMatcher.group(1).replace("&amp;", "&")
+                    if (videoMatcher.find()) videoMatcher.group(1)?.let { result["video"] = it.replace("&amp;", "&") }
 
                     // Regex para og:image
                     val imageMatcher = Pattern.compile("<meta\\s+(?:property|name)=[\"']og:image[\"']\\s+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html)
-                    if (imageMatcher.find()) result["image"] = imageMatcher.group(1).replace("&amp;", "&")
+                    if (imageMatcher.find()) imageMatcher.group(1)?.let { result["image"] = it.replace("&amp;", "&") }
 
                     // Regex para og:title
                     val titleMatcher = Pattern.compile("<meta\\s+(?:property|name)=[\"']og:title[\"']\\s+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html)
-                    if (titleMatcher.find()) result["title"] = titleMatcher.group(1).replace("&amp;", "&")
+                    if (titleMatcher.find()) titleMatcher.group(1)?.let { result["title"] = it.replace("&amp;", "&") }
                 }
             }
         } catch (_: Exception) {}

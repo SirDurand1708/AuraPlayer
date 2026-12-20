@@ -2,6 +2,7 @@ package com.amurayada.music.data.repository
 
 import android.content.Context
 import com.amurayada.music.data.model.Playlist
+import com.amurayada.music.domain.repository.PlaylistStoreRepository
 import com.omnivault.media.utils.PlaylistBackupManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,16 +21,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-class PlaylistRepository(private val context: Context) {
+class PlaylistRepository(private val context: Context) : PlaylistStoreRepository {
     private val playlistsFile = File(context.filesDir, "playlists.json")
     private val writeMutex = Mutex()
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pendingSaveJob: Job? = null
 
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
-    val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+    override val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
 
-    suspend fun loadPlaylists() {
+    override suspend fun loadPlaylists() {
         withContext(Dispatchers.IO) {
             writeMutex.withLock {
                 var content: String? = if (playlistsFile.exists()) {
@@ -126,7 +127,7 @@ class PlaylistRepository(private val context: Context) {
         }
     }
 
-    suspend fun removeSongFromAllPlaylists(songId: Long) {
+    override suspend fun removeSongFromAllPlaylists(songId: Long) {
         val current = _playlists.value
         if (current.none { songId in it.songIds }) return
         _playlists.value = current.map { pl ->
@@ -135,7 +136,7 @@ class PlaylistRepository(private val context: Context) {
         savePlaylists()
     }
 
-    suspend fun createPlaylist(name: String, initialSongIds: List<Long> = emptyList()) {
+    override suspend fun createPlaylist(name: String, initialSongIds: List<Long>) {
         val newPlaylist = Playlist(
             id = System.currentTimeMillis(),
             name = name,
@@ -145,12 +146,12 @@ class PlaylistRepository(private val context: Context) {
         savePlaylists()
     }
 
-    suspend fun deletePlaylist(playlistId: Long) {
+    override suspend fun deletePlaylist(playlistId: Long) {
         _playlists.value = _playlists.value.filter { it.id != playlistId }
         savePlaylists()
     }
 
-    suspend fun addSongToPlaylist(playlistId: Long, songId: Long) {
+    override suspend fun addSongToPlaylist(playlistId: Long, songId: Long) {
         _playlists.value = _playlists.value.map { playlist ->
             if (playlist.id == playlistId) {
                 if (!playlist.songIds.contains(songId)) {
@@ -165,7 +166,7 @@ class PlaylistRepository(private val context: Context) {
         savePlaylists()
     }
 
-    suspend fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>) {
+    override suspend fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>) {
         if (songIds.isEmpty()) return
         _playlists.value = _playlists.value.map { playlist ->
             if (playlist.id == playlistId) {
@@ -183,7 +184,7 @@ class PlaylistRepository(private val context: Context) {
         savePlaylists()
     }
 
-    suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
+    override suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
         _playlists.value = _playlists.value.map { playlist ->
             if (playlist.id == playlistId) {
                 playlist.copy(songIds = playlist.songIds - songId)
@@ -194,7 +195,7 @@ class PlaylistRepository(private val context: Context) {
         savePlaylists()
     }
     
-    suspend fun renamePlaylist(playlistId: Long, newName: String) {
+    override suspend fun renamePlaylist(playlistId: Long, newName: String) {
         _playlists.value = _playlists.value.map { playlist ->
             if (playlist.id == playlistId) {
                 playlist.copy(name = newName)
@@ -213,7 +214,7 @@ class PlaylistRepository(private val context: Context) {
         }
     }
 
-    suspend fun moveSongInPlaylistById(playlistId: Long, fromSongId: Long, toSongId: Long) {
+    override suspend fun moveSongInPlaylistById(playlistId: Long, fromSongId: Long, toSongId: Long) {
         if (fromSongId == toSongId) return
         _playlists.update { list ->
             list.map { playlist ->
@@ -236,7 +237,7 @@ class PlaylistRepository(private val context: Context) {
         scheduleDebouncedSave()
     }
 
-    suspend fun moveSongInPlaylist(playlistId: Long, fromIndex: Int, toIndex: Int) {
+    override suspend fun moveSongInPlaylist(playlistId: Long, fromIndex: Int, toIndex: Int) {
         _playlists.value = _playlists.value.map { playlist ->
             if (playlist.id == playlistId &&
                 fromIndex in playlist.songIds.indices &&
@@ -254,7 +255,7 @@ class PlaylistRepository(private val context: Context) {
         scheduleDebouncedSave()
     }
 
-    suspend fun removeSongsFromPlaylist(playlistId: Long, songIds: List<Long>) {
+    override suspend fun removeSongsFromPlaylist(playlistId: Long, songIds: List<Long>) {
         if (songIds.isEmpty()) return
         val toRemove = songIds.toSet()
         _playlists.value = _playlists.value.map { playlist ->
@@ -267,7 +268,7 @@ class PlaylistRepository(private val context: Context) {
         savePlaylists()
     }
 
-    suspend fun moveSongToBoundary(playlistId: Long, songId: Long, toTop: Boolean) {
+    override suspend fun moveSongToBoundary(playlistId: Long, songId: Long, toTop: Boolean) {
         _playlists.value = _playlists.value.map { playlist ->
             if (playlist.id == playlistId && playlist.songIds.contains(songId)) {
                 val mutable = playlist.songIds.toMutableList()
@@ -281,7 +282,7 @@ class PlaylistRepository(private val context: Context) {
         savePlaylists()
     }
 
-    suspend fun duplicatePlaylist(playlistId: Long) {
+    override suspend fun duplicatePlaylist(playlistId: Long) {
         val original = _playlists.value.find { it.id == playlistId } ?: return
         val copy = Playlist(
             id = System.currentTimeMillis(),
@@ -292,6 +293,11 @@ class PlaylistRepository(private val context: Context) {
         )
         _playlists.value = _playlists.value + copy
         savePlaylists()
+    }
+
+    override suspend fun updatePlaylistArtworkUri(playlistId: Long, sourceUriString: String?) {
+        val parsed = sourceUriString?.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
+        updatePlaylistArtwork(playlistId, parsed)
     }
 
     suspend fun updatePlaylistArtwork(playlistId: Long, sourceUri: android.net.Uri?) {
@@ -344,7 +350,7 @@ class PlaylistRepository(private val context: Context) {
         }
     }
 
-    fun exportPlaylistsJson(): String {
+    override fun exportPlaylistsJson(): String {
         val jsonArray = JSONArray()
         _playlists.value.forEach { playlist ->
             val obj = JSONObject()
@@ -362,7 +368,7 @@ class PlaylistRepository(private val context: Context) {
         return jsonArray.toString(2)
     }
 
-    suspend fun importPlaylistsJson(jsonText: String): Int {
+    override suspend fun importPlaylistsJson(jsonText: String): Int {
         return withContext(Dispatchers.IO) {
             val jsonArray = JSONArray(jsonText)
             val current = _playlists.value.toMutableList()
@@ -399,7 +405,7 @@ class PlaylistRepository(private val context: Context) {
         }
     }
 
-    suspend fun pruneMissingSongs(validSongIds: Set<Long>) {
+    override suspend fun pruneMissingSongs(validSongIds: Set<Long>) {
         if (validSongIds.isEmpty()) return
         val current = _playlists.value
         if (current.isEmpty()) return

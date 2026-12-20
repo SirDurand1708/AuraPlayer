@@ -34,7 +34,15 @@ class DownloadViewModel(
     private val downloadDao: com.amurayada.music.data.database.DownloadDao =
         DownloadDatabase.getDatabase(application).downloadDao(),
     private val downloadRepository: com.amurayada.music.data.repository.DownloadRepository =
-        com.amurayada.music.data.repository.DownloadRepositoryImpl(application, downloadDao)
+        com.amurayada.music.data.repository.DownloadRepositoryImpl(application, downloadDao),
+    private val manageYouTubeSessionUseCase: com.amurayada.music.domain.usecase.ManageYouTubeSessionUseCase =
+        com.amurayada.music.domain.usecase.ManageYouTubeSessionUseCase(
+            com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(application)
+        ),
+    private val filterMissingPlaylistUrlsUseCase: com.amurayada.music.domain.usecase.FilterMissingPlaylistUrlsUseCase =
+        com.amurayada.music.domain.usecase.FilterMissingPlaylistUrlsUseCase(
+            normalizeUrl = { com.omnivault.media.utils.UrlUtils.normalizeMediaUrl(it) }
+        )
 ) : AndroidViewModel(application) {
 
     sealed interface YtPlaylistsUiState {
@@ -74,8 +82,7 @@ class DownloadViewModel(
 
     fun loadUserPlaylists() {
         viewModelScope.launch {
-            val authManager = com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(context)
-            if (!authManager.isLoggedIn()) {
+            if (!manageYouTubeSessionUseCase.isLoggedIn()) {
                 _ytPlaylistsState.value = YtPlaylistsUiState.AuthExpired
                 return@launch
             }
@@ -560,16 +567,16 @@ class DownloadViewModel(
                 .map { com.omnivault.media.utils.UrlUtils.normalizeMediaUrl(it.url) }
                 .toHashSet()
 
+            val filterResult = filterMissingPlaylistUrlsUseCase(
+                candidateUrls = unique,
+                alreadyDownloadedNormalized = downloadedSet,
+                currentlyActiveNormalized = activeSet,
+                skipDuplicates = skipDuplicates
+            )
+
             var enqueued = 0
-            var skipped = 0
-            for (u in unique) {
-                val norm = com.omnivault.media.utils.UrlUtils.normalizeMediaUrl(u)
-                val isDup = skipDuplicates && (downloadedSet.contains(norm) || activeSet.contains(norm))
-                if (isDup) {
-                    skipped++
-                    continue
-                }
-                activeSet.add(norm)
+            val skipped = filterResult.skippedCount
+            for (u in filterResult.urlsToEnqueue) {
                 if (!MediaDownloadService.startDownload(getApplication(), u, format)) {
                     universalEngine.enqueueDownload(u, format)
                 }

@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.amurayada.music.ui.dialogs.ConfirmDownloadLocationDialog
 import androidx.compose.animation.*
@@ -86,6 +87,9 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 
+import dagger.hilt.android.AndroidEntryPoint
+
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     companion object {
@@ -122,6 +126,55 @@ class MainActivity : ComponentActivity() {
     
     private var pendingAlbumUpdate: Triple<Long, String, String>? = null
     private var pendingAlbumArt: android.net.Uri? = null
+
+    private val albumPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        com.amurayada.music.utils.AuraLogger.d(
+            "MainActivity",
+            "albumPermissionLauncher: resultCode=${result.resultCode}"
+        )
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            pendingAlbumUpdate?.let { (albumId, title, artist) ->
+                lifecycleScope.launch {
+                    try {
+                        val updateResult = libraryViewModel.performUpdateAlbum(albumId, title, artist, "", pendingAlbumArt)
+                        if (updateResult.isSuccess) {
+                            android.widget.Toast.makeText(this@MainActivity, "Álbum actualizado", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            val exception = updateResult.exceptionOrNull()
+                            android.widget.Toast.makeText(this@MainActivity, "No se pudo actualizar: ${exception?.message}", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    } catch (e: Exception) {
+                        com.amurayada.music.utils.AuraLogger.e("MainActivity", "Error retrying album update", e)
+                        android.widget.Toast.makeText(this@MainActivity, "Error al reintentar: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                    } finally {
+                        pendingAlbumUpdate = null
+                        pendingAlbumArt = null
+                    }
+                }
+            }
+        } else {
+            pendingAlbumUpdate = null
+            pendingAlbumArt = null
+        }
+    }
+
+    private val mediaPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        com.amurayada.music.utils.AuraLogger.d(
+            "MainActivity",
+            "mediaPermissionLauncher: resultCode=${result.resultCode}"
+        )
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            libraryViewModel.retryPendingTagEdit(this)
+            libraryViewModel.completePendingDeleteIfAny()
+            libraryViewModel.loadLibrary()
+        } else {
+            libraryViewModel.clearPendingPermissionActions()
+        }
+    }
 
     private val volumeHudVisible = mutableStateOf(false)
     private val volumeHudPercent = mutableIntStateOf(100)
@@ -196,48 +249,6 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        android.util.Log.d("MainActivity", "onActivityResult: requestCode=$requestCode, resultCode=$resultCode")
-        if (requestCode == 1001 && resultCode == android.app.Activity.RESULT_OK) {
-            android.util.Log.d("MainActivity", "Permission granted! pendingAlbumUpdate=$pendingAlbumUpdate")
-            pendingAlbumUpdate?.let { (albumId, title, artist) ->
-                android.util.Log.d("MainActivity", "Retrying update for album $albumId with title='$title', artist='$artist'")
-                lifecycleScope.launch {
-                    try {
-                        val result = libraryViewModel.performUpdateAlbum(albumId, title, artist, "", pendingAlbumArt)
-                        android.util.Log.d("MainActivity", "Update result: $result")
-                        if (result.isSuccess) {
-                            android.widget.Toast.makeText(this@MainActivity, "Álbum actualizado", android.widget.Toast.LENGTH_SHORT).show()
-                        } else {
-                             val exception = result.exceptionOrNull()
-                             android.widget.Toast.makeText(this@MainActivity, "No se pudo actualizar: ${exception?.message}", android.widget.Toast.LENGTH_LONG).show()
-                        }
-                    } catch (e: Exception) {
-                        android.util.Log.e("MainActivity", "Error retrying update", e)
-                        android.widget.Toast.makeText(this@MainActivity, "Error al reintentar: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
-                    } finally {
-                        pendingAlbumUpdate = null
-                        pendingAlbumArt = null
-                    }
-                }
-            }
-        } else if (requestCode == 1001 && resultCode != android.app.Activity.RESULT_OK) {
-            pendingAlbumUpdate = null
-            pendingAlbumArt = null
-        } else if (requestCode == 1003 || requestCode == 1002) {
-            if (resultCode == android.app.Activity.RESULT_OK) {
-                if (requestCode == 1003) {
-                    libraryViewModel.retryPendingTagEdit(this)
-                    libraryViewModel.completePendingDeleteIfAny()
-                }
-                libraryViewModel.loadLibrary()
-            } else {
-                libraryViewModel.clearPendingPermissionActions()
-            }
-        }
-    }
-    
     @OptIn(ExperimentalPermissionsApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -264,9 +275,9 @@ class MainActivity : ComponentActivity() {
         libraryViewModel.permissionEvent.observe(this) { request ->
             if (request != null) {
                 try {
-                    startIntentSenderForResult(request.intentSender, 1003, null, 0, 0, 0, null)
+                    mediaPermissionLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
                 } catch (e: Exception) {
-                    android.util.Log.e("MainActivity", "Error launching permission IntentSender", e)
+                    com.amurayada.music.utils.AuraLogger.e("MainActivity", "Error launching permission IntentSender", e)
                 } finally {
                     libraryViewModel.clearPermissionEvent()
                 }
@@ -357,14 +368,13 @@ class MainActivity : ComponentActivity() {
                         pendingNavigateToDownloads = pendingSharedDownloadsNav,
                         onConsumedNavigateToDownloads = { pendingSharedDownloadsNav = false },
                         onRequestPermission = { albumId, title, artist, imageUri, intentSender ->
-                            android.util.Log.d("MainActivity", "onRequestPermission: saving pending update for album $albumId")
+                            com.amurayada.music.utils.AuraLogger.d("MainActivity", "onRequestPermission: saving pending update for album $albumId")
                             pendingAlbumUpdate = Triple(albumId, title, artist)
                             pendingAlbumArt = imageUri
-                            android.util.Log.d("MainActivity", "Launching IntentSender for permission request")
                             try {
-                                startIntentSenderForResult(intentSender, 1001, null, 0, 0, 0, null)
+                                albumPermissionLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
                             } catch (e: Exception) {
-                                android.util.Log.e("MainActivity", "Error launching IntentSender for album permission", e)
+                                com.amurayada.music.utils.AuraLogger.e("MainActivity", "Error launching IntentSender for album permission", e)
                             }
                         }
                     )

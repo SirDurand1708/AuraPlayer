@@ -14,6 +14,14 @@ import com.amurayada.music.data.repository.SearchRepositoryImpl
 import com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl
 import com.amurayada.music.data.repository.UpdateRepository
 import com.amurayada.music.data.repository.UpdateRepositoryImpl
+import com.amurayada.music.data.auth.YouTubeAuthManager
+import com.amurayada.music.domain.repository.PlaylistStoreRepository
+import com.amurayada.music.domain.repository.YouTubeAuthRepository
+import com.amurayada.music.domain.usecase.FilterMissingPlaylistUrlsUseCase
+import com.amurayada.music.domain.usecase.FilterVisibleSongsUseCase
+import com.amurayada.music.domain.usecase.ManagePlaylistsUseCase
+import com.amurayada.music.domain.usecase.ManageYouTubeSessionUseCase
+import com.omnivault.media.utils.UrlUtils
 import com.amurayada.music.ui.viewmodel.DownloadViewModel
 import com.amurayada.music.ui.viewmodel.LibraryViewModel
 import com.amurayada.music.ui.viewmodel.PlaybackViewModel
@@ -21,38 +29,53 @@ import com.amurayada.music.ui.viewmodel.PlaylistViewModel
 import com.amurayada.music.ui.viewmodel.SearchViewModel
 import com.amurayada.music.ui.viewmodel.SettingsViewModel
 import com.amurayada.music.ui.viewmodel.VideosViewModel
-import okhttp3.OkHttpClient
+import dagger.hilt.android.EntryPointAccessors
 
 /**
- * Contenedor manual de dependencias (AppContainer) con verificación en tiempo de compilación.
+ * Contenedor puente respaldado por el grafo único de Hilt ([AppModule] / [AppEntryPoint]).
  */
 class AppContainer(application: Application) {
 
     private val app = application
-
-    val preferencesRepository: PreferencesRepository by lazy {
-        SharedPreferencesRepositoryImpl(app)
+    private val entryPoint: AppEntryPoint by lazy {
+        EntryPointAccessors.fromApplication(app, AppEntryPoint::class.java)
     }
 
-    val mediaCleanupRepository: MediaCleanupRepository by lazy {
-        AndroidMediaCleanupRepository(app)
-    }
+    val preferencesRepository: PreferencesRepository
+        get() = entryPoint.preferencesRepository()
 
-    val mediaRepository: MediaRepository by lazy {
-        MediaRepository(app)
-    }
+    val mediaCleanupRepository: MediaCleanupRepository
+        get() = entryPoint.mediaCleanupRepository()
 
-    val playlistRepository: PlaylistRepository by lazy {
-        PlaylistRepository(app)
-    }
+    val mediaRepository: MediaRepository
+        get() = entryPoint.mediaRepository()
 
-    val searchRepository: SearchRepository by lazy {
-        SearchRepositoryImpl(app)
-    }
+    val playlistRepository: PlaylistRepository
+        get() = entryPoint.playlistRepository()
 
-    val updateRepository: UpdateRepository by lazy {
-        UpdateRepositoryImpl(OkHttpClient())
-    }
+    val playlistStoreRepository: PlaylistStoreRepository
+        get() = entryPoint.playlistStoreRepository()
+
+    val managePlaylistsUseCase: ManagePlaylistsUseCase
+        get() = entryPoint.managePlaylistsUseCase()
+
+    val filterVisibleSongsUseCase: FilterVisibleSongsUseCase
+        get() = entryPoint.filterVisibleSongsUseCase()
+
+    val searchRepository: SearchRepository
+        get() = entryPoint.searchRepository()
+
+    val updateRepository: UpdateRepository
+        get() = entryPoint.updateRepository()
+
+    val youTubeAuthRepository: YouTubeAuthRepository
+        get() = entryPoint.youTubeAuthRepository()
+
+    val manageYouTubeSessionUseCase: ManageYouTubeSessionUseCase
+        get() = entryPoint.manageYouTubeSessionUseCase()
+
+    val filterMissingPlaylistUrlsUseCase: FilterMissingPlaylistUrlsUseCase
+        get() = entryPoint.filterMissingPlaylistUrlsUseCase()
 
     val settingsViewModelFactory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -75,7 +98,12 @@ class AppContainer(application: Application) {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(DownloadViewModel::class.java)) {
-                return DownloadViewModel(app, preferencesRepository) as T
+                return DownloadViewModel(
+                    application = app,
+                    preferencesRepository = preferencesRepository,
+                    manageYouTubeSessionUseCase = manageYouTubeSessionUseCase,
+                    filterMissingPlaylistUrlsUseCase = filterMissingPlaylistUrlsUseCase
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
@@ -105,7 +133,14 @@ class AppContainer(application: Application) {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(LibraryViewModel::class.java)) {
-                return LibraryViewModel(app, preferencesRepository, mediaRepository, searchRepository, mediaCleanupRepository) as T
+                return LibraryViewModel(
+                    application = app,
+                    preferencesRepository = preferencesRepository,
+                    repository = mediaRepository,
+                    searchRepository = searchRepository,
+                    mediaCleanupRepository = mediaCleanupRepository,
+                    filterVisibleSongsUseCase = filterVisibleSongsUseCase
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
@@ -115,7 +150,7 @@ class AppContainer(application: Application) {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(PlaylistViewModel::class.java)) {
-                return PlaylistViewModel(playlistRepository) as T
+                return PlaylistViewModel(managePlaylistsUseCase) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

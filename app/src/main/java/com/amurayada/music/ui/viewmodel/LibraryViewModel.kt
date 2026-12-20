@@ -28,7 +28,9 @@ class LibraryViewModel(
     private val repository: MediaRepository = MediaRepository(application),
     private val searchRepository: com.amurayada.music.data.repository.SearchRepository =
         com.amurayada.music.data.repository.SearchRepositoryImpl(application.applicationContext),
-    private val mediaCleanupRepository: MediaCleanupRepository = AndroidMediaCleanupRepository(application)
+    private val mediaCleanupRepository: MediaCleanupRepository = AndroidMediaCleanupRepository(application),
+    private val filterVisibleSongsUseCase: com.amurayada.music.domain.usecase.FilterVisibleSongsUseCase =
+        com.amurayada.music.domain.usecase.FilterVisibleSongsUseCase()
 ) : AndroidViewModel(application) {
     
     // Download Repository for integrating downloaded songs
@@ -412,19 +414,12 @@ class LibraryViewModel(
         private set
     
     val filteredSongs: List<Song> by derivedStateOf {
-        val normDeletedPaths = deletedSongPaths.mapTo(HashSet()) { it.lowercase() }
-        val visibleSongs = songs.filter {
-            !hiddenSongIds.contains(it.id) && (it.path.isBlank() || !normDeletedPaths.contains(it.path.lowercase()))
-        }
-        if (searchQuery.isEmpty()) {
-            visibleSongs
-        } else {
-            visibleSongs.filter {
-                it.title.contains(searchQuery, ignoreCase = true) ||
-                it.artist.contains(searchQuery, ignoreCase = true) ||
-                it.album.contains(searchQuery, ignoreCase = true)
-            }
-        }
+        filterVisibleSongsUseCase(
+            songs = songs,
+            hiddenSongIds = hiddenSongIds,
+            deletedSongPaths = deletedSongPaths,
+            searchQuery = searchQuery
+        )
     }
     
     val filteredAlbums: List<Album> by derivedStateOf {
