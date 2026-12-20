@@ -152,25 +152,35 @@ fun MiniPlayer(
                     
                     Spacer(modifier = Modifier.width(8.dp))
                     
-                    // Controls - simple icon buttons like nav bar items
+                    // Controls - tactile scale + minimal haptic feedback
                     IconButton(
                         onClick = onPlayPauseClick,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier
+                            .size(48.dp)
+                            .auraPressFeedback(pressedScale = 0.88f)
                     ) {
-                        Icon(
-                            imageVector = if (playbackState is PlaybackState.Playing) {
-                                Icons.Rounded.Pause
-                            } else {
-                                Icons.Rounded.PlayArrow
-                            },
-                            contentDescription = if (playbackState is PlaybackState.Playing) "Pausar" else "Reproducir",
-                            tint = iconColor
-                        )
+                        androidx.compose.animation.Crossfade(
+                            targetState = playbackState is PlaybackState.Playing,
+                            animationSpec = androidx.compose.animation.core.tween(140),
+                            label = "mini_play_pause"
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) {
+                                    Icons.Rounded.Pause
+                                } else {
+                                    Icons.Rounded.PlayArrow
+                                },
+                                contentDescription = if (playing) "Pausar" else "Reproducir",
+                                tint = iconColor
+                            )
+                        }
                     }
                     
                     IconButton(
                         onClick = onNextClick,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier
+                            .size(44.dp)
+                            .auraPressFeedback(pressedScale = 0.88f)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
@@ -182,7 +192,9 @@ fun MiniPlayer(
                     if (onQueueClick != null) {
                         IconButton(
                             onClick = onQueueClick,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier
+                                .size(40.dp)
+                                .auraPressFeedback(pressedScale = 0.9f)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.QueueMusic,
@@ -195,7 +207,9 @@ fun MiniPlayer(
 
                     IconButton(
                         onClick = onCloseClick,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier
+                            .size(40.dp)
+                            .auraPressFeedback(pressedScale = 0.9f)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,

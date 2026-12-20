@@ -1,14 +1,14 @@
 {
-  "version": "2.1.0",
-  "version_code": 410,
+  "version": "2.1.1",
+  "version_code": 411,
   "release_date": "2026-12-20",
-  "title": "Aura Player v2.1.0 — Micro-animaciones en toda la app",
-  "changelog": "✨ v2.1.0: Micro-animaciones fluidas en las 4 pestañas principales y sub-pestañas (Descargas, Música, Videos y Ajustes) + barra de navegación inferior: Crossfade con preservación de scroll en Música (Canciones/Playlists/Carpetas/Álbumes/Artistas) y Videos (Todos/Playlists), chips con animateColorAsState, animateItem() al filtrar descargas completadas, escala táctil con graphicsLayer en Ajustes y rebote sutil en la barra inferior.",
+  "title": "Aura Player v2.1.1 — Micro-interacciones táctiles y hápticas",
+  "changelog": "✨ v2.1.1: Nuevo modifier AuraMotion con escala táctil fluida (graphicsLayer) y feedback háptico mínimo en los controles clave de toda la app (MiniPlayer, barra inferior, Música, filas de canciones, Videos, Descargas y Ajustes). Transiciones de navegación más suaves en MainNavGraph con FastOutSlowInEasing.",
   "android": {
-    "version": "2.1.0",
-    "version_code": 410,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.1.0/AuraPlayer-v2.1.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.1.0/AuraPlayer-v2.1.0-universal.apk",
+    "version": "2.1.1",
+    "version_code": 411,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.1.1/AuraPlayer-v2.1.1-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.1.1/AuraPlayer-v2.1.1-universal.apk",
     "min_version_code": 201
   }
 }

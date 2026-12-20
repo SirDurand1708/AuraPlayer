@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.amurayada.music.ui.components.auraPressFeedback
 import com.amurayada.music.data.model.Song
 import com.omnivault.media.downloader.UniversalDownloadState
 import com.omnivault.media.model.DownloadItem
@@ -59,7 +60,9 @@ fun FormatChip(
 
     Surface(
         onClick = onClick,
-        modifier = modifier.height(42.dp),
+        modifier = modifier
+            .height(42.dp)
+            .auraPressFeedback(pressedScale = 0.95f),
         shape = RoundedCornerShape(14.dp),
         color = bgColor,
         border = BorderStroke(if (selected) 1.25.dp else 1.dp, borderColor)
@@ -223,7 +226,7 @@ fun CompletedDownloadSongCard(
         onClick = onPlay,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
         shape = RoundedCornerShape(12.dp),
-        modifier = modifier
+        modifier = modifier.auraPressFeedback(pressedScale = 0.985f)
     ) {
         Row(
             modifier = Modifier

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.amurayada.music.data.model.Song
+import com.amurayada.music.ui.components.auraPressFeedback
 import com.amurayada.music.ui.viewmodel.DownloadViewModel
 import com.omnivault.media.downloader.UniversalDownloadState
 import com.omnivault.media.model.DownloadItem
@@ -265,7 +266,9 @@ fun OmniVaultDownloaderScreen(
                             1.dp,
                             if (isYtLoggedIn) accentColor.copy(alpha = 0.6f) else borderCol
                         ),
-                        modifier = Modifier.clickable {
+                        modifier = Modifier
+                            .auraPressFeedback(pressedScale = 0.94f)
+                            .clickable {
                             if (isYtLoggedIn) {
                                 downloadViewModel.clearYtPlaylistTracks()
                                 downloadViewModel.loadUserPlaylists()
@@ -581,7 +584,9 @@ fun OmniVaultDownloaderScreen(
                             if (analyzeEnabled) accentColor.copy(alpha = 0.65f) else borderCol
                         ),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                        modifier = Modifier.height(52.dp),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .auraPressFeedback(enabled = analyzeEnabled, pressedScale = 0.95f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accentColor.copy(alpha = if (palette.isDark) 0.18f else 0.14f),
                             contentColor = accentColor,

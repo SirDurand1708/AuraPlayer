@@ -93,8 +93,8 @@ internal fun MainNavGraph(
                         fadeIn(animationSpec = tween(150))
                     } else {
                         slideInHorizontally(
-                            initialOffsetX = { it },
-                            animationSpec = tween(200)
+                            initialOffsetX = { it / 3 },
+                            animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)
                         ) + fadeIn(animationSpec = tween(200))
                     }
                 },
@@ -105,9 +105,9 @@ internal fun MainNavGraph(
                         fadeOut(animationSpec = tween(150))
                     } else {
                         slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(200)
-                        ) + fadeOut(animationSpec = tween(200))
+                            targetOffsetX = { -it / 6 },
+                            animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                        ) + fadeOut(animationSpec = tween(180))
                     }
                 },
                 popEnterTransition = {
@@ -117,8 +117,8 @@ internal fun MainNavGraph(
                         fadeIn(animationSpec = tween(150))
                     } else {
                         slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(200)
+                            initialOffsetX = { -it / 6 },
+                            animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)
                         ) + fadeIn(animationSpec = tween(200))
                     }
                 },
@@ -129,9 +129,9 @@ internal fun MainNavGraph(
                         fadeOut(animationSpec = tween(150))
                     } else {
                         slideOutHorizontally(
-                            targetOffsetX = { it },
-                            animationSpec = tween(200)
-                        ) + fadeOut(animationSpec = tween(200))
+                            targetOffsetX = { it / 3 },
+                            animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                        ) + fadeOut(animationSpec = tween(180))
                     }
                 }
             ) {

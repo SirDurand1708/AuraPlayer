@@ -49,6 +49,7 @@ import androidx.navigation.compose.composable
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithCache
+import com.amurayada.music.ui.components.auraPressFeedback
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -493,6 +494,7 @@ fun MusicPlayerApp(
                                     val selected = item.isSelected
                                     NavigationBarItem(
                                         selected = selected,
+                                        modifier = Modifier.auraPressFeedback(pressedScale = 0.94f),
                                         onClick = {
                                             val currentRouteTemplate = navController.currentBackStackEntry?.destination?.route
                                             

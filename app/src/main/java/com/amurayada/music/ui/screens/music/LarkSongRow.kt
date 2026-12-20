@@ -50,7 +50,9 @@ import com.amurayada.music.data.model.Album
 import com.amurayada.music.data.model.Artist
 import com.amurayada.music.data.model.PlaybackState
 import com.amurayada.music.data.model.Playlist
+import com.amurayada.music.ui.components.auraPressFeedback
 import com.amurayada.music.data.model.Song
+import com.amurayada.music.ui.components.auraPressFeedback
 import com.amurayada.music.data.model.SongSort
 import com.amurayada.music.ui.components.AddToPlaylistSheet
 import com.amurayada.music.ui.components.EqualizerIndicator
@@ -122,6 +124,7 @@ internal fun LarkSongRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .auraPressFeedback(pressedScale = 0.985f)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .background(
                 when {

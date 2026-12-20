@@ -56,7 +56,9 @@ import com.amurayada.music.data.model.Album
 import com.amurayada.music.data.model.Artist
 import com.amurayada.music.data.model.PlaybackState
 import com.amurayada.music.data.model.Playlist
+import com.amurayada.music.ui.components.auraPressFeedback
 import com.amurayada.music.data.model.Song
+import com.amurayada.music.ui.components.auraPressFeedback
 import com.amurayada.music.data.model.SongSort
 import com.amurayada.music.ui.components.AddToPlaylistSheet
 import com.amurayada.music.ui.components.EqualizerIndicator
@@ -265,21 +267,30 @@ fun LarkStyleMusicScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { isSearchActive = true }) {
+                    IconButton(
+                        onClick = { isSearchActive = true },
+                        modifier = Modifier.auraPressFeedback(pressedScale = 0.88f)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "Buscar",
                             tint = MusicTextPrimary
                         )
                     }
-                    IconButton(onClick = { showSortDialog = true }) {
+                    IconButton(
+                        onClick = { showSortDialog = true },
+                        modifier = Modifier.auraPressFeedback(pressedScale = 0.88f)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Sort,
                             contentDescription = "Ordenar",
                             tint = MusicTextPrimary
                         )
                     }
-                    IconButton(onClick = onEqualizerClick) {
+                    IconButton(
+                        onClick = onEqualizerClick,
+                        modifier = Modifier.auraPressFeedback(pressedScale = 0.88f)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
                             contentDescription = "Ecualizador & 300%",
@@ -435,7 +446,8 @@ fun LarkStyleMusicScreen(
                     onClick = { selectedCategory = category },
                     shape = RoundedCornerShape(20.dp),
                     color = chipBg,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, chipBorder)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, chipBorder),
+                    modifier = Modifier.auraPressFeedback(pressedScale = 0.94f)
                 ) {
                     Text(
                         text = androidx.compose.ui.res.stringResource(category.labelRes),

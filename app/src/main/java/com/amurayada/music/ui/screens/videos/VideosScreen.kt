@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.amurayada.music.ui.components.auraPressFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -370,7 +371,9 @@ fun VideosScreen(
                 },
                 shape = RoundedCornerShape(10.dp),
                 color = allBg,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .auraPressFeedback(pressedScale = 0.96f)
             ) {
                 Text(
                     text = "Todos los videos",
@@ -401,7 +404,9 @@ fun VideosScreen(
                 },
                 shape = RoundedCornerShape(10.dp),
                 color = plBg,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .auraPressFeedback(pressedScale = 0.96f)
             ) {
                 Text(
                     text = "Playlists (${videoPlaylists.size})",
