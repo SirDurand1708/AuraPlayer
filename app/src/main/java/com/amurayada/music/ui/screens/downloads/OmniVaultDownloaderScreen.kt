@@ -337,7 +337,7 @@ fun OmniVaultDownloaderScreen(
                     }
                 }
 
-                // Selector pill de 2 sub-pestañas con paleta de Música: Nuevo | Completadas
+                // Selector pill tonal animado: Nuevo | Completadas (el sólido cyan se reserva solo para Iniciar descarga)
                 Surface(
                     color = cardBg,
                     shape = RoundedCornerShape(24.dp),
@@ -351,17 +351,28 @@ fun OmniVaultDownloaderScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         val isNewTab = selectedDownloadTab == 0
+                        val newBg by androidx.compose.animation.animateColorAsState(
+                            if (isNewTab) accentColor.copy(alpha = if (palette.isDark) 0.16f else 0.14f) else Color.Transparent,
+                            androidx.compose.animation.core.tween(180),
+                            label = "new_tab_bg"
+                        )
+                        val newBorder by androidx.compose.animation.animateColorAsState(
+                            if (isNewTab) accentColor.copy(alpha = if (palette.isDark) 0.55f else 0.45f) else Color.Transparent,
+                            androidx.compose.animation.core.tween(180),
+                            label = "new_tab_border"
+                        )
                         Surface(
                             onClick = { selectedDownloadTab = 0 },
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isNewTab) accentColor else Color.Transparent,
+                            color = newBg,
+                            border = BorderStroke(1.dp, newBorder),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = "Nuevo",
                                 fontSize = 14.sp,
                                 fontWeight = if (isNewTab) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isNewTab) darkOnAccent else palette.textPrimary.copy(alpha = 0.68f),
+                                color = if (isNewTab) accentColor else palette.textPrimary.copy(alpha = 0.68f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -370,17 +381,28 @@ fun OmniVaultDownloaderScreen(
                         }
 
                         val isCompletedTab = selectedDownloadTab == 1
+                        val compBg by androidx.compose.animation.animateColorAsState(
+                            if (isCompletedTab) accentColor.copy(alpha = if (palette.isDark) 0.16f else 0.14f) else Color.Transparent,
+                            androidx.compose.animation.core.tween(180),
+                            label = "comp_tab_bg"
+                        )
+                        val compBorder by androidx.compose.animation.animateColorAsState(
+                            if (isCompletedTab) accentColor.copy(alpha = if (palette.isDark) 0.55f else 0.45f) else Color.Transparent,
+                            androidx.compose.animation.core.tween(180),
+                            label = "comp_tab_border"
+                        )
                         Surface(
                             onClick = { selectedDownloadTab = 1 },
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isCompletedTab) accentColor else Color.Transparent,
+                            color = compBg,
+                            border = BorderStroke(1.dp, compBorder),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = "Completadas (${downloadedSongs.size})",
                                 fontSize = 14.sp,
                                 fontWeight = if (isCompletedTab) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isCompletedTab) darkOnAccent else palette.textPrimary.copy(alpha = 0.68f),
+                                color = if (isCompletedTab) accentColor else palette.textPrimary.copy(alpha = 0.68f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -543,6 +565,7 @@ fun OmniVaultDownloaderScreen(
                         )
                     )
 
+                    val analyzeEnabled = urlInput.isNotBlank() || isAnalyzing
                     Button(
                         onClick = {
                             if (isAnalyzing) {
@@ -551,80 +574,103 @@ fun OmniVaultDownloaderScreen(
                                 downloadViewModel.analyzeUrl(urlInput)
                             }
                         },
-                        enabled = urlInput.isNotBlank() || isAnalyzing,
+                        enabled = analyzeEnabled,
                         shape = RoundedCornerShape(26.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (analyzeEnabled) accentColor.copy(alpha = 0.65f) else borderCol
+                        ),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                         modifier = Modifier.height(52.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = accentColor,
-                            contentColor = darkOnAccent,
-                            disabledContainerColor = accentColor.copy(alpha = 0.35f),
-                            disabledContentColor = darkOnAccent.copy(alpha = 0.6f)
+                            containerColor = accentColor.copy(alpha = if (palette.isDark) 0.18f else 0.14f),
+                            contentColor = accentColor,
+                            disabledContainerColor = cardBg,
+                            disabledContentColor = palette.textSecondary.copy(alpha = 0.65f)
                         )
                     ) {
-                        if (isAnalyzing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = darkOnAccent,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Parar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        } else {
-                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Analizar", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        androidx.compose.animation.AnimatedContent(
+                            targetState = isAnalyzing,
+                            label = "analyze_btn_content"
+                        ) { analyzing ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (analyzing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        color = accentColor,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Parar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                } else {
+                                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Analizar", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                }
+                            }
                         }
                     }
                 }
 
-                detectedClipboardUrl?.let { clipUrl ->
-                    Surface(
-                        onClick = {
-                            val freshClip = readClipboardUrl().ifBlank { clipUrl }
-                            if (downloadViewModel.urlInput.value != freshClip) {
-                                downloadViewModel.mediaPreview.value = null
-                            }
-                            downloadViewModel.urlInput.value = freshClip
-                            downloadViewModel.analyzeUrl(freshClip)
-                            detectedClipboardUrl = null
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = accentColor.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                AnimatedVisibility(
+                    visible = detectedClipboardUrl != null,
+                    enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                ) {
+                    detectedClipboardUrl?.let { clipUrl ->
+                        val platformLabel = com.omnivault.media.utils.UrlUtils.detectPlatformName(clipUrl)
+                        val bannerText = if (platformLabel != null) {
+                            "$platformLabel detectado • Toca para analizar"
+                        } else {
+                            "Enlace en portapapeles • Analizar"
+                        }
+                        Surface(
+                            onClick = {
+                                val freshClip = readClipboardUrl().ifBlank { clipUrl }
+                                if (downloadViewModel.urlInput.value != freshClip) {
+                                    downloadViewModel.mediaPreview.value = null
+                                }
+                                downloadViewModel.urlInput.value = freshClip
+                                downloadViewModel.analyzeUrl(freshClip)
+                                detectedClipboardUrl = null
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = accentColor.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f))
                         ) {
-                            Icon(
-                                Icons.Rounded.ContentPaste,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Enlace en portapapeles • Analizar",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accentColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { detectedClipboardUrl = null },
-                                modifier = Modifier.size(22.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    Icons.Rounded.Clear,
-                                    contentDescription = "Descartar",
-                                    tint = palette.textSecondary,
-                                    modifier = Modifier.size(14.dp)
+                                    Icons.Rounded.ContentPaste,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = bannerText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { detectedClipboardUrl = null },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Clear,
+                                        contentDescription = "Descartar",
+                                        tint = palette.textSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -687,6 +733,8 @@ fun OmniVaultDownloaderScreen(
             activeDownloadList = activeDownloadList,
             pausedDownloadList = pausedDownloadList,
             failedDownloadList = failedDownloadList,
+            downloadedSongs = downloadedSongs,
+            onPlayMedia = onPlayMedia,
             onNavigateToCompletedTab = { selectedDownloadTab = 1 }
         )
         } else {

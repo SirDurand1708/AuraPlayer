@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -36,26 +38,43 @@ fun FormatChip(
     onClick: () -> Unit
 ) {
     val palette = com.amurayada.music.ui.theme.LocalAuraPalette.current
-    val selectedBg = palette.accent
-    val selectedText = palette.onAccent
+    val targetBg = if (selected) {
+        palette.accent.copy(alpha = if (palette.isDark) 0.16f else 0.14f)
+    } else {
+        palette.cardBg
+    }
+    val targetBorder = if (selected) {
+        palette.accent.copy(alpha = if (palette.isDark) 0.6f else 0.5f)
+    } else {
+        palette.border
+    }
+    val targetText = if (selected) {
+        palette.accent
+    } else {
+        palette.textPrimary.copy(alpha = 0.85f)
+    }
+    val bgColor by animateColorAsState(targetBg, tween(160), label = "chip_bg")
+    val borderColor by animateColorAsState(targetBorder, tween(160), label = "chip_border")
+    val textColor by animateColorAsState(targetText, tween(160), label = "chip_text")
+
     Surface(
         onClick = onClick,
-        modifier = modifier.height(40.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) selectedBg else palette.cardBg,
-        border = if (selected) null else BorderStroke(1.dp, palette.border)
+        modifier = modifier.height(42.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        border = BorderStroke(if (selected) 1.25.dp else 1.dp, borderColor)
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 10.dp)
+            modifier = Modifier.padding(horizontal = 8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) selectedText else palette.textPrimary.copy(alpha = 0.85f),
-                    fontSize = 12.sp,
+                    color = textColor,
+                    fontSize = 12.5.sp,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
@@ -65,7 +84,7 @@ fun FormatChip(
                     Icon(
                         Icons.Rounded.Check,
                         contentDescription = null,
-                        tint = selectedText,
+                        tint = textColor,
                         modifier = Modifier.size(14.dp)
                     )
                 }

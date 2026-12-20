@@ -50,6 +50,25 @@ object UrlUtils {
         return urls.toList()
     }
 
+    fun detectPlatformName(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val lower = url.lowercase()
+        return when {
+            lower.contains("music.youtube.com") -> "YT Music"
+            lower.contains("youtube.com") || lower.contains("youtu.be") -> "YouTube"
+            lower.contains("tiktok.com") -> "TikTok"
+            lower.contains("instagram.com") -> "Instagram"
+            lower.contains("facebook.com") || lower.contains("fb.watch") || lower.contains("fb.me") -> "Facebook"
+            lower.contains("soundcloud.com") -> "SoundCloud"
+            lower.contains("twitter.com") || lower.contains("x.com") -> "X"
+            lower.contains("spotify.com") -> "Spotify"
+            lower.contains("vimeo.com") -> "Vimeo"
+            lower.contains("reddit.com") -> "Reddit"
+            lower.contains("twitch.tv") -> "Twitch"
+            else -> null
+        }
+    }
+
     fun isDirectPlaylistUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val lower = url.lowercase()

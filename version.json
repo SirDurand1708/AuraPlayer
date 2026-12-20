@@ -1,14 +1,14 @@
 {
-  "version": "2.0.4",
-  "version_code": 404,
-  "release_date": "2026-12-19",
-  "title": "Aura Player v2.0.4 — Notificaciones de descarga rediseñadas",
-  "changelog": "✨ v2.0.4: Rediseño completo de notificaciones de descarga: diseño limpio con subtexto y acento Aura Player, carátula/miniatura en completadas, agrupación automática para playlists, reproducción directa dentro de Aura Player, botón Cancelar en progreso y Reintentar real en errores.",
+  "version": "2.0.5",
+  "version_code": 405,
+  "release_date": "2026-12-20",
+  "title": "Aura Player v2.0.5 — Rediseño de Descargas y micro-animaciones",
+  "changelog": "✨ v2.0.5: Rediseño moderno de la pestaña Descargas: Hero Card unificada, jerarquía tonal (cyan sólido exclusivo para Iniciar descarga), chips de formato compactos sin truncamiento (4K / Máx, 1080p, 720p), botón Analizar con mejor contraste, banner de portapapeles con plataforma detectada, micro-animaciones suaves, fila de plataformas compatibles y sección Recientes con reproducción rápida.",
   "android": {
-    "version": "2.0.4",
-    "version_code": 404,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.0.4/AuraPlayer-v2.0.4-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.0.4/AuraPlayer-v2.0.4-universal.apk",
+    "version": "2.0.5",
+    "version_code": 405,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.0.5/AuraPlayer-v2.0.5-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.0.5/AuraPlayer-v2.0.5-universal.apk",
     "min_version_code": 201
   }
 }
