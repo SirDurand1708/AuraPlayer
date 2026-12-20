@@ -99,7 +99,7 @@ object MediaExtractor {
         val matcher = unicodePattern.matcher(clean)
         val sb = StringBuffer()
         while (matcher.find()) {
-            val code = matcher.group(1).toInt(16)
+            val code = matcher.group(1)?.toInt(16) ?: continue
             matcher.appendReplacement(sb, Matcher.quoteReplacement(code.toChar().toString()))
         }
         matcher.appendTail(sb)
@@ -513,7 +513,7 @@ object MediaExtractor {
 
                     // Autor / Sitio
                     val domain = try {
-                        java.net.URI(cleanUrl).host.removePrefix("www.")
+                        java.net.URI(cleanUrl).host?.removePrefix("www.") ?: platform.displayName
                     } catch (_: Exception) {
                         platform.displayName
                     }
@@ -1586,7 +1586,7 @@ object MediaExtractor {
                         }
 
                         val domain = try {
-                            java.net.URI(cleanUrl).host.removePrefix("www.")
+                            java.net.URI(cleanUrl).host?.removePrefix("www.") ?: "Web"
                         } catch (_: Exception) {
                             "Web"
                         }

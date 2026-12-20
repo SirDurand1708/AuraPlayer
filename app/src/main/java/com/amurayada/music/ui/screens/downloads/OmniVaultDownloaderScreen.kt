@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.animation.AnimatedVisibility
@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -53,6 +54,13 @@ fun OmniVaultDownloaderScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    // Elevados fuera de LazyColumn para sobrevivir al reciclaje durante scroll
+    val authManager = remember { com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(context) }
+    val isYtLoggedIn by authManager.isLoggedInFlow.collectAsState()
+    var showYtSessionDialog by remember { mutableStateOf(false) }
+    var showYtPlaylistsSheet by remember { mutableStateOf(false) }
+    val ytPlaylistsState by downloadViewModel.ytPlaylistsState.collectAsState()
+    val ytPlaylistTracksState by downloadViewModel.ytPlaylistTracksState.collectAsState()
     var isIgnoringBatteryOptimizations by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -251,13 +259,6 @@ fun OmniVaultDownloaderScreen(
                         )
                     }
 
-                    val authManager = remember { com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(context) }
-                    val isYtLoggedIn by authManager.isLoggedInFlow.collectAsState()
-                    var showYtSessionDialog by remember { mutableStateOf(false) }
-                    var showYtPlaylistsSheet by remember { mutableStateOf(false) }
-                    val ytPlaylistsState by downloadViewModel.ytPlaylistsState.collectAsState()
-                    val ytPlaylistTracksState by downloadViewModel.ytPlaylistTracksState.collectAsState()
-
                     // Botón con estética Aura Player para acceder a playlists de YT Music
                     Surface(
                         color = if (isYtLoggedIn) accentColor.copy(alpha = 0.16f) else cardBg,
@@ -284,7 +285,7 @@ fun OmniVaultDownloaderScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.QueueMusic,
+                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                                 contentDescription = "Playlists YT",
                                 tint = if (isYtLoggedIn) accentColor else palette.textPrimary.copy(alpha = 0.85f),
                                 modifier = Modifier.size(18.dp)

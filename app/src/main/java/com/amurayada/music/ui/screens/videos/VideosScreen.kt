@@ -593,7 +593,18 @@ fun VideosScreen(
                 CircularProgressIndicator(color = VideoNeonCyan)
             }
         } else if (videos.isEmpty()) {
-            val missingVideoPermission = remember(context) {
+            var permissionTick by remember { mutableIntStateOf(0) }
+            val videoLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            DisposableEffect(videoLifecycleOwner) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        permissionTick++
+                    }
+                }
+                videoLifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { videoLifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+            val missingVideoPermission = remember(context, permissionTick) {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                     val hasVideo = androidx.core.content.ContextCompat.checkSelfPermission(
                         context,
@@ -607,7 +618,10 @@ fun VideosScreen(
                     } else false
                     !hasVideo && !hasPartial
                 } else {
-                    false
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.READ_EXTERNAL_STORAGE
+                    ) != android.content.pm.PackageManager.PERMISSION_GRANTED
                 }
             }
             Box(

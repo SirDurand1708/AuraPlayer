@@ -28,7 +28,7 @@ object UrlUtils {
         if (text.isNullOrBlank()) return null
         val matcher = URL_REGEX_PATTERN.matcher(text)
         if (matcher.find()) {
-            return cleanUrl(matcher.group(1))
+            return matcher.group(1)?.let { cleanUrl(it) }
         }
         return null
     }

@@ -787,17 +787,18 @@ internal fun MainNavGraph(
                             }
                         },
                         onAlbumClick = { selectedAlbum ->
-                            navController.navigate("album/${selectedAlbum.id}")
+                            navController.navigate(Screen.AlbumDetail.createRoute(selectedAlbum.id))
                         },
                         onUpdateAlbum = { title, artist, genre, imageUri ->
                             scope.launch {
                                 try {
-                                    val newId = libraryViewModel.performUpdateAlbum(albumId, title, artist, genre, imageUri)
-                                    if (newId != null) {
+                                    val result = libraryViewModel.performUpdateAlbum(albumId, title, artist, genre, imageUri)
+                                    if (result.isSuccess) {
                                         android.widget.Toast.makeText(context, "Álbum actualizado", android.widget.Toast.LENGTH_SHORT).show()
-                                        navController.popBackStack() // Volver a la biblioteca para refrescar
+                                        navController.popBackStack()
                                     } else {
-                                        android.widget.Toast.makeText(context, "No se pudo actualizar", android.widget.Toast.LENGTH_SHORT).show()
+                                        val errMsg = result.exceptionOrNull()?.message ?: "No se pudo actualizar"
+                                        android.widget.Toast.makeText(context, errMsg, android.widget.Toast.LENGTH_LONG).show()
                                     }
                                 } catch (e: Exception) {
                                     if (e is com.amurayada.music.data.repository.MediaRepository.RequiresPermissionException) {

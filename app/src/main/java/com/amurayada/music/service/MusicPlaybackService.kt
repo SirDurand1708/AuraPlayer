@@ -590,13 +590,13 @@ class MusicPlaybackService : MediaLibraryService() {
             // Wifi Lock (Keep radio awake for online streaming)
             if (wifiLock == null) {
                 val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
-                wifiLock = wifiManager.createWifiLock(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) 
-                        android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF 
-                    else 
-                        android.net.wifi.WifiManager.WIFI_MODE_FULL, 
-                    "MusicApp::WifiLock"
-                )
+                @Suppress("DEPRECATION")
+                val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    android.net.wifi.WifiManager.WIFI_MODE_FULL
+                }
+                wifiLock = wifiManager.createWifiLock(wifiMode, "MusicApp::WifiLock")
                 wifiLock?.setReferenceCounted(false)
             }
             if (wifiLock?.isHeld == false) {
@@ -851,9 +851,11 @@ class MusicPlaybackService : MediaLibraryService() {
         abandonAudioFocus()
         
         mediaSession?.run {
-            player.release()
             release()
             mediaSession = null
+        }
+        if (::player.isInitialized) {
+            player.release()
         }
         headphoneMonitor?.release()
         com.amurayada.music.utils.AudioEffectsManager.release()

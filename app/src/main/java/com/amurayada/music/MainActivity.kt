@@ -427,6 +427,27 @@ class MainActivity : ComponentActivity() {
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
+    private fun hasCoreVideoPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasVideo = androidx.core.content.ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.READ_MEDIA_VIDEO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val hasPartial = if (Build.VERSION.SDK_INT >= 34) {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            } else false
+            hasVideo || hasPartial
+        } else {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         restoreFullScreenUI()
@@ -434,7 +455,7 @@ class MainActivity : ComponentActivity() {
             if (hasCoreAudioPermission() && libraryViewModel.songs.isEmpty() && !libraryViewModel.isLoading) {
                 libraryViewModel.loadLibrary()
             }
-            if (videosViewModel.videos.value.isEmpty() && !videosViewModel.isLoading.value) {
+            if (hasCoreVideoPermission() && videosViewModel.videos.value.isEmpty() && !videosViewModel.isLoading.value) {
                 videosViewModel.loadVideos()
             }
         } else {

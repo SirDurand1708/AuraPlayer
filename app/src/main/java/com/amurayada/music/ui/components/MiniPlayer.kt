@@ -8,6 +8,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -45,7 +46,9 @@ fun MiniPlayer(
 ) {
     if (currentSong == null) return
     
-    val progress = if (duration > 0) currentPosition.toFloat() / duration.toFloat() else 0f
+    val progress = if (duration > 0) (currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+    val currentOnNext by rememberUpdatedState(onNextClick)
+    val currentOnPrevious by rememberUpdatedState(onPreviousClick)
     
     // Use same styling as NavigationBar for consistency
     // If we have a custom background, use transparent surface and render blurred image manually
@@ -102,9 +105,9 @@ fun MiniPlayer(
                                 onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
                                 onDragEnd = {
                                     if (totalDrag < -72f) {
-                                        onNextClick()
+                                        currentOnNext()
                                     } else if (totalDrag > 72f) {
-                                        onPreviousClick()
+                                        currentOnPrevious()
                                     }
                                 }
                             )
@@ -197,7 +200,7 @@ fun MiniPlayer(
                                 .auraPressFeedback(pressedScale = 0.9f)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.QueueMusic,
+                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                                 contentDescription = "Cola de reproducción",
                                 tint = iconColor.copy(alpha = 0.85f),
                                 modifier = Modifier.size(20.dp)

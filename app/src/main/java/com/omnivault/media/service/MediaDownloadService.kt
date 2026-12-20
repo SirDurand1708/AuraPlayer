@@ -105,6 +105,8 @@ class MediaDownloadService : Service() {
             promoteToForeground(initialNotif)
         } catch (e: Exception) {
             android.util.Log.e("MediaDownloadService", "Error posting initial notification", e)
+            stopSelf()
+            return
         }
 
         try {
@@ -298,14 +300,17 @@ class MediaDownloadService : Service() {
             )
         scope.launch {
             try {
-                UniversalDownloadEngine
-                    .getInstance(applicationContext)
-                    .markActiveDownloadsPaused("Pausado por límite de tiempo en 2º plano (Android)")
+                kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                    UniversalDownloadEngine
+                        .getInstance(applicationContext)
+                        .markActiveDownloadsPaused("Pausado por límite de tiempo en 2º plano (Android)")
+                }
             } catch (e: Exception) {
                 com.omnivault.media.utils.LocalCrashLogger.logError("MediaDownloadService", "Error pausando descargas en onTimeout", e)
+            } finally {
+                stopForegroundAndSelf()
             }
         }
-        stopForegroundAndSelf()
         super.onTimeout(startId, fgsType)
     }
 

@@ -504,8 +504,6 @@ class MediaRepository(private val context: Context) {
                  return@withContext Result.failure(Exception("No se pudo actualizar ninguna canción. Verifique permisos."))
             }
             
-            org.jaudiotagger.tag.TagOptionSingleton.getInstance().iD3V2Version = org.jaudiotagger.tag.reference.ID3V2Version.ID3_V23
-            
             if (pathsToScan.isNotEmpty() && totalUpdated > 0) {
                 kotlinx.coroutines.withTimeoutOrNull(5000L) {
                     kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
@@ -688,9 +686,11 @@ class MediaRepository(private val context: Context) {
 
                     // Escribir al descriptor solo si JAudioTagger completó commit correctamente
                     if (tagCommitted && tempFile.exists() && tempFile.length() > 0L) {
-                        context.contentResolver.openFileDescriptor(targetUri, "rwt")?.use { writePfd ->
+                        val writePfd = context.contentResolver.openFileDescriptor(targetUri, "rwt")
+                            ?: return@withContext Result.failure(Exception("No se pudo abrir descriptor de escritura"))
+                        writePfd.use { pfd ->
                             java.io.FileInputStream(tempFile).use { input ->
-                                java.io.FileOutputStream(writePfd.fileDescriptor).use { output ->
+                                java.io.FileOutputStream(pfd.fileDescriptor).use { output ->
                                     input.copyTo(output, bufferSize = 65_536)
                                     output.flush()
                                 }

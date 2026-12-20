@@ -17,6 +17,7 @@ import java.security.MessageDigest
  * Uses encrypted SharedPreferences for secure storage.
  */
 class YouTubeAuthManager(context: Context) {
+    private val appContext: Context = context.applicationContext
     
     companion object {
         private const val PREFS_NAME = "youtube_auth"
@@ -40,11 +41,11 @@ class YouTubeAuthManager(context: Context) {
     
     private val prefs: SharedPreferences? by lazy {
         fun createEncrypted(): SharedPreferences {
-            val masterKey = MasterKey.Builder(context)
+            val masterKey = MasterKey.Builder(appContext)
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                 .build()
             return EncryptedSharedPreferences.create(
-                context,
+                appContext,
                 PREFS_NAME,
                 masterKey,
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
@@ -58,7 +59,7 @@ class YouTubeAuthManager(context: Context) {
             // Si la MasterKey quedó corrupta (p. ej. tras restauración de backup), regeneramos sin caer a texto plano
             try {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
-                    context.deleteSharedPreferences(PREFS_NAME)
+                    appContext.deleteSharedPreferences(PREFS_NAME)
                 }
                 createEncrypted()
             } catch (e2: Exception) {
