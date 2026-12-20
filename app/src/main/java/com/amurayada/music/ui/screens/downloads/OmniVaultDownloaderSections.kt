@@ -879,7 +879,8 @@ internal fun LazyListScope.completedDownloadsTab(
                 onDelete = {
                     downloadViewModel.deleteDownload(song.id)
                     Toast.makeText(context, "Descarga eliminada", Toast.LENGTH_SHORT).show()
-                }
+                },
+                modifier = Modifier.animateItem()
             )
         }
     }

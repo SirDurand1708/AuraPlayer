@@ -353,20 +353,30 @@ fun VideosScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             val allSelected = selectedSection == 0
+            val allBg by androidx.compose.animation.animateColorAsState(
+                if (allSelected) VideoNeonCyan else Color.Transparent,
+                androidx.compose.animation.core.tween(160),
+                label = "video_all_bg"
+            )
+            val allText by androidx.compose.animation.animateColorAsState(
+                if (allSelected) VideoOnAccent else VideoTextSecondary,
+                androidx.compose.animation.core.tween(160),
+                label = "video_all_text"
+            )
             Surface(
                 onClick = {
                     selectedSection = 0
                     openedPlaylistId = null
                 },
                 shape = RoundedCornerShape(10.dp),
-                color = if (allSelected) VideoNeonCyan else Color.Transparent,
+                color = allBg,
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = "Todos los videos",
                     fontSize = 13.sp,
                     fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (allSelected) VideoOnAccent else VideoTextSecondary,
+                    color = allText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
@@ -374,20 +384,30 @@ fun VideosScreen(
                 )
             }
             val playlistsSelected = selectedSection == 1
+            val plBg by androidx.compose.animation.animateColorAsState(
+                if (playlistsSelected) VideoNeonCyan else Color.Transparent,
+                androidx.compose.animation.core.tween(160),
+                label = "video_pl_bg"
+            )
+            val plText by androidx.compose.animation.animateColorAsState(
+                if (playlistsSelected) VideoOnAccent else VideoTextSecondary,
+                androidx.compose.animation.core.tween(160),
+                label = "video_pl_text"
+            )
             Surface(
                 onClick = {
                     selectedSection = 1
                     selectedVideoIds.clear()
                 },
                 shape = RoundedCornerShape(10.dp),
-                color = if (playlistsSelected) VideoNeonCyan else Color.Transparent,
+                color = plBg,
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = "Playlists (${videoPlaylists.size})",
                     fontSize = 13.sp,
                     fontWeight = if (playlistsSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (playlistsSelected) VideoOnAccent else VideoTextSecondary,
+                    color = plText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
@@ -396,9 +416,22 @@ fun VideosScreen(
             }
         }
 
-        if (selectedSection == 0) {
+        val videoSectionStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        androidx.compose.animation.Crossfade(
+            targetState = selectedSection,
+            animationSpec = androidx.compose.animation.core.tween(150),
+            label = "videos_subtab_crossfade",
+            modifier = Modifier.weight(1f)
+        ) { activeSection ->
+            videoSectionStateHolder.SaveableStateProvider("video_sec_$activeSection") {
+                Column(modifier = Modifier.fillMaxSize()) {
+        if (activeSection == 0) {
         // Buscador colapsable para dar mayor espacio a los videos
-        AnimatedVisibility(visible = showSearchBar || searchQuery.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = showSearchBar || searchQuery.isNotEmpty(),
+            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+        ) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { videosViewModel.searchQuery.value = it },
@@ -674,6 +707,9 @@ fun VideosScreen(
                     deleteLauncher.launch(req)
                 }
             )
+        }
+                }
+            }
         }
     }
 

@@ -416,20 +416,32 @@ fun LarkStyleMusicScreen(
         ) {
             items(LarkCategory.entries, key = { it.name }, contentType = { "category_chip" }) { category ->
                 val selected = selectedCategory == category
+                val chipBg by androidx.compose.animation.animateColorAsState(
+                    if (selected) neonCyan else titaniumCard,
+                    androidx.compose.animation.core.tween(160),
+                    label = "music_chip_bg"
+                )
+                val chipBorder by androidx.compose.animation.animateColorAsState(
+                    if (selected) neonCyan else MusicBorder,
+                    androidx.compose.animation.core.tween(160),
+                    label = "music_chip_border"
+                )
+                val chipText by androidx.compose.animation.animateColorAsState(
+                    if (selected) MusicOnAccent else MusicTextPrimary.copy(alpha = 0.85f),
+                    androidx.compose.animation.core.tween(160),
+                    label = "music_chip_text"
+                )
                 Surface(
                     onClick = { selectedCategory = category },
                     shape = RoundedCornerShape(20.dp),
-                    color = if (selected) neonCyan else titaniumCard,
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (selected) neonCyan else MusicBorder
-                    )
+                    color = chipBg,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, chipBorder)
                 ) {
                     Text(
                         text = androidx.compose.ui.res.stringResource(category.labelRes),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) MusicOnAccent else MusicTextPrimary.copy(alpha = 0.85f),
+                        color = chipText,
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
@@ -440,8 +452,16 @@ fun LarkStyleMusicScreen(
 
         Spacer(Modifier.height(4.dp))
 
-        // 3. Contenido según categoría seleccionada
-        when (selectedCategory) {
+        // 3. Contenido según categoría seleccionada (Crossfade suave + estado de scroll preservado)
+        val musicTabStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        androidx.compose.animation.Crossfade(
+            targetState = selectedCategory,
+            animationSpec = androidx.compose.animation.core.tween(150),
+            label = "music_subtab_crossfade",
+            modifier = Modifier.weight(1f)
+        ) { activeCategory ->
+            musicTabStateHolder.SaveableStateProvider(activeCategory.name) {
+                when (activeCategory) {
             LarkCategory.CANCIONES -> {
                 SongsListContent(
                     songs = displayedSongs,
@@ -669,6 +689,8 @@ fun LarkStyleMusicScreen(
                     searchQuery = searchQuery,
                     onArtistClick = onArtistClick
                 )
+            }
+                }
             }
         }
     }

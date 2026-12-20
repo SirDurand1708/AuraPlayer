@@ -211,7 +211,8 @@ fun CompletedDownloadSongCard(
         song.path.contains("/video/", ignoreCase = true) ||
         song.path.endsWith(".mp4", ignoreCase = true),
     onPlay: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = com.amurayada.music.ui.theme.LocalAuraPalette.current
     val accentColor = palette.accent
@@ -221,7 +222,8 @@ fun CompletedDownloadSongCard(
     Surface(
         onClick = onPlay,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
     ) {
         Row(
             modifier = Modifier

@@ -49,6 +49,7 @@ import androidx.navigation.compose.composable
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
@@ -533,7 +534,27 @@ fun MusicPlayerApp(
                                                 }
                                             }
                                         },
-                                        icon = { if (selected) item.selectedIcon() else item.unselectedIcon() },
+                                        icon = {
+                                            val iconScale by androidx.compose.animation.core.animateFloatAsState(
+                                                targetValue = if (selected) 1.12f else 1.0f,
+                                                animationSpec = androidx.compose.animation.core.spring(
+                                                    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                                                    stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                                                ),
+                                                label = "nav_icon_scale"
+                                            )
+                                            androidx.compose.animation.Crossfade(
+                                                targetState = selected,
+                                                animationSpec = androidx.compose.animation.core.tween(150),
+                                                label = "nav_icon_fade",
+                                                modifier = Modifier.graphicsLayer {
+                                                    scaleX = iconScale
+                                                    scaleY = iconScale
+                                                }
+                                            ) { isSelected ->
+                                                if (isSelected) item.selectedIcon() else item.unselectedIcon()
+                                            }
+                                        },
                                         label = {
                                             Text(
                                                 item.title,
