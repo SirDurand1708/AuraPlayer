@@ -2,58 +2,25 @@ package com.amurayada.music.ui.screens.music
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.NewReleases
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Sort
-import androidx.compose.material.icons.rounded.TrendingUp
-import androidx.compose.material.icons.rounded.Upload
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,10 +48,12 @@ internal fun PlaylistsContent(
     searchQuery: String = "",
     currentSongId: Long? = null,
     isPlaying: Boolean = false,
-    onCreatePlaylist: () -> Unit,
+    onCreatePlaylist: (parentFolderId: Long?) -> Unit,
     onPlaylistClick: (Playlist) -> Unit,
     onPlaylistPlay: (Playlist) -> Unit = {},
     onPlayPlaylist: (Playlist) -> Unit = onPlaylistPlay,
+    onPlayFolderSongs: (Playlist, List<Long>) -> Unit = { _, _ -> },
+    onMovePlaylistToFolder: (Playlist) -> Unit = {},
     onDuplicatePlaylist: (Playlist) -> Unit = {},
     onRenamePlaylist: (Playlist) -> Unit,
     onDeletePlaylist: (Playlist) -> Unit,
@@ -96,6 +65,24 @@ internal fun PlaylistsContent(
     val validSongIds = remember(allSongs) { allSongs.map { it.id }.toSet() }
     val songMap = remember(allSongs) { allSongs.associateBy { it.id } }
     var sortMode by remember { mutableIntStateOf(0) }
+    var openedFolderId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val openedFolder = remember(playlists, openedFolderId) {
+        openedFolderId?.let { fid -> playlists.find { it.id == fid && it.isFolder } }
+    }
+    LaunchedEffect(playlists, openedFolderId, openedFolder) {
+        if (playlists.isNotEmpty() && openedFolderId != null && openedFolder == null) {
+            openedFolderId = null
+        }
+    }
+
+    BackHandler(enabled = openedFolder != null) {
+        openedFolderId = null
+    }
+
+    val childMap = remember(playlists) {
+        playlists.filter { !it.isFolder && it.parentId != null }.groupBy { it.parentId!! }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -145,15 +132,40 @@ internal fun PlaylistsContent(
         }
     }
 
-    val visiblePlaylists = remember(playlists, searchQuery, sortMode, validSongIds) {
-        val filtered = if (searchQuery.isBlank()) playlists else {
-            val q = searchQuery.trim().lowercase()
-            playlists.filter { it.name.lowercase().contains(q) }
+    val folderAllSongIds = remember(openedFolder, childMap, validSongIds) {
+        if (openedFolder == null) emptyList()
+        else childMap[openedFolder.id].orEmpty()
+            .flatMap { it.songIds }
+            .filter { it in validSongIds }
+            .distinct()
+    }
+
+    val visiblePlaylists = remember(playlists, openedFolder, searchQuery, sortMode, validSongIds, childMap) {
+        val baseList = when {
+            openedFolder != null -> childMap[openedFolder.id].orEmpty()
+            searchQuery.isNotBlank() -> playlists
+            else -> playlists.filter { it.isFolder || it.parentId == null }
+        }
+        val filtered = when {
+            searchQuery.isBlank() -> baseList
+            openedFolder != null && openedFolder.name.lowercase().contains(searchQuery.trim().lowercase()) -> baseList
+            else -> {
+                val q = searchQuery.trim().lowercase()
+                baseList.filter { it.name.lowercase().contains(q) }
+            }
         }
         when (sortMode) {
-            1 -> filtered.sortedBy { it.name.lowercase() }
-            2 -> filtered.sortedByDescending { pl -> pl.songIds.count { it in validSongIds } }
-            else -> filtered.sortedByDescending { it.dateCreated }
+            1 -> filtered.sortedWith(compareByDescending<Playlist> { it.isFolder }.thenBy { it.name.lowercase() })
+            2 -> filtered.sortedWith(
+                compareByDescending<Playlist> { it.isFolder }.thenByDescending { pl ->
+                    if (pl.isFolder) {
+                        childMap[pl.id].orEmpty().flatMap { it.songIds }.filter { it in validSongIds }.distinct().size
+                    } else {
+                        pl.songIds.count { it in validSongIds }
+                    }
+                }
+            )
+            else -> filtered.sortedWith(compareByDescending<Playlist> { it.isFolder }.thenByDescending { it.dateCreated })
         }
     }
 
@@ -162,80 +174,159 @@ internal fun PlaylistsContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Surface(
-                onClick = onCreatePlaylist,
-                color = MusicCardBg,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MusicAccent.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        if (openedFolder != null) {
+            item(key = "folder_header") {
+                Surface(
+                    color = MusicCardBg,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MusicAccent.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MusicAccent.copy(alpha = 0.2f)),
-                        contentAlignment = Alignment.Center
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, tint = MusicAccent)
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column {
-                        Text("Crear nueva playlist", fontWeight = FontWeight.Bold, color = MusicTextPrimary)
-                        Text("Organiza tus canciones locales", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            IconButton(
+                                onClick = { openedFolderId = null },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Volver a playlists",
+                                    tint = MusicTextPrimary
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                Icons.Rounded.Folder,
+                                contentDescription = null,
+                                tint = MusicAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    openedFolder.name,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MusicTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val subCount = childMap[openedFolder.id].orEmpty().size
+                                Text(
+                                    "$subCount ${if (subCount == 1) "subplaylist" else "subplaylists"} · ${folderAllSongIds.size} canciones",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.Gray
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { onPlayFolderSongs(openedFolder, folderAllSongIds) },
+                                enabled = folderAllSongIds.isNotEmpty(),
+                                colors = ButtonDefaults.buttonColors(containerColor = MusicAccent),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Reproducir todo", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = { onCreatePlaylist(openedFolder.id) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Subplaylist", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }
-        }
+        } else {
+            item(key = "create_playlist_cta") {
+                Surface(
+                    onClick = { onCreatePlaylist(null) },
+                    color = MusicCardBg,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MusicAccent.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MusicAccent.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = MusicAccent)
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Column {
+                            Text("Crear nueva playlist", fontWeight = FontWeight.Bold, color = MusicTextPrimary)
+                            Text("Lista de canciones o carpeta de subplaylists", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                        }
+                    }
+                }
+            }
 
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = { exportLauncher.launch("omnivault_playlists.json") },
-                    enabled = playlists.isNotEmpty(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp)
+            item(key = "playlist_toolbar") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Exportar", fontSize = 11.sp)
-                }
-                OutlinedButton(
-                    onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp)
-                ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Importar", fontSize = 11.sp)
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(
-                    onClick = { sortMode = (sortMode + 1) % 3 },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(32.dp)
-                ) {
-                    Icon(Icons.Rounded.Sort, contentDescription = null, modifier = Modifier.size(14.dp), tint = MusicAccent)
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = when (sortMode) { 1 -> "A-Z"; 2 -> "Más canciones"; else -> "Recientes" },
-                        fontSize = 11.sp,
-                        color = MusicAccent
-                    )
+                    OutlinedButton(
+                        onClick = { exportLauncher.launch("omnivault_playlists.json") },
+                        enabled = playlists.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Exportar", fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Importar", fontSize = 11.sp)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = { sortMode = (sortMode + 1) % 3 },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null, modifier = Modifier.size(14.dp), tint = MusicAccent)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = when (sortMode) { 1 -> "A-Z"; 2 -> "Más canciones"; else -> "Recientes" },
+                            fontSize = 11.sp,
+                            color = MusicAccent
+                        )
+                    }
                 }
             }
         }
 
         if (visiblePlaylists.isEmpty()) {
-            item {
+            item(key = "empty_playlists") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -244,14 +335,18 @@ internal fun PlaylistsContent(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
-                            imageVector = Icons.Rounded.QueueMusic,
+                            imageVector = if (openedFolder != null) Icons.Rounded.FolderOpen else Icons.AutoMirrored.Rounded.QueueMusic,
                             contentDescription = null,
                             modifier = Modifier.size(56.dp),
                             tint = Color.Gray.copy(alpha = 0.4f)
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = if (searchQuery.isBlank()) "No tienes playlists todavía" else "Sin resultados para \"$searchQuery\"",
+                            text = when {
+                                searchQuery.isNotBlank() -> "Sin resultados para \"$searchQuery\""
+                                openedFolder != null -> "Esta carpeta aún no tiene subplaylists"
+                                else -> "No tienes playlists todavía"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.Gray
                         )
@@ -260,24 +355,52 @@ internal fun PlaylistsContent(
             }
         }
 
-        items(visiblePlaylists, key = { it.id }, contentType = { "user_playlist" }) { playlist ->
+        items(visiblePlaylists, key = { it.id }, contentType = { if (it.isFolder) "playlist_folder" else "user_playlist" }) { playlist ->
             var itemMenuExpanded by remember { mutableStateOf(false) }
-            val validCount = remember(playlist.songIds, validSongIds) {
-                if (playlist.songIds.isNotEmpty()) playlist.songIds.count { it in validSongIds } else playlist.songCount
+            val folderChildren = remember(playlist, childMap) {
+                if (playlist.isFolder) childMap[playlist.id].orEmpty() else emptyList()
             }
-            val firstArt = remember(playlist.artworkUri, playlist.songIds, songMap) {
-                playlist.artworkUri?.let { Uri.parse(it) }
-                    ?: playlist.songIds.firstNotNullOfOrNull { songMap[it]?.albumArtUri }
+            val folderSongIds = remember(playlist, folderChildren, validSongIds) {
+                if (!playlist.isFolder) emptyList()
+                else folderChildren.flatMap { it.songIds }.filter { it in validSongIds }.distinct()
             }
-            val hasActiveSong = currentSongId != null && currentSongId in playlist.songIds
+            val validCount = remember(playlist, folderSongIds, validSongIds) {
+                if (playlist.isFolder) {
+                    folderSongIds.size
+                } else if (playlist.songIds.isNotEmpty()) {
+                    playlist.songIds.count { it in validSongIds }
+                } else {
+                    playlist.songCount
+                }
+            }
+            val firstArt = remember(playlist, folderChildren, songMap) {
+                if (playlist.isFolder) {
+                    folderChildren.firstNotNullOfOrNull { child ->
+                        child.artworkUri?.let { Uri.parse(it) }
+                            ?: child.songIds.firstNotNullOfOrNull { songMap[it]?.albumArtUri }
+                    }
+                } else {
+                    playlist.artworkUri?.let { Uri.parse(it) }
+                        ?: playlist.songIds.firstNotNullOfOrNull { songMap[it]?.albumArtUri }
+                }
+            }
+            val hasActiveSong = currentSongId != null && (
+                if (playlist.isFolder) currentSongId in folderSongIds else currentSongId in playlist.songIds
+            )
 
             Surface(
-                onClick = { onPlaylistClick(playlist) },
+                onClick = {
+                    if (playlist.isFolder) {
+                        openedFolderId = playlist.id
+                    } else {
+                        onPlaylistClick(playlist)
+                    }
+                },
                 color = if (hasActiveSong) MusicCardActive.copy(alpha = 0.9f) else MusicCardBg.copy(alpha = 0.7f),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(
                     if (hasActiveSong) 1.5.dp else 1.dp,
-                    if (hasActiveSong) MusicAccent else MusicBorder
+                    if (hasActiveSong) MusicAccent else if (playlist.isFolder) MusicAccent.copy(alpha = 0.35f) else MusicBorder
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -285,7 +408,7 @@ internal fun PlaylistsContent(
                     modifier = Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (firstArt != null) {
+                    if (firstArt != null && !playlist.isFolder) {
                         AsyncImage(
                             model = ImageRequest.Builder(LocalContext.current)
                                 .data(firstArt)
@@ -302,10 +425,18 @@ internal fun PlaylistsContent(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (LocalAuraPalette.current.isDark) Color(0xFF1E2838) else Color(0xFFE2E8F0)),
+                                .background(
+                                    if (playlist.isFolder) MusicAccent.copy(alpha = 0.16f)
+                                    else if (LocalAuraPalette.current.isDark) Color(0xFF1E2838)
+                                    else Color(0xFFE2E8F0)
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = MusicAccent)
+                            Icon(
+                                if (playlist.isFolder) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.QueueMusic,
+                                contentDescription = null,
+                                tint = MusicAccent
+                            )
                         }
                     }
                     Spacer(Modifier.width(14.dp))
@@ -321,7 +452,12 @@ internal fun PlaylistsContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("$validCount canciones", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                            val subtitle = if (playlist.isFolder) {
+                                "${folderChildren.size} ${if (folderChildren.size == 1) "subplaylist" else "subplaylists"} · $validCount canciones"
+                            } else {
+                                "$validCount canciones"
+                            }
+                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                             if (hasActiveSong) {
                                 Surface(
                                     color = MusicAccent.copy(alpha = 0.16f),
@@ -365,21 +501,35 @@ internal fun PlaylistsContent(
                             onDismissRequest = { itemMenuExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Reproducir") },
+                                text = { Text(if (playlist.isFolder) "Reproducir todo" else "Reproducir") },
                                 leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
                                 onClick = {
                                     itemMenuExpanded = false
-                                    onPlayPlaylist(playlist)
+                                    if (playlist.isFolder) {
+                                        onPlayFolderSongs(playlist, folderSongIds)
+                                    } else {
+                                        onPlayPlaylist(playlist)
+                                    }
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Duplicar") },
-                                leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
-                                onClick = {
-                                    itemMenuExpanded = false
-                                    onDuplicatePlaylist(playlist)
-                                }
-                            )
+                            if (!playlist.isFolder) {
+                                DropdownMenuItem(
+                                    text = { Text("Mover a carpeta…") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null) },
+                                    onClick = {
+                                        itemMenuExpanded = false
+                                        onMovePlaylistToFolder(playlist)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Duplicar") },
+                                    leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+                                    onClick = {
+                                        itemMenuExpanded = false
+                                        onDuplicatePlaylist(playlist)
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Renombrar") },
                                 leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
@@ -389,7 +539,7 @@ internal fun PlaylistsContent(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Eliminar playlist", color = Color(0xFFFF5252)) },
+                                text = { Text(if (playlist.isFolder) "Eliminar carpeta" else "Eliminar playlist", color = Color(0xFFFF5252)) },
                                 leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = Color(0xFFFF5252)) },
                                 onClick = {
                                     itemMenuExpanded = false

@@ -59,8 +59,12 @@ internal fun LarkMusicDialogsHost(
     onClearSongsForPlaylist: () -> Unit,
     showCreatePlaylistDialog: Boolean,
     onShowCreatePlaylistDialogChange: (Boolean) -> Unit,
+    createPlaylistParentId: Long? = null,
+    onClearCreatePlaylistParentId: () -> Unit = {},
     newPlaylistName: String,
     onNewPlaylistNameChange: (String) -> Unit,
+    playlistToMove: Playlist? = null,
+    onClearPlaylistToMove: () -> Unit = {},
     playlistToRename: Playlist?,
     onClearPlaylistToRename: () -> Unit,
     renamePlaylistText: String,
@@ -180,11 +184,14 @@ internal fun LarkMusicDialogsHost(
         )
     }
 
+    val songPlaylistsOnly = remember(playlists) { playlists.filter { !it.isFolder } }
+    val folderPlaylistsOnly = remember(playlists) { playlists.filter { it.isFolder } }
+
     // Diálogo para añadir canción a playlist
     if (songForPlaylist != null && !showCreatePlaylistDialog) {
         val targetSong = songForPlaylist
         AddToPlaylistSheet(
-            playlists = playlists,
+            playlists = songPlaylistsOnly,
             onDismiss = onClearSongForPlaylist,
             onPlaylistSelected = { playlist ->
                 playlistViewModel.addSongToPlaylist(playlist.id, targetSong.id)
@@ -200,7 +207,7 @@ internal fun LarkMusicDialogsHost(
     // Diálogo para añadir múltiples canciones a playlist
     if (songsForPlaylist.isNotEmpty() && !showCreatePlaylistDialog) {
         AddToPlaylistSheet(
-            playlists = playlists,
+            playlists = songPlaylistsOnly,
             onDismiss = onClearSongsForPlaylist,
             onPlaylistSelected = { playlist ->
                 val count = songsForPlaylist.size
@@ -214,40 +221,101 @@ internal fun LarkMusicDialogsHost(
         )
     }
 
-    // Diálogo para crear nueva playlist
+    // Diálogo para crear nueva playlist o carpeta de subplaylists
     if (showCreatePlaylistDialog) {
+        val hasPendingSongs = songForPlaylist != null || songsForPlaylist.isNotEmpty()
+        val allowFolderOption = createPlaylistParentId == null && !hasPendingSongs
+        var createAsFolder by remember(showCreatePlaylistDialog, createPlaylistParentId, hasPendingSongs) {
+            mutableStateOf(false)
+        }
+        val parentFolderName = remember(createPlaylistParentId, playlists) {
+            createPlaylistParentId?.let { pid -> playlists.find { it.id == pid }?.name }
+        }
+
         AlertDialog(
             onDismissRequest = {
                 onShowCreatePlaylistDialogChange(false)
+                onClearCreatePlaylistParentId()
                 onNewPlaylistNameChange("")
             },
-            title = { Text("Nueva Playlist") },
-            text = {
-                OutlinedTextField(
-                    value = newPlaylistName,
-                    onValueChange = onNewPlaylistNameChange,
-                    label = { Text("Nombre de la lista") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+            title = {
+                Text(
+                    when {
+                        parentFolderName != null -> "Nueva subplaylist en \"$parentFolderName\""
+                        createAsFolder -> "Nueva carpeta de subplaylists"
+                        else -> "Nueva Playlist"
+                    }
                 )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (allowFolderOption) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { createAsFolder = false }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(selected = !createAsFolder, onClick = { createAsFolder = false })
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text("Playlist de canciones", fontWeight = FontWeight.SemiBold)
+                                    Text("Guarda canciones directamente", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { createAsFolder = true }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(selected = createAsFolder, onClick = { createAsFolder = true })
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text("Carpeta de subplaylists", fontWeight = FontWeight.SemiBold)
+                                    Text("Ej: Rock → Queen, Soda Stereo…", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newPlaylistName,
+                        onValueChange = onNewPlaylistNameChange,
+                        label = {
+                            Text(if (createAsFolder) "Nombre de la carpeta" else "Nombre de la lista")
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         if (newPlaylistName.isNotBlank()) {
-                            val pendingIds = buildList {
+                            val cleanName = newPlaylistName.trim()
+                            val pendingIds = if (createAsFolder) emptyList() else buildList {
                                 songForPlaylist?.let { add(it.id) }
                                 addAll(songsForPlaylist.map { it.id })
                             }.distinct()
-                            playlistViewModel.createPlaylist(newPlaylistName.trim(), pendingIds)
+                            playlistViewModel.createPlaylist(
+                                name = cleanName,
+                                initialSongIds = pendingIds,
+                                isFolder = createAsFolder,
+                                parentId = if (createAsFolder) null else createPlaylistParentId
+                            )
                             onClearSongForPlaylist()
                             onClearSongsForPlaylist()
-                            libraryViewModel.loadLibrary()
+                            onClearCreatePlaylistParentId()
                             onShowCreatePlaylistDialogChange(false)
-                            val msg = if (pendingIds.isNotEmpty()) {
-                                "Playlist \"$newPlaylistName\" creada con ${pendingIds.size} ${if (pendingIds.size == 1) "canción" else "canciones"}"
-                            } else {
-                                "Playlist \"$newPlaylistName\" creada"
+                            val msg = when {
+                                createAsFolder -> "Carpeta \"$cleanName\" creada"
+                                parentFolderName != null -> "Subplaylist \"$cleanName\" creada"
+                                pendingIds.isNotEmpty() -> "Playlist \"$cleanName\" creada con ${pendingIds.size} ${if (pendingIds.size == 1) "canción" else "canciones"}"
+                                else -> "Playlist \"$cleanName\" creada"
                             }
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             onNewPlaylistNameChange("")
@@ -258,8 +326,82 @@ internal fun LarkMusicDialogsHost(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { onShowCreatePlaylistDialogChange(false) }) {
+                TextButton(onClick = {
+                    onShowCreatePlaylistDialogChange(false)
+                    onClearCreatePlaylistParentId()
+                    onNewPlaylistNameChange("")
+                }) {
                     Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    // Diálogo para mover una playlist a una carpeta (o a la raíz)
+    playlistToMove?.let { pl ->
+        AlertDialog(
+            onDismissRequest = onClearPlaylistToMove,
+            title = { Text("Mover \"${pl.name}\"", fontWeight = FontWeight.Bold) },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    playlistViewModel.movePlaylistToFolder(pl.id, null)
+                                    onClearPlaylistToMove()
+                                    Toast.makeText(context, "Movida a la raíz", Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = pl.parentId == null, onClick = {
+                                playlistViewModel.movePlaylistToFolder(pl.id, null)
+                                onClearPlaylistToMove()
+                                Toast.makeText(context, "Movida a la raíz", Toast.LENGTH_SHORT).show()
+                            })
+                            Spacer(Modifier.width(8.dp))
+                            Text("Raíz (sin carpeta)", fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    if (folderPlaylistsOnly.isEmpty()) {
+                        item {
+                            Text(
+                                "Crea una carpeta de subplaylists primero para mover esta lista.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.Gray,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                    } else {
+                        items(folderPlaylistsOnly, key = { it.id }) { folder ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        playlistViewModel.movePlaylistToFolder(pl.id, folder.id)
+                                        onClearPlaylistToMove()
+                                        Toast.makeText(context, "Movida a \"${folder.name}\"", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(selected = pl.parentId == folder.id, onClick = {
+                                    playlistViewModel.movePlaylistToFolder(pl.id, folder.id)
+                                    onClearPlaylistToMove()
+                                    Toast.makeText(context, "Movida a \"${folder.name}\"", Toast.LENGTH_SHORT).show()
+                                })
+                                Spacer(Modifier.width(8.dp))
+                                Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onClearPlaylistToMove) {
+                    Text("Cerrar")
                 }
             }
         )
@@ -300,33 +442,80 @@ internal fun LarkMusicDialogsHost(
         )
     }
 
-    // Diálogo para eliminar playlist
+    // Diálogo para eliminar playlist o carpeta de subplaylists
     playlistToDelete?.let { pl ->
-        AlertDialog(
-            onDismissRequest = onClearPlaylistToDelete,
-            title = { Text("¿Eliminar Playlist?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("¿Deseas eliminar la playlist \"${pl.name}\"? Las canciones originales no se borrarán de tu dispositivo.")
-            },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3333)),
-                    onClick = {
-                        val name = pl.name
-                        playlistViewModel.deletePlaylist(pl.id)
-                        onClearPlaylistToDelete()
-                        Toast.makeText(context, "Playlist \"$name\" eliminada", Toast.LENGTH_SHORT).show()
+        val childCount = remember(pl, playlists) {
+            if (pl.isFolder) playlists.count { it.parentId == pl.id && !it.isFolder } else 0
+        }
+        if (pl.isFolder && childCount > 0) {
+            AlertDialog(
+                onDismissRequest = onClearPlaylistToDelete,
+                title = { Text("¿Eliminar carpeta \"${pl.name}\"?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text("Esta carpeta contiene $childCount ${if (childCount == 1) "subplaylist" else "subplaylists"}. ¿Qué deseas hacer con ellas? Tus canciones originales no se borrarán del teléfono.")
+                },
+                confirmButton = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                playlistViewModel.deleteFolder(pl.id, deleteChildren = false)
+                                onClearPlaylistToDelete()
+                                Toast.makeText(context, "Carpeta eliminada; subplaylists movidas a la raíz", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Mover subplaylists a la raíz")
+                        }
+                        Button(
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3333)),
+                            onClick = {
+                                playlistViewModel.deleteFolder(pl.id, deleteChildren = true)
+                                onClearPlaylistToDelete()
+                                Toast.makeText(context, "Carpeta y subplaylists eliminadas", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Eliminar todo", color = Color.White)
+                        }
+                        TextButton(
+                            onClick = onClearPlaylistToDelete,
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text("Cancelar")
+                        }
                     }
-                ) {
-                    Text("Eliminar", color = Color.White)
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = onClearPlaylistToDelete) {
-                    Text("Cancelar")
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = onClearPlaylistToDelete,
+                title = { Text(if (pl.isFolder) "¿Eliminar carpeta?" else "¿Eliminar Playlist?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text("¿Deseas eliminar \"${pl.name}\"? Las canciones originales no se borrarán de tu dispositivo.")
+                },
+                confirmButton = {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3333)),
+                        onClick = {
+                            val name = pl.name
+                            playlistViewModel.deletePlaylist(pl.id)
+                            onClearPlaylistToDelete()
+                            Toast.makeText(context, if (pl.isFolder) "Carpeta \"$name\" eliminada" else "Playlist \"$name\" eliminada", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Text("Eliminar", color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onClearPlaylistToDelete) {
+                        Text("Cancelar")
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     // Diálogo para eliminar canción del almacenamiento local

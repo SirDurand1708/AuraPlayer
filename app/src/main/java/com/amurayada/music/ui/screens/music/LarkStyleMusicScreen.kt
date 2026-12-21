@@ -109,7 +109,9 @@ fun LarkStyleMusicScreen(
     var showSortDialog by remember { mutableStateOf(false) }
     var songForPlaylist by remember { mutableStateOf<Song?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var createPlaylistParentId by remember { mutableStateOf<Long?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
+    var playlistToMove by remember { mutableStateOf<Playlist?>(null) }
     var playlistToRename by remember { mutableStateOf<Playlist?>(null) }
     var renamePlaylistText by remember { mutableStateOf("") }
     var playlistToDelete by remember { mutableStateOf<Playlist?>(null) }
@@ -640,7 +642,10 @@ fun LarkStyleMusicScreen(
                     searchQuery = searchQuery,
                     currentSongId = currentSong?.id,
                     isPlaying = isPlaying,
-                    onCreatePlaylist = { showCreatePlaylistDialog = true },
+                    onCreatePlaylist = { parentFolderId ->
+                        createPlaylistParentId = parentFolderId
+                        showCreatePlaylistDialog = true
+                    },
                     onPlaylistClick = onPlaylistClick,
                     onPlayPlaylist = { playlist ->
                         val songMap = rawSongs.associateBy { it.id }
@@ -651,6 +656,19 @@ fun LarkStyleMusicScreen(
                         } else {
                             Toast.makeText(context, "La playlist está vacía", Toast.LENGTH_SHORT).show()
                         }
+                    },
+                    onPlayFolderSongs = { folder, allSongIds ->
+                        val songMap = rawSongs.associateBy { it.id }
+                        val fSongs = allSongIds.mapNotNull { songMap[it] }
+                        if (fSongs.isNotEmpty()) {
+                            playbackViewModel.playSong(fSongs.first(), fSongs)
+                            Toast.makeText(context, "Reproduciendo carpeta ${folder.name}", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Esta carpeta no tiene canciones", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onMovePlaylistToFolder = { playlist ->
+                        playlistToMove = playlist
                     },
                     onDuplicatePlaylist = { playlist ->
                         playlistViewModel.duplicatePlaylist(playlist.id)
@@ -731,7 +749,11 @@ fun LarkStyleMusicScreen(
         onClearSongsForPlaylist = { songsForPlaylist = emptyList() },
         showCreatePlaylistDialog = showCreatePlaylistDialog,
         onShowCreatePlaylistDialogChange = { showCreatePlaylistDialog = it },
+        createPlaylistParentId = createPlaylistParentId,
+        onClearCreatePlaylistParentId = { createPlaylistParentId = null },
         newPlaylistName = newPlaylistName,
+        playlistToMove = playlistToMove,
+        onClearPlaylistToMove = { playlistToMove = null },
         onNewPlaylistNameChange = { newPlaylistName = it },
         playlistToRename = playlistToRename,
         onClearPlaylistToRename = { playlistToRename = null },

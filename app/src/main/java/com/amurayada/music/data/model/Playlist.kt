@@ -12,5 +12,8 @@ data class Playlist(
     val remoteId: String? = null, // BrowseId for online playlists
     val artworkUri: String? = null,
     val songCount: Int = 0,
-    val author: String? = null
+    val author: String? = null,
+    // Hierarchy (1-level: Folder -> Subplaylists of songs)
+    val isFolder: Boolean = false,
+    val parentId: Long? = null
 )

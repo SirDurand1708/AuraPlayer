@@ -25,15 +25,32 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    fun createPlaylist(name: String, initialSongIds: List<Long> = emptyList()) {
+    fun createPlaylist(
+        name: String,
+        initialSongIds: List<Long> = emptyList(),
+        isFolder: Boolean = false,
+        parentId: Long? = null
+    ) {
         viewModelScope.launch {
-            managePlaylistsUseCase.create(name, initialSongIds)
+            managePlaylistsUseCase.create(name, initialSongIds, isFolder = isFolder, parentId = parentId)
         }
     }
 
     fun deletePlaylist(playlistId: Long) {
         viewModelScope.launch {
             managePlaylistsUseCase.delete(playlistId)
+        }
+    }
+
+    fun deleteFolder(folderId: Long, deleteChildren: Boolean) {
+        viewModelScope.launch {
+            managePlaylistsUseCase.deleteFolder(folderId, deleteChildren)
+        }
+    }
+
+    fun movePlaylistToFolder(playlistId: Long, folderId: Long?) {
+        viewModelScope.launch {
+            managePlaylistsUseCase.moveToFolder(playlistId, folderId)
         }
     }
 

@@ -15,10 +15,21 @@ class ManagePlaylistsUseCase(
 
     suspend fun load() = playlistStore.loadPlaylists()
 
-    suspend fun create(name: String, initialSongIds: List<Long> = emptyList()): Result<Unit> = runCatching {
+    suspend fun create(
+        name: String,
+        initialSongIds: List<Long> = emptyList(),
+        isFolder: Boolean = false,
+        parentId: Long? = null
+    ): Result<Unit> = runCatching {
         val cleanName = name.trim()
         require(cleanName.isNotEmpty()) { "El nombre de la playlist no puede estar vacío" }
-        playlistStore.createPlaylist(cleanName, initialSongIds.distinct())
+        val resolvedParentId = if (isFolder) null else parentId
+        if (resolvedParentId != null) {
+            val parent = playlistStore.playlists.value.find { it.id == resolvedParentId }
+            require(parent != null && parent.isFolder) { "La carpeta seleccionada no existe" }
+        }
+        val songs = if (isFolder) emptyList() else initialSongIds.distinct()
+        playlistStore.createPlaylist(cleanName, songs, isFolder = isFolder, parentId = resolvedParentId)
     }
 
     suspend fun rename(playlistId: Long, newName: String): Result<Unit> = runCatching {
@@ -28,6 +39,18 @@ class ManagePlaylistsUseCase(
     }
 
     suspend fun delete(playlistId: Long) = playlistStore.deletePlaylist(playlistId)
+    suspend fun deleteFolder(folderId: Long, deleteChildren: Boolean) =
+        playlistStore.deleteFolder(folderId, deleteChildren)
+    suspend fun moveToFolder(playlistId: Long, folderId: Long?): Result<Unit> = runCatching {
+        val all = playlistStore.playlists.value
+        val target = all.find { it.id == playlistId } ?: error("Playlist no encontrada")
+        require(!target.isFolder) { "No se puede mover una carpeta dentro de otra carpeta" }
+        if (folderId != null) {
+            val folder = all.find { it.id == folderId }
+            require(folder != null && folder.isFolder) { "La carpeta destino no existe" }
+        }
+        playlistStore.movePlaylistToFolder(playlistId, folderId)
+    }
     suspend fun duplicate(playlistId: Long) = playlistStore.duplicatePlaylist(playlistId)
     suspend fun addSong(playlistId: Long, songId: Long) = playlistStore.addSongToPlaylist(playlistId, songId)
     suspend fun addSongs(playlistId: Long, songIds: List<Long>) =

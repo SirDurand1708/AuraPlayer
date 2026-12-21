@@ -11,8 +11,15 @@ interface PlaylistStoreRepository {
     val playlists: StateFlow<List<Playlist>>
 
     suspend fun loadPlaylists()
-    suspend fun createPlaylist(name: String, initialSongIds: List<Long> = emptyList())
+    suspend fun createPlaylist(
+        name: String,
+        initialSongIds: List<Long> = emptyList(),
+        isFolder: Boolean = false,
+        parentId: Long? = null
+    )
     suspend fun deletePlaylist(playlistId: Long)
+    suspend fun deleteFolder(folderId: Long, deleteChildren: Boolean)
+    suspend fun movePlaylistToFolder(playlistId: Long, folderId: Long?)
     suspend fun renamePlaylist(playlistId: Long, newName: String)
     suspend fun duplicatePlaylist(playlistId: Long)
     suspend fun addSongToPlaylist(playlistId: Long, songId: Long)

@@ -27,11 +27,38 @@ class PlaylistViewModelTest {
         private var nextId = 1L
 
         override suspend fun loadPlaylists() {}
-        override suspend fun createPlaylist(name: String, initialSongIds: List<Long>) {
-            _playlists.update { it + Playlist(nextId++, name, initialSongIds, 0L) }
+        override suspend fun createPlaylist(
+            name: String,
+            initialSongIds: List<Long>,
+            isFolder: Boolean,
+            parentId: Long?
+        ) {
+            _playlists.update {
+                it + Playlist(
+                    nextId++,
+                    name,
+                    if (isFolder) emptyList() else initialSongIds,
+                    0L,
+                    isFolder = isFolder,
+                    parentId = if (isFolder) null else parentId
+                )
+            }
         }
         override suspend fun deletePlaylist(playlistId: Long) {
             _playlists.update { list -> list.filterNot { it.id == playlistId } }
+        }
+        override suspend fun deleteFolder(folderId: Long, deleteChildren: Boolean) {
+            _playlists.update { list ->
+                if (deleteChildren) list.filterNot { it.id == folderId || it.parentId == folderId }
+                else list.filterNot { it.id == folderId }.map {
+                    if (it.parentId == folderId) it.copy(parentId = null) else it
+                }
+            }
+        }
+        override suspend fun movePlaylistToFolder(playlistId: Long, folderId: Long?) {
+            _playlists.update { list ->
+                list.map { if (it.id == playlistId && !it.isFolder) it.copy(parentId = folderId) else it }
+            }
         }
         override suspend fun renamePlaylist(playlistId: Long, newName: String) {
             _playlists.update { list -> list.map { if (it.id == playlistId) it.copy(name = newName) else it } }
