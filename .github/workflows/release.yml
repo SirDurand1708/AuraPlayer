@@ -49,7 +49,7 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest assembleRelease --stacktrace
+          ./gradlew :domain:test testDebugUnitTest assembleRelease --stacktrace
           mkdir -p dist/Releases
           TAG_VAL="${{ github.ref_name }}"
           if [ -z "$TAG_VAL" ] || [ "$TAG_VAL" = "main" ] || [ "$TAG_VAL" = "refs/heads/main" ]; then
