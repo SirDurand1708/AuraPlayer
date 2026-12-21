@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import com.amurayada.music.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -27,11 +29,11 @@ fun EditLyricsDialog(
     
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar Letra") },
+        title = { Text(stringResource(R.string.lyrics_edit_title)) },
         text = {
             Column {
                 Text(
-                    "Formato: [mm.ss.ms] Texto\nEjemplo: [00.13.15] Hola mundo",
+                    stringResource(R.string.lyrics_edit_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -48,12 +50,12 @@ fun EditLyricsDialog(
         },
         confirmButton = {
             TextButton(onClick = { onSave(text) }) {
-                Text("Guardar")
+                Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -66,7 +68,7 @@ fun SongInfoDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Información de la canción") },
+        title = { Text(stringResource(R.string.song_info_title)) },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -83,7 +85,7 @@ fun SongInfoDialog(
                 ) {
                     AsyncImage(
                         model = song.albumArtUri,
-                        contentDescription = "Portada del álbum",
+                        contentDescription = stringResource(R.string.song_info_cover_desc),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
@@ -94,17 +96,17 @@ fun SongInfoDialog(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    InfoRow("Título", song.title)
-                    InfoRow("Artista", song.artist)
-                    InfoRow("Álbum", song.album)
-                    InfoRow("Duración", formatDuration(song.duration))
-                    InfoRow("Ruta", song.path)
+                    InfoRow(stringResource(R.string.song_info_label_title), song.title)
+                    InfoRow(stringResource(R.string.song_info_label_artist), song.artist)
+                    InfoRow(stringResource(R.string.song_info_label_album), song.album)
+                    InfoRow(stringResource(R.string.song_info_label_duration), formatDuration(song.duration))
+                    InfoRow(stringResource(R.string.song_info_label_path), song.path)
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cerrar")
+                Text(stringResource(R.string.close_label))
             }
         }
     )
@@ -159,7 +161,7 @@ fun SleepTimerSheet(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "Temporizador de sueño",
+                    text = stringResource(R.string.sleep_timer_title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -169,7 +171,7 @@ fun SleepTimerSheet(
                     val minutes = if (remainingMillis > 0) (remainingMillis + 59000) / 60000 else 0
                     
                     Text(
-                        text = if (minutes > 0) "Se detendrá en $minutes min" else "Finalizando...",
+                        text = if (minutes > 0) stringResource(R.string.sleep_timer_remaining, minutes) else stringResource(R.string.sleep_timer_finishing),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
@@ -188,7 +190,7 @@ fun SleepTimerSheet(
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Detener temporizador")
+                    Text(stringResource(R.string.sleep_timer_stop))
                 }
             } else {
                 // Slider Section
@@ -199,7 +201,7 @@ fun SleepTimerSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Duración",
+                            text = stringResource(R.string.sleep_timer_duration),
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
@@ -230,7 +232,7 @@ fun SleepTimerSheet(
                 // Quick Presets
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Rápido",
+                        text = stringResource(R.string.sleep_timer_quick),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp)
@@ -257,7 +259,7 @@ fun SleepTimerSheet(
                     onClick = { onStartTimer(sliderValue.toInt()) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Iniciar")
+                    Text(stringResource(R.string.sleep_timer_start))
                 }
                 
                 Spacer(modifier = Modifier.height(16.dp))

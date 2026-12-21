@@ -21,11 +21,8 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.state.updateAppWidgetState
 import com.amurayada.music.R
 import com.amurayada.music.MainActivity
-import com.amurayada.music.widget.MusicWidget
 import com.amurayada.music.widget.MusicWidgetState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -710,55 +707,16 @@ class MusicPlaybackService : MediaLibraryService() {
 
         widgetUpdateJob?.cancel()
         widgetUpdateJob = serviceScope.launch(Dispatchers.IO) {
-            // Move Heavy Calculation (JSON Parsing) to IO Thread
             val isFavorite = isSongFavorite(songId)
-            
-            // Handle online artwork
-            var finalArtworkUri = artworkUri
-            if (artworkUri != null && (artworkUri.startsWith("http") || artworkUri.startsWith("https"))) {
-                try {
-                    val bitmap = downloadBitmap(artworkUri)
-                    if (bitmap != null) {
-                        val fileName = "widget_cover_${System.currentTimeMillis()}.png"
-                        val file = java.io.File(cacheDir, fileName)
-                        java.io.FileOutputStream(file).use { out ->
-                            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, out)
-                        }
-                        cacheDir.listFiles { _, name ->
-                            name.startsWith("widget_cover_") && name != fileName
-                        }?.forEach { it.delete() }
-                        finalArtworkUri = android.net.Uri.fromFile(file).toString()
-                    }
-                } catch (e: Exception) {
-                    com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", e.message ?: "Error inesperado", e)
-                }
-            }
-
-            val manager = GlanceAppWidgetManager(applicationContext)
-            val widget = MusicWidget()
-            val glanceIds = manager.getGlanceIds(MusicWidget::class.java)
-            
-            com.amurayada.music.utils.AuraLogger.d("WidgetUpdate", "Found ${glanceIds.size} widgets to update")
-            
-            glanceIds.forEach { glanceId ->
-                try {
-                    updateAppWidgetState(applicationContext, glanceId) { prefs ->
-                        prefs[MusicWidgetState.titleKey] = title
-                        prefs[MusicWidgetState.artistKey] = artist
-                        prefs[MusicWidgetState.isPlayingKey] = isPlaying
-                        if (finalArtworkUri != null) {
-                            prefs[MusicWidgetState.coverUriKey] = finalArtworkUri
-                        } else {
-                            prefs.remove(MusicWidgetState.coverUriKey)
-                        }
-                        prefs[MusicWidgetState.isFavoriteKey] = isFavorite
-                    }
-                    widget.update(applicationContext, glanceId)
-                    com.amurayada.music.utils.AuraLogger.d("WidgetUpdate", "Widget updated successfully: $glanceId")
-                } catch (e: Exception) {
-                    com.amurayada.music.utils.AuraLogger.e("WidgetUpdate", "Failed to update widget $glanceId", e)
-                }
-            }
+            PlaybackWidgetUpdater.update(
+                applicationContext = applicationContext,
+                cacheDir = cacheDir,
+                title = title,
+                artist = artist,
+                isPlaying = isPlaying,
+                artworkUri = artworkUri,
+                isFavorite = isFavorite
+            )
         }
     }
 
@@ -1059,79 +1017,8 @@ class MusicPlaybackService : MediaLibraryService() {
         }
     }
 
-    private suspend fun repairMediaItemIfBroken(mediaItem: MediaItem?): MediaItem? {
-        if (mediaItem == null) return null
-        val uri = mediaItem.localConfiguration?.uri ?: return mediaItem
-        val path = uri.toString()
-        
-        // Si es una URI SAF o path absoluto que podría estar roto (común para descargas personalizadas tras reiniciar)
-        val isSaf = path.startsWith("content://com.android.externalstorage.documents")
-        val isAbsolute = !path.startsWith("content://")
-        
-        if (isSaf || isAbsolute) {
-            val title = mediaItem.mediaMetadata.title?.toString() ?: ""
-            val artist = mediaItem.mediaMetadata.artist?.toString() ?: ""
-            
-            // Para URIs SAF, a menudo podemos extraer el nombre de archivo del URI del documento
-            var filename: String? = null
-            if (isSaf) {
-                try {
-                    val decodedPath = Uri.decode(path)
-                    filename = decodedPath.substringAfterLast("/")
-                    if (filename.isEmpty()) filename = null
-                } catch (e: Exception) {
-                    com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", "Fallo al extraer nombre de archivo de URI SAF: $path")
-                }
-            }
-            
-            if (title.isNotEmpty() || filename != null) {
-                try {
-                    com.amurayada.music.utils.AuraLogger.d("MusicPlaybackService", "🛠️ Intentando reparar URI rota (Título: $title, Archivo: $filename)")
-                    val mediaRepository = com.amurayada.music.data.repository.MediaRepository(this@MusicPlaybackService)
-                    
-                    var newUri: Uri? = null
-                    
-                    // Estrategia A: Búsqueda por Nombre de Archivo (Alta prioridad para descargas)
-                    if (filename != null) {
-                        newUri = mediaRepository.findSongUriInMediaStoreByFilename(filename)
-                        if (newUri != null) com.amurayada.music.utils.AuraLogger.i("MusicPlaybackService", " REPARADO vía Nombre Archivo: $filename")
-                    }
-                    
-                    // Estrategia B: Búsqueda por Título + Artista / Solo Título
-                    if (newUri == null && title.isNotEmpty()) {
-                        newUri = mediaRepository.findSongUriInMediaStore(title, artist)
-                        if (newUri != null) com.amurayada.music.utils.AuraLogger.i("MusicPlaybackService", " REPARADO vía metadatos: $title")
-                    }
-                    
-                    if (newUri != null && newUri != uri) {
-                        return mediaItem.buildUpon()
-                            .setUri(newUri)
-                            .build()
-                    } else if (newUri == null) {
-                        com.amurayada.music.utils.AuraLogger.w("MusicPlaybackService", "Reparación fallida para '$title' ($filename)")
-                        
-                        // Si es una descarga y falta permanentemente, borrar de DB para evitar bucles de salto
-                        if (isSaf || isAbsolute) {
-                            try {
-                                val songIdString = mediaItem.mediaId
-                                if (songIdString.isNotEmpty() && songIdString.all { it.isDigit() }) {
-                                    val songId = songIdString.toLong()
-                                    com.amurayada.music.utils.AuraLogger.i("MusicPlaybackService", " Auto-limpiando descarga fantasma: $title (ID: $songId)")
-                                    val db = com.amurayada.music.data.database.DownloadDatabase.getDatabase(this@MusicPlaybackService)
-                                    db.downloadDao().deleteDownloadById(songId)
-                                }
-                            } catch (e: Exception) {
-                                com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "Fallo al auto-limpiar descarga fantasma", e)
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    com.amurayada.music.utils.AuraLogger.e("MusicPlaybackService", "error durante reparación de URI", e)
-                }
-            }
-        }
-        return mediaItem
-    }
+    private suspend fun repairMediaItemIfBroken(mediaItem: MediaItem?): MediaItem? =
+        PlaybackSessionRecovery.repairMediaItemIfBroken(this@MusicPlaybackService, mediaItem)
 
     private fun createMediaItemFromSong(song: com.amurayada.music.data.model.Song): androidx.media3.common.MediaItem =
         PlaybackServiceMediaHelper.createMediaItemFromSong(song)

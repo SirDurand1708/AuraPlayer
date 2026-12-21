@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import com.amurayada.music.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,8 +46,9 @@ private val MusicTitaniumCard @Composable get() = LocalAuraPalette.current.cardB
 private val MusicBorderSlate @Composable get() = LocalAuraPalette.current.border
 private val MusicTextSecondary @Composable get() = LocalAuraPalette.current.textSecondary
 
+@Composable
 private fun formatSongCount(count: Int): String =
-    if (count == 1) "1 canción" else "$count canciones"
+    if (count == 1) stringResource(R.string.music_song_count_one) else stringResource(R.string.music_song_count_many, count)
 
 @Composable
 private fun LibrarySectionSummary(label: String) {
@@ -114,8 +117,8 @@ internal fun FoldersContent(
     if (visibleFolders.isEmpty()) {
         LibraryEmptyState(
             icon = Icons.Rounded.Folder,
-            title = if (searchQuery.isNotBlank()) "Sin carpetas coincidentes" else "No hay carpetas de audio",
-            subtitle = "Tus descargas se guardan localmente en Music/OmniVault"
+            title = stringResource(if (searchQuery.isNotBlank()) R.string.music_folders_empty_search else R.string.music_folders_empty),
+            subtitle = stringResource(R.string.music_folders_empty_sub)
         )
         return
     }
@@ -126,7 +129,7 @@ internal fun FoldersContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "folders_summary") {
-            LibrarySectionSummary("${visibleFolders.size} carpetas locales • ${formatSongCount(totalSongs)}")
+            LibrarySectionSummary(stringResource(R.string.music_folders_summary, visibleFolders.size, formatSongCount(totalSongs)))
         }
         items(visibleFolders, key = { it.key }, contentType = { "folder_item" }) { (folderName, songs) ->
             val isOmniVault = folderName.equals("OmniVault", ignoreCase = true)
@@ -186,7 +189,7 @@ internal fun FoldersContent(
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        text = "Local App",
+                                        text = stringResource(R.string.music_local_app_badge),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MusicNeonGreen,
@@ -211,7 +214,7 @@ internal fun FoldersContent(
                     ) {
                         Icon(
                             Icons.Rounded.PlayArrow,
-                            contentDescription = "Reproducir",
+                            contentDescription = stringResource(R.string.music_play_desc),
                             tint = MusicNeonCyan,
                             modifier = Modifier.size(18.dp)
                         )
@@ -244,8 +247,8 @@ internal fun AlbumsContent(
     if (visibleAlbums.isEmpty()) {
         LibraryEmptyState(
             icon = Icons.Rounded.Album,
-            title = if (searchQuery.isNotBlank()) "Sin álbumes coincidentes" else "Sin álbumes agrupados",
-            subtitle = "Los sencillos independientes se mantienen en Canciones para evitar ruido"
+            title = stringResource(if (searchQuery.isNotBlank()) R.string.music_albums_empty_search else R.string.music_albums_empty),
+            subtitle = stringResource(R.string.music_albums_empty_sub)
         )
         return
     }
@@ -255,7 +258,7 @@ internal fun AlbumsContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "albums_summary") {
-            LibrarySectionSummary("${visibleAlbums.size} álbumes")
+            LibrarySectionSummary(stringResource(R.string.music_albums_summary, visibleAlbums.size))
         }
         items(visibleAlbums, key = { it.id }, contentType = { "album_item" }) { album ->
             Surface(
@@ -352,8 +355,8 @@ internal fun ArtistsContent(
     if (visibleArtists.isEmpty()) {
         LibraryEmptyState(
             icon = Icons.Rounded.Person,
-            title = if (searchQuery.isNotBlank()) "Sin artistas coincidentes" else "Sin artistas destacados",
-            subtitle = "Los temas independientes de 1 sola pista se mantienen en Canciones"
+            title = stringResource(if (searchQuery.isNotBlank()) R.string.music_artists_empty_search else R.string.music_artists_empty),
+            subtitle = stringResource(R.string.music_artists_empty_sub)
         )
         return
     }
@@ -363,7 +366,7 @@ internal fun ArtistsContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "artists_summary") {
-            LibrarySectionSummary("${visibleArtists.size} artistas")
+            LibrarySectionSummary(stringResource(R.string.music_artists_summary, visibleArtists.size))
         }
         items(visibleArtists, key = { it.id }, contentType = { "artist_item" }) { artist ->
             Surface(
@@ -402,7 +405,8 @@ internal fun ArtistsContent(
                         )
                         Spacer(Modifier.height(2.dp))
                         val subtitle = if (artist.albumCount > 0) {
-                            "${formatSongCount(artist.songCount)} • ${artist.albumCount} ${if (artist.albumCount == 1) "álbum" else "álbumes"}"
+                            val albumLabel = if (artist.albumCount == 1) stringResource(R.string.music_album_count_one) else stringResource(R.string.music_album_count_many, artist.albumCount)
+                            "${formatSongCount(artist.songCount)} • $albumLabel"
                         } else {
                             formatSongCount(artist.songCount)
                         }

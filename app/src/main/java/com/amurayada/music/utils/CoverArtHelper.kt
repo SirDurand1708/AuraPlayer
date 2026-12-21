@@ -3,7 +3,7 @@ package com.amurayada.music.utils
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import com.amurayada.music.utils.AuraLogger as Log
+import com.amurayada.music.utils.AuraLogger
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedInputStream
@@ -50,7 +50,7 @@ object CoverArtHelper {
                     return normalizeCoverToJpegOrPng(rawBytes)
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "No se pudo descargar la carátula desde $url: ${e.message}")
+                AuraLogger.w(TAG, "No se pudo descargar la carátula desde $url: ${e.message}")
             }
         }
         return null
@@ -213,7 +213,7 @@ object CoverArtHelper {
                     } catch (_: Exception) { false }
                 }
                 if (replaced) {
-                    Log.i(TAG, "Carátula ID3v2.3 incrustada exitosamente en ${mp3File.name}")
+                    AuraLogger.i(TAG, "Carátula ID3v2.3 incrustada exitosamente en ${mp3File.name}")
                 }
                 replaced
             } else {
@@ -221,7 +221,7 @@ object CoverArtHelper {
                 false
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error al incrustar carátula ID3 en ${mp3File.name}", e)
+            AuraLogger.e(TAG, "Error al incrustar carátula ID3 en ${mp3File.name}", e)
             false
         }
     }
@@ -273,7 +273,7 @@ object CoverArtHelper {
             }
 
             if (moovPos < 0L || moovSize <= 8L || moovSize > 32L * 1024L * 1024L) {
-                Log.w(TAG, "Caja moov no válida (pos=$moovPos, size=$moovSize) en ${mediaFile.name}")
+                AuraLogger.w(TAG, "Caja moov no válida (pos=$moovPos, size=$moovSize) en ${mediaFile.name}")
                 return false
             }
 
@@ -354,7 +354,7 @@ object CoverArtHelper {
                     } catch (_: Exception) { false }
                 }
                 if (replaced) {
-                    Log.i(TAG, "Carátula 'covr' incrustada con éxito (streaming) en ${mediaFile.name} (${fileLength / (1024 * 1024)} MB)")
+                    AuraLogger.i(TAG, "Carátula 'covr' incrustada con éxito (streaming) en ${mediaFile.name} (${fileLength / (1024 * 1024)} MB)")
                 }
                 replaced
             } else {
@@ -363,7 +363,7 @@ object CoverArtHelper {
             }
         } catch (e: Exception) {
             tempFile.delete()
-            Log.e(TAG, "Error al incrustar átomo covr en ${mediaFile.name}", e)
+            AuraLogger.e(TAG, "Error al incrustar átomo covr en ${mediaFile.name}", e)
             false
         }
     }

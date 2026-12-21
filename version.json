@@ -1,14 +1,14 @@
 {
-  "version": "2.5.0",
-  "version_code": 450,
-  "release_date": "2026-12-20",
-  "title": "Aura Player v2.5.0 — Migración a Gradle 9.1.0, AGP 9.0.1 y Kotlin integrado",
-  "changelog": "⚙️ v2.5.0: Migración completa del stack de compilación sin tocar la lógica de la app: Gradle Wrapper 9.1.0, Android Gradle Plugin (AGP) 9.0.1, Kotlin 2.2.10 integrado (built-in Kotlin en :app y nueva DSL compilerOptions), KSP 2.3.6, Hilt 2.59.2 y Room 2.7.2. Todos los tests unitarios y compilación de androidTest verificados en verde.",
+  "version": "3.0.0",
+  "version_code": 500,
+  "release_date": "2026-12-21",
+  "title": "Aura Player v3.0.0 — Arquitectura profesional, seguridad de producción e internacionalización ES/EN",
+  "changelog": "✨ v3.0.0: Consolidación integral de las Etapas 8–13: logs 100% trazables con AuraLogger, claves YouTube externalizadas, variantes Gradle github vs. playStore (REQUEST_INSTALL_PACKAGES aislado), división real de los 5 archivos monolíticos (SearchRepositoryImpl, MediaExtractor, PlaybackViewModel, UniversalDownloadEngine, MusicPlaybackService) en 14 clases enfocadas, internacionalización ES/EN (~160+ claves) y nuevas suites de pruebas unitarias + Compose UI (androidTest).",
   "android": {
-    "version": "2.5.0",
-    "version_code": 450,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.5.0/AuraPlayer-v2.5.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.5.0/AuraPlayer-v2.5.0-universal.apk",
+    "version": "3.0.0",
+    "version_code": 500,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.0.0/AuraPlayer-v3.0.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.0.0/AuraPlayer-v3.0.0-universal.apk",
     "min_version_code": 201
   }
 }

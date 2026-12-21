@@ -94,3 +94,6 @@
 # OkHttp (Network) - consumer ProGuard rules already bundled with OkHttp
 -dontwarn okhttp3.**
 -dontwarn okio.**
+
+# Hilt ViewModels - preserve class names for multibinding keys under R8 fullMode
+-keepnames @dagger.hilt.android.lifecycle.HiltViewModel class * extends androidx.lifecycle.ViewModel

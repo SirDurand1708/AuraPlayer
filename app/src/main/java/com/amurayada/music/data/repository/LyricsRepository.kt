@@ -2,7 +2,7 @@ package com.amurayada.music.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.amurayada.music.utils.AuraLogger as Log
+import com.amurayada.music.utils.AuraLogger
 import com.amurayada.music.data.model.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,29 +26,29 @@ class LyricsRepository(context: Context) {
             // 1. Check local cache first
             val cached = getCachedLyrics(song.id)
             if (cached != null) {
-                Log.d(TAG, "Found cached lyrics for: ${song.title}")
+                AuraLogger.d(TAG, "Found cached lyrics for: ${song.title}")
                 return@withContext LyricsResult.Success(cached.first, cached.second)
             }
             
             // 2. Try LRCLIB API with strict matching
-            Log.d(TAG, "Fetching lyrics from LRCLIB for: ${song.title} - ${song.artist}")
+            AuraLogger.d(TAG, "Fetching lyrics from LRCLIB for: ${song.title} - ${song.artist}")
             val lrclibResult = fetchFromLrclib(song)
             
             if (lrclibResult != null) {
                 // Cache the result with LRCLIB source
                 cacheLyrics(song.id, lrclibResult, "LRCLIB")
-                Log.d(TAG, "Successfully fetched and cached lyrics from LRCLIB")
+                AuraLogger.d(TAG, "Successfully fetched and cached lyrics from LRCLIB")
                 return@withContext LyricsResult.Success(lrclibResult, "LRCLIB")
             }
             
             // 3. No lyrics found
-            Log.d(TAG, "No lyrics found for: ${song.title}")
+            AuraLogger.d(TAG, "No lyrics found for: ${song.title}")
             // Cache the not found result to prevent repeated fetching
             cacheLyrics(song.id, "", "None")
             LyricsResult.NotFound
             
         } catch (e: Exception) {
-            Log.e(TAG, "Error loading lyrics", e)
+            AuraLogger.e(TAG, "Error loading lyrics", e)
             LyricsResult.Error(e.message ?: "Unknown error")
         }
     }
@@ -68,7 +68,7 @@ class LyricsRepository(context: Context) {
             if (exactResult != null) return exactResult
             
             // 2. Fallback to Fuzzy Search
-            Log.d(TAG, "Exact match failed, trying fuzzy search for: ${song.title} ${song.artist}")
+            AuraLogger.d(TAG, "Exact match failed, trying fuzzy search for: ${song.title} ${song.artist}")
             val searchUrl = StringBuilder("https://lrclib.net/api/search")
             val query = "${song.title} ${song.artist}"
             searchUrl.append("?q=").append(URLEncoder.encode(query, "UTF-8"))
@@ -76,7 +76,7 @@ class LyricsRepository(context: Context) {
             return performLrclibRequest(searchUrl.toString(), durationSeconds, false)
             
         } catch (e: Exception) {
-            Log.e(TAG, "Error fetching from LRCLIB", e)
+            AuraLogger.e(TAG, "Error fetching from LRCLIB", e)
             return null
         }
     }
@@ -127,14 +127,14 @@ class LyricsRepository(context: Context) {
                     return null
                 }
             } else if (responseCode == HttpURLConnection.HTTP_NOT_FOUND) {
-                if (isExact) Log.d(TAG, "LRCLIB: Exact match not found (404)")
+                if (isExact) AuraLogger.d(TAG, "LRCLIB: Exact match not found (404)")
                 return null
             } else {
-                Log.w(TAG, "LRCLIB request failed with code: $responseCode")
+                AuraLogger.w(TAG, "LRCLIB request failed with code: $responseCode")
                 return null
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Request failed: ${e.message}")
+            AuraLogger.w(TAG, "Request failed: ${e.message}")
             return null
         } finally {
             try { connection?.disconnect() } catch (_: Exception) {}
@@ -152,7 +152,7 @@ class LyricsRepository(context: Context) {
             // Use tighter tolerance for both strict and fuzzy to ensure sync quality
             // 3 seconds allow for minor silence differences but excludes different versions
             if (diff > 3) {
-                 Log.w(TAG, "Duration mismatch: expected $targetDuration, got $apiDuration (diff: $diff)")
+                 AuraLogger.w(TAG, "Duration mismatch: expected $targetDuration, got $apiDuration (diff: $diff)")
                  return null 
             }
         }
@@ -173,7 +173,7 @@ class LyricsRepository(context: Context) {
                 false
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error importing LRC file", e)
+            AuraLogger.e(TAG, "Error importing LRC file", e)
             false
         }
     }

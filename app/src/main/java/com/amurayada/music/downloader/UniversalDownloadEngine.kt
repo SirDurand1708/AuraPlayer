@@ -1,15 +1,8 @@
 package com.amurayada.music.downloader
 
-import android.content.ContentValues
 import android.content.Context
-import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
-import android.util.LruCache
-import androidx.documentfile.provider.DocumentFile
-import com.amurayada.music.data.auth.YouTubeAuthManager
 import com.amurayada.music.data.database.DownloadDatabase
 import com.amurayada.music.data.database.DownloadEntity
 import com.amurayada.music.model.DownloadStatus
@@ -45,8 +38,6 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.io.File
-import java.nio.ByteBuffer
-import java.security.MessageDigest
 import com.amurayada.music.data.database.DownloadQueueEntity
 
 /**
@@ -60,7 +51,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val db = DownloadDatabase.getDatabase(appContext)
     private val downloadDao = db.downloadDao()
-    private val downloadQueueDao = db.downloadQueueDao()
+    private val queueStore = DownloadQueueStore(appContext, downloadDao, db.downloadQueueDao())
     private val downloadSemaphore = Semaphore(2)
     private val engineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val activeJobs = ConcurrentHashMap<String, Job>()
@@ -73,7 +64,6 @@ class UniversalDownloadEngine private constructor(context: Context) {
     val downloadEvents: SharedFlow<DownloadEvent> = _downloadEvents.asSharedFlow()
 
     private val activeProcesses = ConcurrentHashMap.newKeySet<String>()
-    private val metadataCache = LruCache<String, UniversalMediaMetadata>(40)
 
     fun isActiveStatus(status: DownloadStatus): Boolean =
         status == DownloadStatus.QUEUED ||
@@ -81,92 +71,29 @@ class UniversalDownloadEngine private constructor(context: Context) {
             status == DownloadStatus.DOWNLOADING ||
             status == DownloadStatus.PROCESSING
 
-    fun computeStableSongId(url: String, isVideo: Boolean): Long {
-        val norm = UrlUtils.normalizeMediaUrl(url)
-        val key = "$norm|${if (isVideo) "video" else "audio"}"
-        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
-        val rawLong = ByteBuffer.wrap(digest, 0, 8).long
-        return if (rawLong == Long.MIN_VALUE) 1L else kotlin.math.abs(rawLong)
-    }
+    fun computeStableSongId(url: String, isVideo: Boolean): Long =
+        queueStore.computeStableSongId(url, isVideo)
 
-    suspend fun getDownloadedNormalizedUrls(isVideo: Boolean): Set<String> {
-        return downloadDao.getDownloadsByType(isVideo)
-            .mapNotNull { UrlUtils.normalizeMediaUrl(it.youtubeUrl).takeIf { u -> u.isNotBlank() } }
-            .toHashSet()
-    }
+    suspend fun getDownloadedNormalizedUrls(isVideo: Boolean): Set<String> =
+        queueStore.getDownloadedNormalizedUrls(isVideo)
 
-    suspend fun isAlreadyDownloaded(url: String, isVideo: Boolean): Boolean {
-        val norm = UrlUtils.normalizeMediaUrl(url)
-        val stableId = computeStableSongId(url, isVideo)
-        if (downloadDao.isDownloaded(stableId)) return true
-        return downloadDao.getDownloadsByType(isVideo).any {
-            UrlUtils.normalizeMediaUrl(it.youtubeUrl) == norm
-        }
-    }
+    suspend fun isAlreadyDownloaded(url: String, isVideo: Boolean): Boolean =
+        queueStore.isAlreadyDownloaded(url, isVideo)
 
-    suspend fun persistQueuedItem(processId: String, url: String, format: MediaFormat, title: String = "En cola…") {
-        downloadQueueDao.upsert(
-            DownloadQueueEntity(
-                processId = processId,
-                url = url,
-                normalizedUrl = UrlUtils.normalizeMediaUrl(url),
-                formatName = format.name,
-                title = title,
-                status = "QUEUED"
-            )
-        )
-    }
+    suspend fun persistQueuedItem(processId: String, url: String, format: MediaFormat, title: String = "En cola…") =
+        queueStore.persistQueuedItem(processId, url, format, title)
 
-    suspend fun restorePersistedQueueOnStartup(): List<DownloadQueueEntity> {
-        val pending = downloadQueueDao.getAll()
-        if (pending.isEmpty()) return emptyList()
-        val settingsPrefs = appContext.getSharedPreferences("music_settings", Context.MODE_PRIVATE)
-        val autoResume = settingsPrefs.getBoolean("auto_resume_downloads", false)
-        val updatedStates = mutableMapOf<String, UniversalDownloadState>()
-        for (entity in pending) {
-            val fmt = MediaFormat.entries.firstOrNull { it.name == entity.formatName } ?: MediaFormat.MP3_320
-            val targetStatus = if (autoResume) DownloadStatus.QUEUED else DownloadStatus.PAUSED
-            if (!autoResume && entity.status != "ERROR") {
-                downloadQueueDao.updateStatus(entity.processId, "PAUSED", entity.errorReason)
-            }
-            updatedStates[entity.processId] = UniversalDownloadState(
-                processId = entity.processId,
-                url = entity.url,
-                title = entity.title,
-                format = fmt,
-                status = if (entity.status == "ERROR") DownloadStatus.ERROR else targetStatus,
-                speedText = if (entity.status == "ERROR") "Error" else if (autoResume) "Reanudando…" else "En pausa",
-                errorReason = entity.errorReason
-            )
-        }
-        _downloadsState.update { it + updatedStates }
-        return if (autoResume) pending.filter { it.status != "ERROR" } else emptyList()
-    }
+    suspend fun restorePersistedQueueOnStartup(): List<DownloadQueueEntity> =
+        queueStore.restorePersistedQueueOnStartup(_downloadsState)
 
-    suspend fun markActiveDownloadsPaused(reason: String = "Pausado por límite de sistema") {
-        val current = _downloadsState.value.values.filter {
-            it.status == DownloadStatus.QUEUED ||
-                it.status == DownloadStatus.FETCHING_METADATA ||
-                it.status == DownloadStatus.DOWNLOADING ||
-                it.status == DownloadStatus.PROCESSING
-        }
-        for (item in current) {
-            cancelAnalysisProcess(item.processId)
-            downloadQueueDao.updateStatus(item.processId, "PAUSED", reason)
-            _downloadsState.update { map ->
-                map + (item.processId to item.copy(status = DownloadStatus.PAUSED, speedText = "En pausa", errorReason = reason))
-            }
-        }
-    }
+    suspend fun markActiveDownloadsPaused(reason: String = "Pausado por límite de sistema") =
+        queueStore.markActiveDownloadsPaused(_downloadsState, reason) { cancelAnalysisProcess(it) }
 
-    suspend fun removePersistedQueueItem(processId: String) {
-        downloadQueueDao.deleteById(processId)
-        _downloadsState.update { it - processId }
-    }
+    suspend fun removePersistedQueueItem(processId: String) =
+        queueStore.removePersistedQueueItem(processId, _downloadsState)
 
-    suspend fun getResumableQueueItems(): List<DownloadQueueEntity> {
-        return downloadQueueDao.getAll()
-    }
+    suspend fun getResumableQueueItems(): List<DownloadQueueEntity> =
+        queueStore.getResumableQueueItems()
 
     suspend fun extractPlaylistEntries(playlistUrl: String): List<PlaylistEntryPreview> = withContext(Dispatchers.IO) {
         ensureInitialized()
@@ -221,25 +148,11 @@ class UniversalDownloadEngine private constructor(context: Context) {
         }
     }
 
-    private fun normalizeCacheKey(url: String): String =
-        (UrlUtils.extractUrlFromText(url) ?: url).trim()
+    fun cacheMetadata(url: String, metadata: UniversalMediaMetadata) =
+        queueStore.cacheMetadata(url, metadata)
 
-    fun cacheMetadata(url: String, metadata: UniversalMediaMetadata) {
-        val key = normalizeCacheKey(url)
-        if (key.isNotBlank()) {
-            synchronized(metadataCache) {
-                metadataCache.put(key, metadata)
-            }
-        }
-    }
-
-    fun getCachedMetadata(url: String): UniversalMediaMetadata? {
-        val key = normalizeCacheKey(url)
-        if (key.isBlank()) return null
-        return synchronized(metadataCache) {
-            metadataCache.get(key)
-        }
-    }
+    fun getCachedMetadata(url: String): UniversalMediaMetadata? =
+        queueStore.getCachedMetadata(url)
 
     fun cancelAnalysisProcess(processId: String) {
         try {
@@ -412,7 +325,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
         } catch (_: Exception) {}
         engineScope.launch {
             try {
-                downloadQueueDao.deleteById(processId)
+                queueStore.deleteQueueItem(processId)
             } catch (_: Exception) {}
         }
         _downloadsState.update { current ->
@@ -870,7 +783,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                     unmarkDeletedFromPrefs(entitySongId, exported.first, exported.second?.absolutePath)
                 }
                 downloadDao.insertDownload(entity)
-                downloadQueueDao.deleteById(processId)
+                queueStore.deleteQueueItem(processId)
             } catch (dbErr: Exception) {
                 com.amurayada.music.utils.LocalCrashLogger.logError(
                     "DownloadEngine",
@@ -901,7 +814,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 localThumbnailPath = localCoverPath
             )
         } catch (e: CancellationException) {
-            try { downloadQueueDao.deleteById(processId) } catch (_: Exception) {}
+            try { queueStore.deleteQueueItem(processId) } catch (_: Exception) {}
             cancelDownload(processId)
             throw e
         } catch (e: Exception) {
@@ -912,7 +825,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 e
             )
             try {
-                downloadQueueDao.updateStatus(processId, "ERROR", errMsg)
+                queueStore.updateQueueStatus(processId, "ERROR", errMsg)
             } catch (_: Exception) {}
             val failedState = currentState.copy(
                 status = DownloadStatus.ERROR,
@@ -938,83 +851,16 @@ class UniversalDownloadEngine private constructor(context: Context) {
         outTemplate: String,
         useCookies: Boolean,
         playerClient: String
-    ): YoutubeDLRequest = YoutubeDLRequest(cleanUrl).apply {
-        addOption("--no-playlist")
-        addOption("--no-mtime")
-        addOption("--no-update")
-        addOption("--concurrent-fragments", 8)
-        addOption("--buffer-size", "256K")
-        addOption("--extractor-args", "youtube:player_client=$playerClient")
-        addOption("--retries", 3)
-        addOption("--fragment-retries", 3)
-        addOption("--socket-timeout", 15)
-        addOption("-P", tempCacheDir.absolutePath)
-        addOption("-o", outTemplate)
-
-        val hasAria2c = File(appContext.applicationInfo.nativeLibraryDir, "libaria2c.so").exists()
-        if (hasAria2c) {
-            val connCount = if (activeProcesses.size > 1) 4 else 16
-            addOption("--downloader", "aria2c")
-            addOption(
-                "--downloader-args",
-                "aria2c:-x $connCount -s $connCount --max-connection-per-server=$connCount -k 1M --min-split-size=1M --file-allocation=none --summary-interval=0"
-            )
-        }
-
-        if (useCookies) {
-            writeAuthCookiesIfAvailable(tempCacheDir)?.let { cookieFile ->
-                addOption("--cookies", cookieFile.absolutePath)
-            }
-        }
-
-        when (format) {
-            MediaFormat.MP3_320 -> {
-                addOption("-x")
-                addOption("--audio-format", "mp3")
-                addOption("--audio-quality", "0")
-                addOption("--add-metadata")
-            }
-            MediaFormat.M4A -> {
-                addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
-                addOption("-x")
-                addOption("--audio-format", "m4a")
-                addOption("--add-metadata")
-            }
-            MediaFormat.MP4_MAX -> {
-                addOption("-f", "bestvideo+bestaudio[ext=m4a]/bestvideo+bestaudio/best")
-                addOption("-S", "res,fps,br")
-                addOption("--merge-output-format", "mp4")
-                addOption("--add-metadata")
-            }
-            MediaFormat.MP4_1080 -> {
-                addOption(
-                    "-f",
-                    "bestvideo[height<=1080]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
-                )
-                addOption("-S", "res,fps,br")
-                addOption("--merge-output-format", "mp4")
-                addOption("--add-metadata")
-            }
-            MediaFormat.MP4_720 -> {
-                addOption(
-                    "-f",
-                    "bestvideo[height<=720]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best"
-                )
-                addOption("-S", "res,fps,br")
-                addOption("--merge-output-format", "mp4")
-                addOption("--add-metadata")
-            }
-            MediaFormat.MP4_480 -> {
-                addOption(
-                    "-f",
-                    "bestvideo[height<=480]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best"
-                )
-                addOption("-S", "res,fps,br")
-                addOption("--merge-output-format", "mp4")
-                addOption("--add-metadata")
-            }
-        }
-    }
+    ): YoutubeDLRequest = YtDlpRequestBuilder.buildDownloadRequest(
+        appContext = appContext,
+        cleanUrl = cleanUrl,
+        format = format,
+        tempCacheDir = tempCacheDir,
+        outTemplate = outTemplate,
+        useCookies = useCookies,
+        playerClient = playerClient,
+        activeProcessCount = activeProcesses.size
+    )
 
     private fun describePreparingStage(line: String): String =
         UniversalDownloadFormatters.describePreparingStage(line)
@@ -1023,163 +869,26 @@ class UniversalDownloadEngine private constructor(context: Context) {
         UniversalDownloadFormatters.extractCleanYtDlpError(e)
 
     private fun cleanupOrphanCacheDirs() {
-        try {
-            val prefixes = listOf("ytdl_cache_", "ytdl_info_", "ytdl_pl_cookie_")
-            appContext.cacheDir.listFiles()?.forEach { file ->
-                if (file.isDirectory) {
-                    val matchedPrefix = prefixes.firstOrNull { file.name.startsWith(it) }
-                    if (matchedPrefix != null) {
-                        val id = file.name.removePrefix(matchedPrefix)
-                        if (id !in activeProcesses) {
-                            file.deleteRecursively()
-                        }
-                    }
-                }
-            }
-        } catch (_: Exception) {}
+        YtDlpRequestBuilder.cleanupOrphanCacheDirs(appContext.cacheDir, activeProcesses)
     }
 
-    /**
-     * Exporta el archivo desde `tempCacheDir` hacia:
-     * 1) `DocumentFile` si el usuario eligió una carpeta personalizada SAF, o
-     * 2) `MediaStore.Audio.Media.EXTERNAL_CONTENT_URI` (`Music/OmniVault`) /
-     *    `MediaStore.Video.Media.EXTERNAL_CONTENT_URI` (`Movies/OmniVault`) en Android 10+.
-     */
     private fun exportToStorage(
         sourceFile: File,
         displayName: String,
         mimeType: String,
         isAudio: Boolean
-    ): Triple<String, File?, Long> {
-        val fileLength = sourceFile.length()
+    ): Triple<String, File?, Long> = MediaExportHelper.exportToStorage(
+        appContext = appContext,
+        publicFolderName = PUBLIC_FOLDER_NAME,
+        sourceFile = sourceFile,
+        displayName = displayName,
+        mimeType = mimeType,
+        isAudio = isAudio
+    )
 
-        // 1. Verificar si el usuario seleccionó carpeta SAF personalizada en Ajustes
-        val settingsPrefs = appContext.getSharedPreferences("music_settings", Context.MODE_PRIVATE)
-        val downloadMode = settingsPrefs.getString("download_path_mode", "default")
-        val customUriString = settingsPrefs.getString("download_path_uri", null)
+    private fun findDownloadedFile(dir: File): File? =
+        YtDlpRequestBuilder.findDownloadedFile(dir)
 
-        if (downloadMode == "custom" && !customUriString.isNullOrBlank()) {
-            try {
-                val treeUri = Uri.parse(customUriString)
-                val treeDoc = DocumentFile.fromTreeUri(appContext, treeUri)
-                if (treeDoc != null && treeDoc.canWrite()) {
-                    treeDoc.findFile(displayName)?.delete()
-                    val targetDoc = treeDoc.createFile(mimeType, displayName)
-                    if (targetDoc != null) {
-                        val out = appContext.contentResolver.openOutputStream(targetDoc.uri)
-                            ?: throw java.io.IOException("No se pudo abrir flujo SAF")
-                        out.use { stream ->
-                            sourceFile.inputStream().use { input ->
-                                input.copyTo(stream, bufferSize = 262_144)
-                            }
-                        }
-                        return Triple(targetDoc.uri.toString(), null, fileLength)
-                    }
-                }
-            } catch (e: Exception) {
-                com.amurayada.music.utils.AuraLogger.w("UniversalDownloadEngine", "Custom DocumentFile export failed, using MediaStore: ${e.message}")
-            }
-        }
-
-        // 2. Android 10+ (API 29+): MediaStore.Audio / MediaStore.Video en Music/OmniVault o Movies/OmniVault
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                val collectionUri = if (isAudio) {
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                } else {
-                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                }
-                val relativePath = if (isAudio) {
-                    "${Environment.DIRECTORY_MUSIC}/$PUBLIC_FOLDER_NAME"
-                } else {
-                    "${Environment.DIRECTORY_MOVIES}/$PUBLIC_FOLDER_NAME"
-                }
-
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-
-                val insertedUri = appContext.contentResolver.insert(collectionUri, values)
-                if (insertedUri != null) {
-                    try {
-                        val out = appContext.contentResolver.openOutputStream(insertedUri)
-                            ?: throw java.io.IOException("No se pudo abrir flujo MediaStore")
-                        out.use { stream ->
-                            sourceFile.inputStream().use { input ->
-                                input.copyTo(stream, bufferSize = 262_144)
-                            }
-                        }
-                        val completeValues = ContentValues().apply {
-                            put(MediaStore.MediaColumns.IS_PENDING, 0)
-                        }
-                        appContext.contentResolver.update(insertedUri, completeValues, null, null)
-                        return Triple(insertedUri.toString(), null, fileLength)
-                    } catch (e: Exception) {
-                        try { appContext.contentResolver.delete(insertedUri, null, null) } catch (_: Exception) {}
-                        throw e
-                    }
-                }
-            } catch (e: Exception) {
-                com.amurayada.music.utils.AuraLogger.w("UniversalDownloadEngine", "MediaStore export failed, falling back to StorageHelper: ${e.message}")
-                com.amurayada.music.utils.LocalCrashLogger.logError("DownloadEngine", "MediaStore export failed", e)
-            }
-        }
-
-        // 3. Respaldo directo en sistema de archivos (Android 7–9 o rutas personalizadas en StorageHelper)
-        val savedFile = StorageHelper.saveMediaFile(
-            context = appContext,
-            sourceFile = sourceFile,
-            displayName = displayName,
-            isAudio = isAudio,
-            mimeType = mimeType
-        )
-        return Triple(savedFile.absolutePath, savedFile, savedFile.length())
-    }
-
-    private fun findDownloadedFile(dir: File): File? {
-        return dir.listFiles()
-            ?.filter { file ->
-                file.isFile &&
-                    file.name != "cookies.txt" &&
-                    !file.name.endsWith(".part", ignoreCase = true) &&
-                    !file.name.endsWith(".ytdl", ignoreCase = true) &&
-                    !file.name.endsWith(".webp", ignoreCase = true) &&
-                    !file.name.endsWith(".jpg", ignoreCase = true) &&
-                    !file.name.endsWith(".png", ignoreCase = true) &&
-                    file.length() > 0L
-            }
-            ?.maxByOrNull { it.length() }
-    }
-
-    private fun writeAuthCookiesIfAvailable(targetDir: File): File? {
-        return try {
-            val cookieStr = YouTubeAuthManager.getInstance(appContext).getCookies()
-                ?.takeIf { it.isNotBlank() }
-                ?: return null
-            if (!targetDir.exists()) targetDir.mkdirs()
-            val cookieFile = File(targetDir, "cookies.txt")
-            val sb = StringBuilder("# Netscape HTTP Cookie File\n")
-            val exp = (System.currentTimeMillis() / 1000L) + 31536000L
-            val sanitize: (String) -> String = { raw ->
-                raw.replace("\r", "").replace("\n", "").replace("\t", "").trim()
-            }
-            for (pair in cookieStr.split(";")) {
-                val trimmed = pair.trim()
-                val eq = trimmed.indexOf('=')
-                if (eq <= 0) continue
-                val name = sanitize(trimmed.substring(0, eq))
-                val value = sanitize(trimmed.substring(eq + 1))
-                if (name.isNotEmpty()) {
-                    sb.append(".youtube.com\tTRUE\t/\tTRUE\t$exp\t$name\t$value\n")
-                }
-            }
-            cookieFile.writeText(sb.toString())
-            cookieFile
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private fun writeAuthCookiesIfAvailable(targetDir: File): File? =
+        YtDlpRequestBuilder.writeAuthCookiesIfAvailable(appContext, targetDir)
 }

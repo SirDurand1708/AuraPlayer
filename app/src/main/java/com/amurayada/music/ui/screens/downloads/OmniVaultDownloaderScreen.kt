@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.amurayada.music.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -250,7 +252,7 @@ fun OmniVaultDownloaderScreen(
                             )
                         }
                         Text(
-                            text = "Descargas",
+                            text = stringResource(R.string.nav_downloads),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = palette.textPrimary,
@@ -286,12 +288,12 @@ fun OmniVaultDownloaderScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                contentDescription = "Playlists YT",
+                                contentDescription = stringResource(R.string.downloads_yt_playlists),
                                 tint = if (isYtLoggedIn) accentColor else palette.textPrimary.copy(alpha = 0.85f),
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Playlists YT",
+                                text = stringResource(R.string.downloads_yt_playlists),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isYtLoggedIn) accentColor else palette.textPrimary,
@@ -373,7 +375,7 @@ fun OmniVaultDownloaderScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Nuevo",
+                                text = stringResource(R.string.downloads_tab_new),
                                 fontSize = 14.sp,
                                 fontWeight = if (isNewTab) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isNewTab) accentColor else palette.textPrimary.copy(alpha = 0.68f),
@@ -403,7 +405,7 @@ fun OmniVaultDownloaderScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Completadas (${downloadedSongs.size})",
+                                text = stringResource(R.string.downloads_tab_completed, downloadedSongs.size),
                                 fontSize = 14.sp,
                                 fontWeight = if (isCompletedTab) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isCompletedTab) accentColor else palette.textPrimary.copy(alpha = 0.68f),
@@ -446,14 +448,14 @@ fun OmniVaultDownloaderScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Ahorro de batería activo",
+                                text = stringResource(R.string.downloads_battery_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (palette.isDark) Color(0xFFFFE082) else Color(0xFF92400E)
                             )
                         }
                         Text(
-                            text = "Android puede pausar descargas largas al apagar la pantalla. Permite la ejecución sin restricciones para evitar cortes.",
+                            text = stringResource(R.string.downloads_battery_body),
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.textPrimary.copy(alpha = 0.85f)
                         )
@@ -469,7 +471,7 @@ fun OmniVaultDownloaderScreen(
                                     try {
                                         context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                                     } catch (_: Exception) {
-                                        Toast.makeText(context, "Abre Ajustes > Batería para desactivar la optimización", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, context.getString(R.string.downloads_battery_toast_hint), Toast.LENGTH_LONG).show()
                                     }
                                 }
                             },
@@ -484,7 +486,7 @@ fun OmniVaultDownloaderScreen(
                             Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Permitir ejecución en 2º plano",
+                                text = stringResource(R.string.downloads_battery_allow_bg),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -516,7 +518,7 @@ fun OmniVaultDownloaderScreen(
                         },
                         placeholder = {
                             Text(
-                                "Pega un enlace...",
+                                stringResource(R.string.downloads_url_placeholder),
                                 fontSize = 13.5.sp,
                                 color = palette.textSecondary,
                                 maxLines = 1,
@@ -535,7 +537,7 @@ fun OmniVaultDownloaderScreen(
                                         },
                                         modifier = Modifier.size(34.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Clear, contentDescription = "Limpiar", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Clear, contentDescription = stringResource(R.string.action_clear), tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                                     }
                                 }
                                 IconButton(
@@ -549,12 +551,12 @@ fun OmniVaultDownloaderScreen(
                                             downloadViewModel.analyzeUrl(clipText)
                                             detectedClipboardUrl = null
                                         } else {
-                                            Toast.makeText(context, "El portapapeles está vacío", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.downloads_clipboard_empty), Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                     modifier = Modifier.size(36.dp)
                                 ) {
-                                    Icon(Icons.Rounded.ContentPaste, contentDescription = "Pegar", tint = palette.textPrimary.copy(alpha = 0.85f), modifier = Modifier.size(19.dp))
+                                    Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.action_paste), tint = palette.textPrimary.copy(alpha = 0.85f), modifier = Modifier.size(19.dp))
                                 }
                             }
                         },
@@ -607,11 +609,11 @@ fun OmniVaultDownloaderScreen(
                                         strokeWidth = 2.dp
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Parar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(stringResource(R.string.action_stop), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 } else {
                                     Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Analizar", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                    Text(stringResource(R.string.action_analyze), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                                 }
                             }
                         }
@@ -626,9 +628,9 @@ fun OmniVaultDownloaderScreen(
                     detectedClipboardUrl?.let { clipUrl ->
                         val platformLabel = com.amurayada.music.utils.UrlUtils.detectPlatformName(clipUrl)
                         val bannerText = if (platformLabel != null) {
-                            "$platformLabel detectado • Toca para analizar"
+                            stringResource(R.string.downloads_clipboard_detected, platformLabel)
                         } else {
-                            "Enlace en portapapeles • Analizar"
+                            stringResource(R.string.downloads_clipboard_link)
                         }
                         Surface(
                             onClick = {
@@ -672,7 +674,7 @@ fun OmniVaultDownloaderScreen(
                                 ) {
                                     Icon(
                                         Icons.Rounded.Clear,
-                                        contentDescription = "Descartar",
+                                        contentDescription = stringResource(R.string.action_dismiss),
                                         tint = palette.textSecondary,
                                         modifier = Modifier.size(14.dp)
                                     )
@@ -706,14 +708,14 @@ fun OmniVaultDownloaderScreen(
                                     onClick = { downloadViewModel.abortAnalysis() },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
-                                    Text("Abortar", fontSize = 12.sp, color = palette.textSecondary)
+                                    Text(stringResource(R.string.action_abort), fontSize = 12.sp, color = palette.textSecondary)
                                 }
                                 Spacer(Modifier.width(6.dp))
                                 TextButton(
                                     onClick = { downloadViewModel.analyzeUrl(urlInput) },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
-                                    Text("Reintentar", fontSize = 12.sp, color = accentColor, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.action_retry), fontSize = 12.sp, color = accentColor, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

@@ -1,7 +1,7 @@
 package com.amurayada.music.ui.components
 
 import android.net.Uri
-import com.amurayada.music.utils.AuraLogger as Log
+import com.amurayada.music.utils.AuraLogger
 import android.view.TextureView
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -70,7 +70,7 @@ fun CanvasPlayer(
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
-                Log.d(TAG, "First frame rendered")
+                AuraLogger.d(TAG, "First frame rendered")
                 isFirstFrameRendered = true
             }
             
@@ -78,12 +78,12 @@ fun CanvasPlayer(
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     videoWidth = videoSize.width
                     videoHeight = videoSize.height
-                    Log.d(TAG, "Video size changed: $videoWidth x $videoHeight")
+                    AuraLogger.d(TAG, "Video size changed: $videoWidth x $videoHeight")
                 }
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                Log.e(TAG, "Player error: ${error.message}")
+                AuraLogger.e(TAG, "Player error: ${error.message}")
                 onError?.invoke()
             }
         }
@@ -101,7 +101,7 @@ fun CanvasPlayer(
             return@LaunchedEffect
         }
         
-        Log.d(TAG, "Loading Canvas: uri=$uri")
+        AuraLogger.d(TAG, "Loading Canvas: uri=$uri")
         isFirstFrameRendered = false
         
         try {
@@ -110,14 +110,14 @@ fun CanvasPlayer(
             exoPlayer.prepare()
             exoPlayer.play()
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to load Canvas video", e)
+            AuraLogger.e(TAG, "Failed to load Canvas video", e)
             onError?.invoke()
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            Log.d(TAG, "Releasing player")
+            AuraLogger.d(TAG, "Releasing player")
             exoPlayer.clearVideoSurface()
             exoPlayer.release()
         }

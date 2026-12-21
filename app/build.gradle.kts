@@ -12,7 +12,7 @@ import java.io.FileInputStream
 val localProperties = Properties()
 val localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
-    localProperties.load(FileInputStream(localPropertiesFile))
+    FileInputStream(localPropertiesFile).use { localProperties.load(it) }
 }
 
 android {
@@ -23,16 +23,38 @@ android {
         applicationId = "com.omnivault.media"
         minSdk = 24
         targetSdk = 36
-        versionCode = 450
-        versionName = "2.5.0"
+        versionCode = 500
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "YT_INNERTUBE_KEY", "\"AIzaSyAO_FJ2SlqAE4An4Ek78YsFubnuhRlzQ\"")
+        val rawYtInnerTubeKey = System.getenv("YT_INNERTUBE_KEY").takeIf { !it.isNullOrBlank() }
+            ?: localProperties.getProperty("YT_INNERTUBE_KEY").takeIf { !it.isNullOrBlank() }
+            ?: ""
+        val rawYtMusicWebKey = System.getenv("YT_MUSIC_WEB_KEY").takeIf { !it.isNullOrBlank() }
+            ?: localProperties.getProperty("YT_MUSIC_WEB_KEY").takeIf { !it.isNullOrBlank() }
+            ?: rawYtInnerTubeKey
+        val ytInnerTubeKey = rawYtInnerTubeKey.replace("\\", "\\\\").replace("\"", "\\\"")
+        val ytMusicWebKey = rawYtMusicWebKey.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "YT_INNERTUBE_KEY", "\"$ytInnerTubeKey\"")
+        buildConfigField("String", "YT_MUSIC_WEB_KEY", "\"$ytMusicWebKey\"")
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
+        }
+        create("playStore") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "false")
+        }
     }
 
     splits {
         abi {
-            isEnable = true
+            isEnable = !gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }
             reset()
             include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
             isUniversalApk = true
@@ -58,9 +80,9 @@ android {
                 keyAlias = envKeyAlias
                 keyPassword = envKeyPassword
             }
-        } else if (!releaseStoreFile.isNullOrEmpty() && file(releaseStoreFile).exists()) {
+        } else if (!releaseStoreFile.isNullOrEmpty() && rootProject.file(releaseStoreFile).exists()) {
             create("release") {
-                storeFile = file(releaseStoreFile)
+                storeFile = rootProject.file(releaseStoreFile)
                 storePassword = localProperties.getProperty("RELEASE_STORE_PASSWORD") ?: ""
                 keyAlias = localProperties.getProperty("RELEASE_KEY_ALIAS") ?: ""
                 keyPassword = localProperties.getProperty("RELEASE_KEY_PASSWORD") ?: ""

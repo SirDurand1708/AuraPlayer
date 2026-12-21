@@ -196,7 +196,7 @@ internal fun MainNavGraph(
                         onDeleteDownload = { song ->
                             scope.launch {
                                 downloadViewModel.deleteDownload(song.id)
-                                android.widget.Toast.makeText(context, "Descarga eliminada", android.widget.Toast.LENGTH_SHORT).show()
+                                android.widget.Toast.makeText(context, context.getString(com.amurayada.music.R.string.download_deleted_toast), android.widget.Toast.LENGTH_SHORT).show()
                             }
                         },
 

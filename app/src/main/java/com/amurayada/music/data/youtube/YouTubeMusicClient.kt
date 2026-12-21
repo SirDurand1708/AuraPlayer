@@ -16,7 +16,8 @@ object YouTubeMusicClient {
     const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     const val REFERER = "https://music.youtube.com/"
     const val BASE_URL = "https://music.youtube.com/youtubei/v1/"
-    const val API_KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
+    val API_KEY: String
+        get() = com.amurayada.music.BuildConfig.YT_MUSIC_WEB_KEY
     
     // SharedPreferences for persistent storage
     private const val PREF_NAME = "ytm_client_prefs"

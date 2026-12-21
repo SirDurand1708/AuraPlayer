@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.amurayada.music.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -276,7 +278,7 @@ fun LarkStyleMusicScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
-                            contentDescription = "Buscar",
+                            contentDescription = stringResource(R.string.music_search_desc),
                             tint = MusicTextPrimary
                         )
                     }
@@ -286,7 +288,7 @@ fun LarkStyleMusicScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Sort,
-                            contentDescription = "Ordenar",
+                            contentDescription = stringResource(R.string.music_sort_desc),
                             tint = MusicTextPrimary
                         )
                     }
@@ -296,7 +298,7 @@ fun LarkStyleMusicScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Ecualizador & 300%",
+                            contentDescription = stringResource(R.string.music_eq_desc),
                             tint = neonCyan
                         )
                     }
@@ -345,7 +347,7 @@ fun LarkStyleMusicScreen(
                         ) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = "Buscar en tu música...",
+                                    text = stringResource(R.string.music_search_placeholder),
                                     color = Color.Gray,
                                     fontSize = 14.sp,
                                     maxLines = 1,
@@ -377,7 +379,7 @@ fun LarkStyleMusicScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Limpiar",
+                                    contentDescription = stringResource(R.string.action_clear),
                                     tint = MusicTextPrimary.copy(alpha = 0.75f),
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -386,7 +388,7 @@ fun LarkStyleMusicScreen(
                     }
                 }
                 Text(
-                    text = "Cancelar",
+                    text = stringResource(R.string.action_cancel),
                     color = neonCyan,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,

@@ -4,7 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
-import com.amurayada.music.utils.AuraLogger as Log
+import com.amurayada.music.utils.AuraLogger
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,8 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import org.json.JSONArray
-import org.json.JSONObject
+
 
 /**
  * ViewModel principal encargado de orquestar la lógica de reproducción multimedia.
@@ -69,6 +68,7 @@ class PlaybackViewModel @Inject constructor(
     
     // Implementación del repositorio de streams para resolución de URLs de YouTube/NewPipe
     private val streamRepository = com.amurayada.music.data.repository.StreamRepositoryImpl()
+    private val stateStore = PlaybackStateStore(preferencesRepository)
     private val context: Context get() = getApplication<Application>().applicationContext
     
     // Interfaz de control para la sesión de Media3 (MediaSession)
@@ -154,12 +154,8 @@ class PlaybackViewModel @Inject constructor(
     private val unsupportedVideoIds = mutableSetOf<String>()
     
     private fun isVideoSupported(song: Song?): Boolean {
-        if (song == null) return false
-        val isOnline = song.path.startsWith("http")
-        if (!isOnline) return false
-        
-        val isUnsupported = unsupportedVideoIds.contains(song.path)
-        return !isUnsupported
+        if (!PlaybackVideoCoordinator.isVideoSupported(song)) return false
+        return !unsupportedVideoIds.contains(song?.path)
     }
 
     /**
@@ -173,7 +169,7 @@ class PlaybackViewModel @Inject constructor(
             youtubeVideoUrl = url
             canShowVideo = true
             canManualToggleVideo = true 
-            Log.d("PlaybackViewModel", "Video localizado y verificado para control manual.")
+            AuraLogger.d("PlaybackViewModel", "Video localizado y verificado para control manual.")
         } else {
             youtubeVideoUrl = null
             canShowVideo = false
@@ -186,13 +182,11 @@ class PlaybackViewModel @Inject constructor(
      * Previene estados "fantasmas" donde la lógica interna cree que hay video pero el reproductor no lo muestra.
      */
     private fun verifyVideoAvailability(tracks: androidx.media3.common.Tracks) {
-        val hasSelectedVideo = tracks.groups.any { group ->
-            group.type == androidx.media3.common.C.TRACK_TYPE_VIDEO && group.isSelected
-        }
+        val hasSelectedVideo = PlaybackVideoCoordinator.hasRenderableVideoTrack(tracks)
         
         if (hasSelectedVideo) {
             if (videoState != VideoState.VIDEO_READY) {
-                Log.d("PlaybackViewModel", "Pista de video detectada físicamente. Cambiando UI a modo Video.")
+                AuraLogger.d("PlaybackViewModel", "Pista de video detectada físicamente. Cambiando UI a modo Video.")
                 videoState = VideoState.VIDEO_READY
             }
             return 
@@ -202,7 +196,7 @@ class PlaybackViewModel @Inject constructor(
         if (videoState == VideoState.CHECKING) {
             val isPlayerReady = mediaController?.playbackState == Player.STATE_READY
             if (isPlayerReady) {
-                Log.w("PlaybackViewModel", "Reversión: Se esperaba video pero no hay pistas disponibles. Forzando Audio.")
+                AuraLogger.w("PlaybackViewModel", "Reversión: Se esperaba video pero no hay pistas disponibles. Forzando Audio.")
                 forceAudioOnly(revertToAudioStream = false) 
             }
         }
@@ -248,143 +242,44 @@ class PlaybackViewModel @Inject constructor(
     
     private fun loadPersistedData() {
         userWantsVideo = false
-        viewModelScope.launch(Dispatchers.IO) {
-            val loadedFavorites = mutableListOf<com.amurayada.music.data.model.Song>()
-            val favoritesJson = preferencesRepository.getFavoritesJson()
-            if (favoritesJson != null) {
-                try {
-                    val jsonArray = JSONArray(favoritesJson)
-                    for (i in 0 until jsonArray.length()) {
-                        loadedFavorites.add(songFromJson(jsonArray.getJSONObject(i)))
-                    }
-                } catch (_: Exception) {}
-            }
-
-            val loadedHistory = mutableListOf<com.amurayada.music.data.model.Song>()
-            val historyJson = preferencesRepository.getHistoryJson()
-            if (historyJson != null) {
-                try {
-                    val jsonArray = JSONArray(historyJson)
-                    for (i in 0 until jsonArray.length()) {
-                        loadedHistory.add(songFromJson(jsonArray.getJSONObject(i)))
-                    }
-                } catch (_: Exception) {}
-            }
-
-            val loadedCounts = mutableMapOf<Long, Int>()
-            val playCountsJson = preferencesRepository.getPlayCountsJson()
-            if (playCountsJson != null) {
-                try {
-                    val jsonObject = JSONObject(playCountsJson)
-                    val keys = jsonObject.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        key.toLongOrNull()?.let { loadedCounts[it] = jsonObject.getInt(key) }
-                    }
-                } catch (_: Exception) {}
-            }
-
-            withContext(Dispatchers.Main) {
-                if (_favorites.isEmpty() && loadedFavorites.isNotEmpty()) _favorites.addAll(loadedFavorites)
-                if (_recentlyPlayed.isEmpty() && loadedHistory.isNotEmpty()) _recentlyPlayed.addAll(loadedHistory)
-                loadedCounts.forEach { (k, v) -> if (k !in playCountMap) playCountMap[k] = v }
-            }
+        viewModelScope.launch {
+            val loaded = stateStore.loadPersistedData()
+            if (_favorites.isEmpty() && loaded.favorites.isNotEmpty()) _favorites.addAll(loaded.favorites)
+            if (_recentlyPlayed.isEmpty() && loaded.history.isNotEmpty()) _recentlyPlayed.addAll(loaded.history)
+            loaded.playCounts.forEach { (k, v) -> if (k !in playCountMap) playCountMap[k] = v }
         }
     }
     
     private fun saveFavorites() {
-        val snapshot = _favorites.take(100)
-        viewModelScope.launch {
-            try {
-                val jsonString = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    val jsonArray = JSONArray()
-                    snapshot.forEach { song ->
-                        jsonArray.put(songToJson(song))
-                    }
-                    jsonArray.toString()
-                }
-                preferencesRepository.setFavoritesJson(jsonString)
-            } catch (_: Exception) {}
-        }
+        val snapshot = _favorites.toList()
+        viewModelScope.launch { stateStore.saveFavorites(snapshot) }
     }
     
     private fun saveHistory() {
-        val snapshot = _recentlyPlayed.take(50)
-        viewModelScope.launch {
-            try {
-                val jsonString = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    val jsonArray = JSONArray()
-                    snapshot.forEach { song ->
-                        jsonArray.put(songToJson(song))
-                    }
-                    jsonArray.toString()
-                }
-                preferencesRepository.setHistoryJson(jsonString)
-            } catch (_: Exception) {}
-        }
+        val snapshot = _recentlyPlayed.toList()
+        viewModelScope.launch { stateStore.saveHistory(snapshot) }
     }
     
     private fun savePlayCounts() {
-        val snapshot = playCountMap.entries.take(100).map { it.key to it.value }
-        viewModelScope.launch {
-            try {
-                val jsonString = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    val jsonObject = JSONObject()
-                    snapshot.forEach { (id, count) ->
-                        jsonObject.put(id.toString(), count)
-                    }
-                    jsonObject.toString()
-                }
-                preferencesRepository.setPlayCountsJson(jsonString)
-            } catch (_: Exception) {}
-        }
+        val snapshot = playCountMap.toMap()
+        viewModelScope.launch { stateStore.savePlayCounts(snapshot) }
     }
 
     private fun saveQueue() {
         val queueSnapshot = queue.toList()
         val currentIdx = mediaController?.currentMediaItemIndex ?: 0
         val positionMs = mediaController?.currentPosition ?: 0L
-        viewModelScope.launch {
-            try {
-                val (windowedQueue, relativeIndex) = if (queueSnapshot.size > 150) {
-                    val fromIdx = (currentIdx - 50).coerceAtLeast(0)
-                    val toIdx = (fromIdx + 150).coerceAtMost(queueSnapshot.size)
-                    Pair(queueSnapshot.subList(fromIdx, toIdx), (currentIdx - fromIdx).coerceIn(0, 149))
-                } else {
-                    Pair(queueSnapshot, currentIdx)
-                }
-
-                val jsonString = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    val jsonArray = JSONArray()
-                    windowedQueue.forEach { song ->
-                        jsonArray.put(songToJson(song))
-                    }
-                    jsonArray.toString()
-                }
-                preferencesRepository.savePlaybackQueue(
-                    queueJson = jsonString,
-                    index = relativeIndex,
-                    positionMs = positionMs
-                )
-                Log.d("PlaybackViewModel", "Queue saved: ${windowedQueue.size} items (total in memory: ${queueSnapshot.size})")
-            } catch (e: Exception) {
-                Log.e("PlaybackViewModel", "Error saving queue", e)
-            }
-        }
+        viewModelScope.launch { stateStore.saveQueue(queueSnapshot, currentIdx, positionMs) }
     }
 
     private fun savePlaybackState() {
         mediaController?.let { controller ->
-            preferencesRepository.savePlaybackPosition(
+            stateStore.savePlaybackPosition(
                 index = controller.currentMediaItemIndex,
                 positionMs = controller.currentPosition
             )
         }
     }
-    
-    private fun songToJson(song: Song): JSONObject = PlaybackJsonCodec.songToJson(song)
-
-    private fun songFromJson(json: JSONObject): Song = PlaybackJsonCodec.songFromJson(json)
     
     private fun initializeMediaController() {
         val sessionToken = SessionToken(
@@ -401,7 +296,7 @@ class PlaybackViewModel @Inject constructor(
                 setupPlayerListener()
                 syncWithController()
             } catch (e: Exception) {
-                Log.e("PlaybackViewModel", "Failed to initialize MediaController", e)
+                AuraLogger.e("PlaybackViewModel", "Failed to initialize MediaController", e)
             }
         }, androidx.core.content.ContextCompat.getMainExecutor(getApplication()))
     }
@@ -451,12 +346,10 @@ class PlaybackViewModel @Inject constructor(
                 
                 // Track-aware sync: Only reset videoState if video is NOT playing and we are NOT loading
                 val tracks = controller.currentTracks
-                val isVideoActuallySelected = tracks.groups.any { group ->
-                    group.type == androidx.media3.common.C.TRACK_TYPE_VIDEO && group.isSelected
-                }
+                val isVideoActuallySelected = PlaybackVideoCoordinator.hasRenderableVideoTrack(tracks)
                 
                 if (isVideoActuallySelected) {
-                    Log.d("PlaybackViewModel", "Sync: Video track physically SELECTED. Restoring VIDEO_READY state.")
+                    AuraLogger.d("PlaybackViewModel", "Sync: Video track physically SELECTED. Restoring VIDEO_READY state.")
                     videoState = VideoState.VIDEO_READY
                 } else {
                     // Only reset if we are NOT in the middle of a transition (CHECKING)
@@ -472,7 +365,7 @@ class PlaybackViewModel @Inject constructor(
                         handleVideoResult(result, finalizedSong)
                         
                         if (canShowVideo) {
-                            Log.d("PlaybackViewModel", "Sync verification: Video URL found for ${finalizedSong.title}")
+                            AuraLogger.d("PlaybackViewModel", "Sync verification: Video URL found for ${finalizedSong.title}")
                             
                                 // Sticky mode on resume REMOVED: Always start in Audio mode
                                 // unless system already has video (handled above)
@@ -519,7 +412,7 @@ class PlaybackViewModel @Inject constructor(
                 
                 // ESCUDO DE ESTABILIDAD: Ignoramos transiciones gatilladas por nuestro propio cambio manual entre audio/video
                 if (isTogglingVideo) {
-                    Log.d("PlaybackViewModel", "onMediaItemTransition: Cambio de flujo en curso. Ignorando reset.")
+                    AuraLogger.d("PlaybackViewModel", "onMediaItemTransition: Cambio de flujo en curso. Ignorando reset.")
                     return
                 }
                 
@@ -559,12 +452,12 @@ class PlaybackViewModel @Inject constructor(
                             
                             // VERIFICACIÓN PROACTIVA: Buscamos streams de video compatibles para canciones online
                             if (isOnline && !unsupportedVideoIds.contains(newSong.path)) {
-                                Log.d("PlaybackViewModel", "Canción online detectada. Lanzando verificador de video...")
+                                AuraLogger.d("PlaybackViewModel", "Canción online detectada. Lanzando verificador de video...")
                                 viewModelScope.launch {
                                     // 1. Consulta rápida a la caché de Canva
                                     val cachedResult = cacheManager.getCachedCanvaUrl(newSong.path)
                                     if (cachedResult != null) {
-                                        Log.d("PlaybackViewModel", "Canva CACHED para: ${newSong.title}")
+                                        AuraLogger.d("PlaybackViewModel", "Canva CACHED para: ${newSong.title}")
                                         handleVideoResult(cachedResult, newSong)
                                         return@launch
                                     }
@@ -574,12 +467,12 @@ class PlaybackViewModel @Inject constructor(
                                     handleVideoResult(result, newSong)
                                     
                                     if (canShowVideo && youtubeVideoUrl != null) {
-                                        Log.d("PlaybackViewModel", "Stream de video VERIFICADO para: ${newSong.title}. Habilitando toggle.")
+                                        AuraLogger.d("PlaybackViewModel", "Stream de video VERIFICADO para: ${newSong.title}. Habilitando toggle.")
                                         // 3. Persistimos el resultado (con duración) para optimizar futuros accesos
                                         val duration = result?.second ?: 0L
                                         cacheManager.cacheCanvaUrl(newSong.path, youtubeVideoUrl!!, duration)
                                     } else {
-                                        Log.d("PlaybackViewModel", "Video NO encontrado o FILTRADO para: ${newSong.title}.")
+                                        AuraLogger.d("PlaybackViewModel", "Video NO encontrado o FILTRADO para: ${newSong.title}.")
                                         unsupportedVideoIds.add(newSong.path)
                                     }
                                 }
@@ -597,7 +490,7 @@ class PlaybackViewModel @Inject constructor(
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                 isVideoSizeValid = videoSize.width > 0 && videoSize.height > 0
                 if (isVideoSizeValid && videoState == VideoState.CHECKING) {
-                    Log.d("PlaybackViewModel", "Video size valid while CHECKING. Promoting to VIDEO_READY.")
+                    AuraLogger.d("PlaybackViewModel", "Video size valid while CHECKING. Promoting to VIDEO_READY.")
                     videoState = VideoState.VIDEO_READY
                 }
             }
@@ -609,7 +502,7 @@ class PlaybackViewModel @Inject constructor(
             ) {
                 // STABILITY GUARD: Ignore discontinuities triggered by our own manual video switch
                 if (isTogglingVideo) {
-                    Log.d("PlaybackViewModel", "onPositionDiscontinuity: Switch in progress. Skipping reset.")
+                    AuraLogger.d("PlaybackViewModel", "onPositionDiscontinuity: Switch in progress. Skipping reset.")
                     return
                 }
                 
@@ -1096,7 +989,7 @@ class PlaybackViewModel @Inject constructor(
      * @param revertToAudioStream Si es true, reemplaza físicamente el MediaItem por la versión de audio.
      */
     private fun forceAudioOnly(revertToAudioStream: Boolean = false) {
-        Log.d("PlaybackViewModel", "Forzando agresivamente modo Solo Audio (revertStream=$revertToAudioStream)")
+        AuraLogger.d("PlaybackViewModel", "Forzando agresivamente modo Solo Audio (revertStream=$revertToAudioStream)")
         
         // 1. Sincronización inmediata del estado lógico
         videoState = if (currentSong?.path?.startsWith("http") == true) VideoState.AUDIO_ONLY else VideoState.DISABLED
@@ -1125,7 +1018,7 @@ class PlaybackViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
-                Log.e("PlaybackViewModel", "Error al forzar audio-only", e)
+                AuraLogger.e("PlaybackViewModel", "Error al forzar audio-only", e)
             }
         }
     }
@@ -1143,11 +1036,11 @@ class PlaybackViewModel @Inject constructor(
     ) {
         // ESCUDO DE ESTABILIDAD: Evitamos peticiones concurrentes que puedan corromper el estado del reproductor
         if (isTogglingVideo && !forceAudio) {
-            Log.d("PlaybackViewModel", "Cambio de modo ya en curso. Ignorando petición.")
+            AuraLogger.d("PlaybackViewModel", "Cambio de modo ya en curso. Ignorando petición.")
             return
         }
         
-        Log.d("PlaybackViewModel", "toggleVideoMode: forceVideo=$forceVideo, forceAudio=$forceAudio, isAutoLoad=$isAutoLoad, estado=$videoState, canShowVideo=$canShowVideo")
+        AuraLogger.d("PlaybackViewModel", "toggleVideoMode: forceVideo=$forceVideo, forceAudio=$forceAudio, isAutoLoad=$isAutoLoad, estado=$videoState, canShowVideo=$canShowVideo")
         if (currentSong == null) return
         
         // Verificamos si la pista actual permite el cambio manual de modo
@@ -1193,7 +1086,7 @@ class PlaybackViewModel @Inject constructor(
                 
                 // 1. Resolución de URL de Video: Optimizamos usando la URL pre-focussed si existe
                 if (youtubeVideoUrl == null) {
-                    Log.d("PlaybackViewModel", "Obteniendo URL de video (sin pre-carga disponible)...")
+                    AuraLogger.d("PlaybackViewModel", "Obteniendo URL de video (sin pre-carga disponible)...")
                     val result = streamRepository.getVideoStreamUrl(song)
                     handleVideoResult(result, song)
                 }
@@ -1201,7 +1094,7 @@ class PlaybackViewModel @Inject constructor(
                 val videoUrl = youtubeVideoUrl
                 
                 if (videoUrl == null) {
-                    Log.d("PlaybackViewModel", "No se encontró URL de video para esta canción.")
+                    AuraLogger.d("PlaybackViewModel", "No se encontró URL de video para esta canción.")
                     canShowVideo = false 
                     unsupportedVideoIds.add(song.path) 
                     
@@ -1219,7 +1112,7 @@ class PlaybackViewModel @Inject constructor(
                 if (!userWantsVideo || currentSong?.id != song.id) return@launch
                 videoState = VideoState.CHECKING
                 
-                   Log.d("PlaybackViewModel", "URL de video localizada. Reemplazando MediaItem en Media3.")
+                   AuraLogger.d("PlaybackViewModel", "URL de video localizada. Reemplazando MediaItem en Media3.")
                    
                    // 2. Cambio de Stream de forma Transparente
                    mediaController?.let { controller ->
@@ -1261,7 +1154,7 @@ class PlaybackViewModel @Inject constructor(
                         kotlinx.coroutines.delay(350)
                       }
             } catch (e: Exception) {
-                Log.e("PlaybackViewModel", "Error crítico en toggleVideoMode", e)
+                AuraLogger.e("PlaybackViewModel", "Error crítico en toggleVideoMode", e)
                 videoState = VideoState.AUDIO_ONLY
                 userWantsVideo = false 
             } finally {

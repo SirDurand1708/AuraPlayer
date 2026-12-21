@@ -24,6 +24,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import com.amurayada.music.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,12 +63,12 @@ fun QueueSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Cola de reproducción",
+                    text = stringResource(R.string.queue_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${queue.size} canciones",
+                    text = if (queue.size == 1) stringResource(R.string.music_song_count_one) else stringResource(R.string.music_song_count_many, queue.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -90,7 +92,7 @@ fun QueueSheet(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "La cola está vacía",
+                            text = stringResource(R.string.queue_empty),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -202,7 +204,7 @@ fun QueueSheet(
                                     ) {
                                         Icon(
                                             Icons.Rounded.Delete,
-                                            contentDescription = "Eliminar",
+                                            contentDescription = stringResource(R.string.action_delete),
                                             tint = MaterialTheme.colorScheme.onErrorContainer
                                         )
                                     }
@@ -262,14 +264,14 @@ fun QueueSheet(
                                     if (isPlaying) {
                                         Icon(
                                             Icons.Rounded.PlayArrow,
-                                            contentDescription = "Reproduciendo",
+                                            contentDescription = stringResource(R.string.queue_playing_desc),
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     } else {
                                         Icon(
                                             Icons.Rounded.DragHandle,
-                                            contentDescription = "Reordenar",
+                                            contentDescription = stringResource(R.string.queue_reorder_desc),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                             modifier = Modifier
                                                 .size(24.dp)

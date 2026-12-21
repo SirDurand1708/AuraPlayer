@@ -8,7 +8,7 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import com.amurayada.music.utils.AuraLogger as Log
+import com.amurayada.music.utils.AuraLogger
 import java.util.Calendar
 
 class HeadphoneUsageMonitor(private val context: Context, private val onPauseRequest: () -> Unit) {
@@ -113,7 +113,7 @@ class HeadphoneUsageMonitor(private val context: Context, private val onPauseReq
     private fun updateHeadphoneState(connected: Boolean) {
         if (isHeadphoneConnected != connected) {
             isHeadphoneConnected = connected
-            Log.d("HeadphoneMonitor", "Headphone connected: $connected")
+            AuraLogger.d("HeadphoneMonitor", "Headphone connected: $connected")
             
             if (!connected) {
                 // Disconnected -> Reset everything
@@ -135,7 +135,7 @@ class HeadphoneUsageMonitor(private val context: Context, private val onPauseReq
         warning60Shown = false
         warning75Shown = false
         warning90Shown = false
-        Log.d("HeadphoneMonitor", "Session reset")
+        AuraLogger.d("HeadphoneMonitor", "Session reset")
     }
 
     private fun updateSession() {
@@ -157,7 +157,7 @@ class HeadphoneUsageMonitor(private val context: Context, private val onPauseReq
     }
 
     private fun triggerWarning(action: String) {
-        Log.d("HeadphoneMonitor", "Triggering warning: $action")
+        AuraLogger.d("HeadphoneMonitor", "Triggering warning: $action")
         val intent = Intent(action)
         intent.setPackage(context.packageName)
         context.sendBroadcast(intent)

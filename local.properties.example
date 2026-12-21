@@ -1,0 +1,8 @@
+# Copia este archivo como `local.properties` (ignorado por Git)
+# sdk.dir=C\:\\Users\\<tu-usuario>\\AppData\\Local\\Android\\Sdk
+# YT_INNERTUBE_KEY=<tu-clave-opcional-para-fallback-innertube>
+# YT_MUSIC_WEB_KEY=<tu-clave-opcional-yt-music-web>
+# RELEASE_STORE_FILE=omnivault-release.keystore
+# RELEASE_STORE_PASSWORD=<password>
+# RELEASE_KEY_ALIAS=<alias>
+# RELEASE_KEY_PASSWORD=<password>

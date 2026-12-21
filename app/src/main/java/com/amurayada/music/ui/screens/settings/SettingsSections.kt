@@ -48,8 +48,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.amurayada.music.R
 import com.amurayada.music.ui.viewmodel.SettingsViewModel
 import com.amurayada.music.utils.LocalCrashLogger
 import kotlinx.coroutines.Dispatchers
@@ -89,13 +91,13 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                             tint = MaterialTheme.colorScheme.tertiary
                         )
                         Text(
-                            text = "Optimización de batería activa",
+                            text = stringResource(R.string.settings_battery_title),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
-                        text = "Para evitar que Android corte descargas largas con la pantalla apagada, permite que OmniVault se ejecute en segundo plano sin restricciones.",
+                        text = stringResource(R.string.settings_battery_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -111,18 +113,19 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                                 try {
                                     context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                                 } catch (_: Exception) {
-                                    Toast.makeText(context, "Abre Ajustes > Batería para desactivar la optimización", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, context.getString(R.string.downloads_battery_toast_hint), Toast.LENGTH_LONG).show()
                                 }
                             }
                         }
                     ) {
-                        Text("Permitir ejecución en 2º plano")
+                        Text(stringResource(R.string.downloads_battery_allow_bg))
                     }
                 }
             }
         }
     }
 
+    if (com.amurayada.music.BuildConfig.ENABLE_SELF_UPDATER) {
     item {
         val updateStatus by settingsViewModel.updateStatus.collectAsState()
 
@@ -139,16 +142,16 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                 AlertDialog(
                     onDismissRequest = { onDismissUpdateDialog(release.versionName) },
                     icon = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
-                    title = { Text("Nueva versión disponible: v${release.versionName}") },
+                    title = { Text(stringResource(R.string.settings_update_available_title, release.versionName)) },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Tu versión actual es v${settingsViewModel.CURRENT_VERSION}.",
+                                text = stringResource(R.string.settings_update_current, settingsViewModel.CURRENT_VERSION),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = release.body.ifBlank { "Mejoras de rendimiento, estabilidad y nuevas funciones." },
+                                text = release.body.ifBlank { stringResource(R.string.settings_update_default_notes) },
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -163,27 +166,27 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                                     try {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl)))
                                     } catch (_: Exception) {
-                                        Toast.makeText(context, "No hay aplicación disponible para abrir el enlace", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, context.getString(R.string.settings_no_app_for_link), Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
                         ) {
-                            Text("Descargar e Instalar")
+                            Text(stringResource(R.string.settings_update_download_install))
                         }
                     },
                     dismissButton = {
                         TextButton(onClick = { onDismissUpdateDialog(release.versionName) }) {
-                            Text("Más tarde")
+                            Text(stringResource(R.string.action_later))
                         }
                     }
                 )
             }
         }
 
-        SettingsSection(title = "Actualizaciones de la App", icon = Icons.Rounded.SystemUpdate) {
+        SettingsSection(title = stringResource(R.string.settings_updates_section), icon = Icons.Rounded.SystemUpdate) {
             SettingsItem(
-                title = "Buscar Actualización",
-                subtitle = "Versión instalada: v${settingsViewModel.CURRENT_VERSION}",
+                title = stringResource(R.string.settings_update_check),
+                subtitle = stringResource(R.string.settings_update_installed, settingsViewModel.CURRENT_VERSION),
                 icon = Icons.Rounded.Refresh,
                 onClick = {
                     onResetDismissedUpdateDialog()
@@ -204,7 +207,7 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                             strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(14.dp))
-                        Text("Consultando GitHub Releases...", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.settings_update_checking), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 is SettingsViewModel.UpdateStatus.UpdateAvailable -> {
@@ -215,7 +218,7 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                     ) {
                         Column(Modifier.padding(14.dp)) {
-                            Text("¡Nueva versión v${status.release.versionName} disponible!", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.settings_update_available_banner, status.release.versionName), fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(6.dp))
                             Button(
                                 onClick = {
@@ -225,13 +228,13 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                                         try {
                                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(status.release.downloadUrl)))
                                         } catch (_: Exception) {
-                                            Toast.makeText(context, "No hay aplicación disponible para abrir el enlace", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.settings_no_app_for_link), Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Descargar e Instalar")
+                                Text(stringResource(R.string.settings_update_download_install))
                             }
                         }
                     }
@@ -244,7 +247,7 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Descargando actualización… ${(status.progress * 100).toInt()}%",
+                            text = stringResource(R.string.settings_update_downloading, (status.progress * 100).toInt()),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
@@ -259,20 +262,20 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                         onClick = { settingsViewModel.installApk(context, status.apkFile) },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                     ) {
-                        Text("Instalar APK descargado")
+                        Text(stringResource(R.string.settings_update_install_apk))
                     }
                 }
                 is SettingsViewModel.UpdateStatus.UpToDate -> {
                     SettingsItem(
-                        title = "App actualizada",
-                        subtitle = "Ya tienes la última versión oficial",
+                        title = stringResource(R.string.settings_update_uptodate),
+                        subtitle = stringResource(R.string.settings_update_uptodate_sub),
                         icon = Icons.Rounded.CheckCircle,
                         onClick = { settingsViewModel.checkForUpdates() }
                     )
                 }
                 is SettingsViewModel.UpdateStatus.Error -> {
                     SettingsItem(
-                        title = "Error al actualizar",
+                        title = stringResource(R.string.settings_update_error),
                         subtitle = status.message,
                         icon = Icons.Rounded.Error,
                         onClick = { settingsViewModel.checkForUpdates() }
@@ -282,25 +285,26 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
             }
         }
     }
+    }
 
     item {
-        SettingsSection(title = "Acerca de Aura Player", icon = Icons.Rounded.Info) {
+        SettingsSection(title = stringResource(R.string.settings_about_section), icon = Icons.Rounded.Info) {
             SettingsItem(
-                title = "Nombre",
-                subtitle = "Aura Player • Edición Oficial",
+                title = stringResource(R.string.settings_about_name),
+                subtitle = stringResource(R.string.settings_about_name_sub),
                 icon = Icons.Rounded.PlayCircle,
                 showChevron = false,
                 onClick = { }
             )
             SettingsItem(
-                title = "Versión",
-                subtitle = "v${settingsViewModel.CURRENT_VERSION} (Compilación Universal)",
+                title = stringResource(R.string.settings_about_version),
+                subtitle = stringResource(R.string.settings_about_version_sub, settingsViewModel.CURRENT_VERSION),
                 icon = Icons.Rounded.Numbers,
                 showChevron = false,
                 onClick = { }
             )
             SettingsItem(
-                title = "Desarrollador",
+                title = stringResource(R.string.settings_about_dev),
                 subtitle = "OmniVault Team / SirDurand",
                 icon = Icons.Rounded.Code,
                 showChevron = true,
@@ -309,13 +313,13 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/SirDurand1708/UniversalMediaDownloader"))
                         context.startActivity(intent)
                     } catch (_: Exception) {
-                        Toast.makeText(context, "No hay aplicación disponible para abrir el enlace", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.settings_no_app_for_link), Toast.LENGTH_SHORT).show()
                     }
                 }
             )
             SettingsItem(
-                title = "Copiar diagnóstico técnico",
-                subtitle = "Versión, dispositivo, Android SDK y espacio libre",
+                title = stringResource(R.string.settings_about_copy_diag),
+                subtitle = stringResource(R.string.settings_about_copy_diag_sub),
                 icon = Icons.Rounded.BugReport,
                 showChevron = false,
                 onClick = {
@@ -329,7 +333,7 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                     }
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("AuraPlayerDiag", diag))
-                    Toast.makeText(context, "Diagnóstico copiado al portapapeles", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.settings_about_diag_copied), Toast.LENGTH_SHORT).show()
                 }
             )
             LaunchedEffect(showCrashLogDialog) {
@@ -343,19 +347,19 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                 onCrashLogLoaded(sizeKb, logText)
             }
             SettingsItem(
-                title = "Registro de errores",
+                title = stringResource(R.string.settings_about_crash_log),
                 subtitle = if (crashLogSizeKb > 0L) {
-                    "Últimos registros disponibles ($crashLogSizeKb KB)"
+                    stringResource(R.string.settings_about_crash_log_size, crashLogSizeKb)
                 } else {
-                    "Sin errores registrados"
+                    stringResource(R.string.settings_about_crash_log_empty)
                 },
                 icon = Icons.AutoMirrored.Rounded.Article,
                 showChevron = true,
                 onClick = onOpenCrashLogDialog
             )
             SettingsItem(
-                title = "Licencia",
-                subtitle = "Código Abierto (GPL-3.0)",
+                title = stringResource(R.string.settings_about_license),
+                subtitle = stringResource(R.string.settings_about_license_sub),
                 icon = Icons.Rounded.VerifiedUser,
                 showChevron = false,
                 onClick = { }

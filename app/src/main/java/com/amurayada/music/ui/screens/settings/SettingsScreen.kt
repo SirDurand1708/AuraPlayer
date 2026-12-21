@@ -32,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.amurayada.music.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -122,7 +124,7 @@ fun SettingsScreen(
                 }
                 Toast.makeText(
                     context,
-                    if (ok) "Respaldo de playlists y ocultos exportado" else "No se pudo exportar el respaldo",
+                    if (ok) context.getString(R.string.settings_export_ok) else context.getString(R.string.settings_export_fail),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -164,9 +166,9 @@ fun SettingsScreen(
                     }
                     playlistViewModel.importPlaylistsJson(playlistsJsonToImport) { count ->
                         val msg = when {
-                            count < 0 -> "Archivo de respaldo inválido"
-                            count == 0 && restoredHidden == 0 -> "No había datos nuevos para importar"
-                            else -> "$count playlists y $restoredHidden ocultos restaurados"
+                            count < 0 -> context.getString(R.string.settings_import_invalid)
+                            count == 0 && restoredHidden == 0 -> context.getString(R.string.settings_import_empty)
+                            else -> context.getString(R.string.settings_import_ok, count, restoredHidden)
                         }
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
@@ -180,7 +182,7 @@ fun SettingsScreen(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             onRescanLibrary()
-            Toast.makeText(context, "Duplicados eliminados", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.settings_dup_deleted), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -194,11 +196,15 @@ fun SettingsScreen(
                 }
                 is com.amurayada.music.data.repository.DuplicateDeletionResult.DeletedDirectly -> {
                     onRescanLibrary()
-                    val label = if (outcome.isVideo) "duplicados eliminados" else "canciones duplicadas eliminadas"
-                    Toast.makeText(context, "${outcome.count} $label", Toast.LENGTH_SHORT).show()
+                    val msg = if (outcome.isVideo) {
+                        context.getString(R.string.settings_dup_deleted_videos, outcome.count)
+                    } else {
+                        context.getString(R.string.settings_dup_deleted_audios, outcome.count)
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
                 is com.amurayada.music.data.repository.DuplicateDeletionResult.Error -> {
-                    Toast.makeText(context, "No se pudo solicitar eliminación: ${outcome.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.settings_dup_error, outcome.message), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -222,7 +228,7 @@ fun SettingsScreen(
                     onRescanLibrary()
                     Toast.makeText(
                         context,
-                        "$totalRenamedSoFar archivos estandarizados correctamente",
+                        context.getString(R.string.settings_standardize_count_ok, totalRenamedSoFar),
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -231,9 +237,9 @@ fun SettingsScreen(
             pendingWriteChunks = emptyList()
             if (totalRenamedSoFar > 0) {
                 onRescanLibrary()
-                Toast.makeText(context, "$totalRenamedSoFar archivos estandarizados", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.settings_standardize_count, totalRenamedSoFar), Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(context, "Permiso cancelado para archivos externos", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.settings_standardize_perm_cancelled), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -248,7 +254,7 @@ fun SettingsScreen(
             pendingWriteChunks = emptyList()
             if (totalRenamedSoFar > 0) {
                 onRescanLibrary()
-                Toast.makeText(context, "$totalRenamedSoFar archivos estandarizados", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.settings_standardize_count, totalRenamedSoFar), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -286,7 +292,7 @@ fun SettingsScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("Ajustes", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.settings_title), fontWeight = FontWeight.Bold) },
                 modifier = Modifier.statusBarsPadding(),
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -305,17 +311,17 @@ fun SettingsScreen(
         ) {
             // Appearance Section
             item {
-                SettingsSection(title = "Apariencia", icon = Icons.Rounded.Palette) {
+                SettingsSection(title = stringResource(R.string.settings_appearance_section), icon = Icons.Rounded.Palette) {
                     SettingsItem(
-                        title = "Tema",
+                        title = stringResource(R.string.settings_theme),
                         subtitle = settingsViewModel.getThemeModeDisplay(),
                         icon = Icons.Rounded.DarkMode,
                         onClick = { showThemeDialog = true }
                     )
                     
                     SettingsToggleItem(
-                        title = "Colores dinámicos",
-                        subtitle = "Adaptar colores según Material You",
+                        title = stringResource(R.string.settings_dynamic_colors),
+                        subtitle = stringResource(R.string.settings_dynamic_colors_sub),
                         icon = Icons.Rounded.ColorLens,
                         checked = dynamicColorsEnabled,
                         onCheckedChange = { settingsViewModel.setDynamicColors(it) }
@@ -323,8 +329,8 @@ fun SettingsScreen(
                     
                     val isAmoledMode by settingsViewModel.isAmoledMode.collectAsState()
                     SettingsToggleItem(
-                        title = "Modo AMOLED",
-                        subtitle = "Usar fondo negro puro",
+                        title = stringResource(R.string.settings_amoled_mode),
+                        subtitle = stringResource(R.string.settings_amoled_mode_sub),
                         icon = Icons.Rounded.Brightness2,
                         checked = isAmoledMode,
                         onCheckedChange = { settingsViewModel.setAmoledMode(it) }
@@ -333,10 +339,10 @@ fun SettingsScreen(
             }
             // Personalization Section - Link to dedicated screen
             item {
-                SettingsSection(title = "Personalización", icon = Icons.Rounded.Brush) {
+                SettingsSection(title = stringResource(R.string.settings_personalization_section), icon = Icons.Rounded.Brush) {
                     SettingsItem(
-                        title = "Personalizar apariencia",
-                        subtitle = "Colores, fondos y reproductor",
+                        title = stringResource(R.string.settings_personalization_item),
+                        subtitle = stringResource(R.string.settings_personalization_sub),
                         icon = Icons.Rounded.Palette,
                         onClick = onPersonalizationClick
                     )
@@ -346,10 +352,10 @@ fun SettingsScreen(
             // Descargas y Cola
             item {
                 val autoResume by settingsViewModel.autoResumeDownloads.collectAsState()
-                SettingsSection(title = "Descargas y Cola", icon = Icons.Rounded.CloudDownload) {
+                SettingsSection(title = stringResource(R.string.settings_downloads_section), icon = Icons.Rounded.CloudDownload) {
                     SettingsToggleItem(
-                        title = "Reanudar descargas automáticamente",
-                        subtitle = if (autoResume) "Al abrir la app se reanuda la cola pendiente" else "Pausa pendientes al reiniciar (requiere tocar Reanudar)",
+                        title = stringResource(R.string.settings_auto_resume),
+                        subtitle = stringResource(if (autoResume) R.string.settings_auto_resume_on else R.string.settings_auto_resume_off),
                         icon = Icons.Rounded.PlayCircleOutline,
                         checked = autoResume,
                         onCheckedChange = { settingsViewModel.setAutoResumeDownloads(it) }
@@ -359,10 +365,10 @@ fun SettingsScreen(
             
             // Audio Section
             item {
-                SettingsSection(title = "Audio & Super Volumen", icon = Icons.Rounded.Equalizer) {
+                SettingsSection(title = stringResource(R.string.settings_audio_section), icon = Icons.Rounded.Equalizer) {
                     SettingsItem(
-                        title = "Ecualizador & Super Volumen 300%",
-                        subtitle = "Ajustar bandas, graves y amplificador de volumen a 300%",
+                        title = stringResource(R.string.settings_eq_title),
+                        subtitle = stringResource(R.string.settings_eq_sub),
                         icon = Icons.Rounded.Tune,
                         onClick = onEqualizerClick
                     )
@@ -373,11 +379,11 @@ fun SettingsScreen(
             
             // Content Section
             item {
-                SettingsSection(title = "Contenido", icon = Icons.Rounded.Web) {
+                SettingsSection(title = stringResource(R.string.settings_content_section), icon = Icons.Rounded.Web) {
                     val onlineMode by settingsViewModel.onlineMode.collectAsState()
                     SettingsToggleItem(
-                        title = "Modo Online (Beta)",
-                        subtitle = "Mostrar recomendaciones de YouTube Music en Inicio",
+                        title = stringResource(R.string.settings_online_mode),
+                        subtitle = stringResource(R.string.settings_online_mode_sub),
                         icon = Icons.Rounded.Public,
                         checked = onlineMode,
                         onCheckedChange = { settingsViewModel.setOnlineMode(it) }
@@ -385,8 +391,8 @@ fun SettingsScreen(
                     
                     val isCanvasEnabled by settingsViewModel.isCanvasEnabled.collectAsState()
                     SettingsToggleItem(
-                        title = "Canvas",
-                        subtitle = "Videos en bucle como fondo (Beta)",
+                        title = stringResource(R.string.settings_canvas),
+                        subtitle = stringResource(R.string.settings_canvas_sub),
                         icon = Icons.Rounded.Movie,
                         checked = isCanvasEnabled,
                         onCheckedChange = { settingsViewModel.setCanvasEnabled(it) }
@@ -397,10 +403,10 @@ fun SettingsScreen(
             
             // Storage Section
             item {
-                SettingsSection(title = "Almacenamiento", icon = Icons.Rounded.Storage) {
+                SettingsSection(title = stringResource(R.string.settings_storage_section), icon = Icons.Rounded.Storage) {
                     SettingsItem(
-                        title = "Ubicación de descarga",
-                        subtitle = "Cambiar carpeta de guardado",
+                        title = stringResource(R.string.settings_download_location),
+                        subtitle = stringResource(R.string.settings_download_location_sub),
                         icon = Icons.Rounded.FolderOpen,
                         onClick = onChangeDownloadLocation
                     )
@@ -413,12 +419,12 @@ fun SettingsScreen(
                 val isYtLoggedIn by authManager.isLoggedInFlow.collectAsState()
                 var showYtSessionDialog by remember { mutableStateOf(false) }
 
-                SettingsSection(title = "Bóveda & Captura", icon = Icons.Rounded.CloudDownload) {
+                SettingsSection(title = stringResource(R.string.settings_vault_section), icon = Icons.Rounded.CloudDownload) {
                     val clipboardEnabled by settingsViewModel.clipboardMonitorEnabled.collectAsState()
 
                     SettingsToggleItem(
-                        title = "Auto-Captura de Portapapeles",
-                        subtitle = "Detectar enlaces de YouTube, TikTok, IG, FB al copiarlos",
+                        title = stringResource(R.string.settings_clipboard_monitor),
+                        subtitle = stringResource(R.string.settings_clipboard_monitor_sub),
                         icon = Icons.Rounded.ContentPaste,
                         checked = clipboardEnabled,
                         onCheckedChange = {
@@ -432,12 +438,8 @@ fun SettingsScreen(
                     )
 
                     SettingsItem(
-                        title = "Sesión de YouTube (opcional)",
-                        subtitle = if (isYtLoggedIn) {
-                            "Conectado • Respaldo para descargas y playlists"
-                        } else {
-                            "Sin conectar • Para videos restringidos y playlists"
-                        },
+                        title = stringResource(R.string.settings_yt_session),
+                        subtitle = stringResource(if (isYtLoggedIn) R.string.settings_yt_session_on else R.string.settings_yt_session_off),
                         icon = if (isYtLoggedIn) Icons.Rounded.CheckCircle else Icons.Rounded.AccountCircle,
                         onClick = { showYtSessionDialog = true }
                     )
@@ -452,7 +454,7 @@ fun SettingsScreen(
                             authManager.logout()
                             android.widget.Toast.makeText(
                                 context,
-                                "Sesión de YouTube cerrada",
+                                context.getString(R.string.settings_yt_logout_toast),
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -465,10 +467,10 @@ fun SettingsScreen(
             // Library Section
             item {
                 val filterShortAudio by settingsViewModel.filterShortAudio.collectAsState()
-                SettingsSection(title = "Biblioteca", icon = Icons.Rounded.LibraryMusic) {
+                SettingsSection(title = stringResource(R.string.settings_library_section), icon = Icons.Rounded.LibraryMusic) {
                     SettingsToggleItem(
-                        title = "Ocultar audios cortos (< 15s)",
-                        subtitle = "Filtra notas de voz de WhatsApp y efectos de sonido",
+                        title = stringResource(R.string.settings_filter_short),
+                        subtitle = stringResource(R.string.settings_filter_short_sub),
                         icon = Icons.Rounded.FilterAlt,
                         checked = filterShortAudio,
                         onCheckedChange = { enabled ->
@@ -477,26 +479,26 @@ fun SettingsScreen(
                         }
                     )
                     SettingsItem(
-                        title = "Resumen de escucha",
-                        subtitle = "Tus canciones y artistas más reproducidos",
+                        title = stringResource(R.string.settings_listening_recap),
+                        subtitle = stringResource(R.string.settings_listening_recap_sub),
                         icon = Icons.Rounded.Insights,
                         onClick = onRecapClick
                     )
                     SettingsItem(
-                        title = "Cápsula del tiempo",
-                        subtitle = "Redescubre música de distintas etapas de tu biblioteca",
+                        title = stringResource(R.string.settings_time_capsule),
+                        subtitle = stringResource(R.string.settings_time_capsule_sub),
                         icon = Icons.Rounded.History,
                         onClick = onTimeCapsuleClick
                     )
                     SettingsItem(
-                        title = "Reescanear biblioteca",
-                        subtitle = "Buscar nuevas canciones",
+                        title = stringResource(R.string.settings_rescan),
+                        subtitle = stringResource(R.string.settings_rescan_sub),
                         icon = Icons.Rounded.Refresh,
                         onClick = { showRescanDialog = true }
                     )
                     SettingsItem(
-                        title = if (isScanningStandardize) "Analizando archivos..." else "Estandarizar nombres",
-                        subtitle = "Limpia etiquetas y ordena audios y videos existentes",
+                        title = stringResource(if (isScanningStandardize) R.string.settings_standardize_scanning else R.string.settings_standardize),
+                        subtitle = stringResource(R.string.settings_standardize_sub),
                         icon = Icons.Rounded.AutoFixHigh,
                         onClick = {
                             if (!isScanningStandardize) {
@@ -507,7 +509,7 @@ fun SettingsScreen(
                                     if (found.isEmpty()) {
                                         Toast.makeText(
                                             context,
-                                            "¡Tus audios y videos ya están estandarizados!",
+                                            context.getString(R.string.settings_standardize_done_all),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     } else {
@@ -519,8 +521,8 @@ fun SettingsScreen(
                     )
                     if (lastStandardizedUndoBatch.isNotEmpty()) {
                         SettingsItem(
-                            title = "Deshacer último estandarizado",
-                            subtitle = "Revertir ${lastStandardizedUndoBatch.size} archivos renombrados",
+                            title = stringResource(R.string.settings_standardize_undo),
+                            subtitle = stringResource(R.string.settings_standardize_undo_sub, lastStandardizedUndoBatch.size),
                             icon = Icons.AutoMirrored.Rounded.Undo,
                             onClick = {
                                 val undoBatch = lastStandardizedUndoBatch
@@ -533,7 +535,7 @@ fun SettingsScreen(
                                         onRescanLibrary()
                                         Toast.makeText(
                                             context,
-                                            "${result.renamedCount} nombres restaurados",
+                                            context.getString(R.string.settings_standardize_restored, result.renamedCount),
                                             Toast.LENGTH_LONG
                                         ).show()
                                     }
@@ -543,8 +545,8 @@ fun SettingsScreen(
                     }
                     if (libraryViewModel != null) {
                         SettingsItem(
-                            title = if (isScanningAudioDuplicates) "Buscando audios duplicados..." else "Buscar canciones duplicadas",
-                            subtitle = "Detecta audios idénticos en tu biblioteca",
+                            title = stringResource(if (isScanningAudioDuplicates) R.string.settings_dup_audio_scanning else R.string.settings_dup_audio),
+                            subtitle = stringResource(R.string.settings_dup_audio_sub),
                             icon = Icons.Rounded.LibraryMusic,
                             onClick = {
                                 if (!isScanningAudioDuplicates) {
@@ -552,7 +554,7 @@ fun SettingsScreen(
                                     settingsViewModel.findDuplicateAudios(libraryViewModel.songs) { extras ->
                                         isScanningAudioDuplicates = false
                                         if (extras.isEmpty()) {
-                                            Toast.makeText(context, "No se encontraron canciones duplicadas", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.settings_dup_audio_none), Toast.LENGTH_SHORT).show()
                                         } else {
                                             duplicateSongsToDelete = extras
                                         }
@@ -562,8 +564,8 @@ fun SettingsScreen(
                         )
                     }
                     SettingsItem(
-                        title = if (isScanningDuplicates) "Buscando duplicados..." else "Buscar videos duplicados",
-                        subtitle = "Detecta copias idénticas para liberar espacio",
+                        title = stringResource(if (isScanningDuplicates) R.string.settings_dup_video_scanning else R.string.settings_dup_video),
+                        subtitle = stringResource(R.string.settings_dup_video_sub),
                         icon = Icons.Rounded.ContentCopy,
                         onClick = {
                             if (!isScanningDuplicates) {
@@ -571,7 +573,7 @@ fun SettingsScreen(
                                 settingsViewModel.findDuplicateVideos { extras ->
                                     isScanningDuplicates = false
                                     if (extras.isEmpty()) {
-                                        Toast.makeText(context, "No se encontraron videos duplicados", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, context.getString(R.string.settings_dup_video_none), Toast.LENGTH_SHORT).show()
                                     } else {
                                         duplicateVideosToDelete = extras
                                     }
@@ -581,14 +583,14 @@ fun SettingsScreen(
                     )
                     if (playlistViewModel != null) {
                         SettingsItem(
-                            title = "Exportar playlists (.json)",
-                            subtitle = "Guarda un respaldo local de tus listas",
+                            title = stringResource(R.string.settings_export_playlists),
+                            subtitle = stringResource(R.string.settings_export_playlists_sub),
                             icon = Icons.Rounded.UploadFile,
                             onClick = { exportPlaylistsLauncher.launch("auraplayer_playlists_backup.json") }
                         )
                         SettingsItem(
-                            title = "Importar playlists (.json)",
-                            subtitle = "Restaura listas desde un archivo de respaldo",
+                            title = stringResource(R.string.settings_import_playlists),
+                            subtitle = stringResource(R.string.settings_import_playlists_sub),
                             icon = Icons.Rounded.DownloadForOffline,
                             onClick = { importPlaylistsLauncher.launch(arrayOf("application/json", "*/*")) }
                         )
@@ -645,7 +647,7 @@ fun SettingsScreen(
                 onRescanLibrary()
                 Toast.makeText(
                     context,
-                    "$totalRenamedSoFar archivos estandarizados correctamente",
+                    context.getString(R.string.settings_standardize_count_ok, totalRenamedSoFar),
                     Toast.LENGTH_LONG
                 ).show()
             }

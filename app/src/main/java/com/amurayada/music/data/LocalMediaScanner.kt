@@ -5,7 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import com.amurayada.music.utils.AuraLogger as Log
+import com.amurayada.music.utils.AuraLogger
 import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.model.DownloadStatus
 import com.amurayada.music.model.MediaFormat
@@ -109,7 +109,7 @@ object LocalMediaScanner {
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error escaneando MediaStore de audio", e)
+            AuraLogger.e(TAG, "Error escaneando MediaStore de audio", e)
         }
 
         items
@@ -216,7 +216,7 @@ object LocalMediaScanner {
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error escaneando MediaStore de video", e)
+            AuraLogger.e(TAG, "Error escaneando MediaStore de video", e)
         }
 
         // Descubrimiento directo en carpetas públicas y privadas de OmniVault para disponibilidad inmediata
@@ -266,7 +266,7 @@ object LocalMediaScanner {
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Error en descubrimiento directo de carpetas de video OmniVault", e)
+            AuraLogger.w(TAG, "Error en descubrimiento directo de carpetas de video OmniVault", e)
         }
 
         items

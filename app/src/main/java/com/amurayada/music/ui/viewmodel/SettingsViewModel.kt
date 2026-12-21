@@ -131,6 +131,7 @@ class SettingsViewModel @Inject constructor(
         private set
 
     fun checkForUpdates() {
+        if (!BuildConfig.ENABLE_SELF_UPDATER) return
         viewModelScope.launch {
             _updateStatus.value = UpdateStatus.Checking
             val result = updateRepository.getLatestRelease()
@@ -149,6 +150,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun downloadAndInstallApk(downloadUrl: String) {
+        if (!BuildConfig.ENABLE_SELF_UPDATER) return
         val cacheDir = appCacheDir ?: run {
             _updateStatus.value = UpdateStatus.Error("Directorio de caché no disponible")
             return

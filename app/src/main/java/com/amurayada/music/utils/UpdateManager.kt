@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import com.amurayada.music.utils.AuraLogger as Log
+import com.amurayada.music.utils.AuraLogger
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
@@ -17,14 +17,18 @@ object UpdateManager {
     private const val TAG = "UpdateManager"
 
     fun installApk(context: Context, apkFile: File) {
+        if (!com.amurayada.music.BuildConfig.ENABLE_SELF_UPDATER) {
+            AuraLogger.i(TAG, "Auto-actualizador deshabilitado en variante Play Store")
+            return
+        }
         try {
             if (!apkFile.exists() || apkFile.length() == 0L) {
-                Log.e(TAG, "APK descargado inválido o vacío")
+                AuraLogger.e(TAG, "APK descargado inválido o vacío")
                 return
             }
             val pkgInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
             if (pkgInfo == null || pkgInfo.packageName != context.packageName) {
-                Log.e(TAG, "El APK descargado es inválido o no coincide con el packageName esperado: ${pkgInfo?.packageName}")
+                AuraLogger.e(TAG, "El APK descargado es inválido o no coincide con el packageName esperado: ${pkgInfo?.packageName}")
                 Toast.makeText(
                     context,
                     "El archivo descargado no es un APK válido",
@@ -63,7 +67,7 @@ object UpdateManager {
             }
             context.startActivity(installIntent)
         } catch (e: Exception) {
-            Log.e(TAG, "No se pudo lanzar el instalador de APK", e)
+            AuraLogger.e(TAG, "No se pudo lanzar el instalador de APK", e)
             Toast.makeText(
                 context,
                 "No se pudo abrir el instalador de APK: ${e.message}",

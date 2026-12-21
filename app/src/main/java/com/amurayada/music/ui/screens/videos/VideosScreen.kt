@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.amurayada.music.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,7 +114,7 @@ fun VideosScreen(
         if (result.resultCode == Activity.RESULT_OK && pendingBatchDeleteVideos.isNotEmpty()) {
             val count = pendingBatchDeleteVideos.size
             videosViewModel.confirmVideosBatchDeleted(pendingBatchDeleteVideos)
-            Toast.makeText(context, "$count videos eliminados", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.videos_deleted_count, count), Toast.LENGTH_SHORT).show()
         }
         pendingBatchDeleteVideos = emptyList()
     }
@@ -152,14 +154,14 @@ fun VideosScreen(
                 } else {
                     pendingWriteChunks = emptyList()
                     videosViewModel.loadVideos()
-                    Toast.makeText(context, "$totalVideosRenamed videos estandarizados", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, context.getString(R.string.videos_standardized_count, totalVideosRenamed), Toast.LENGTH_LONG).show()
                 }
             }
         } else {
             pendingWriteChunks = emptyList()
             if (totalVideosRenamed > 0) {
                 videosViewModel.loadVideos()
-                Toast.makeText(context, "$totalVideosRenamed videos estandarizados", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.videos_standardized_count, totalVideosRenamed), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -174,7 +176,7 @@ fun VideosScreen(
             pendingWriteChunks = emptyList()
             if (totalVideosRenamed > 0) {
                 videosViewModel.loadVideos()
-                Toast.makeText(context, "$totalVideosRenamed videos estandarizados", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.videos_standardized_count, totalVideosRenamed), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -190,7 +192,7 @@ fun VideosScreen(
             } else {
                 videosViewModel.loadVideos()
             }
-            Toast.makeText(context, "Video eliminado", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.videos_deleted_single), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -235,7 +237,7 @@ fun VideosScreen(
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "VIDEOS",
+                    text = stringResource(R.string.videos_title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = VideoTextPrimary,
@@ -272,7 +274,7 @@ fun VideosScreen(
                     }) {
                         Icon(
                             imageVector = if (showSearchBar || searchQuery.isNotEmpty()) Icons.Rounded.SearchOff else Icons.Rounded.Search,
-                            contentDescription = "Buscar videos",
+                            contentDescription = stringResource(R.string.videos_search_desc),
                             tint = if (showSearchBar || searchQuery.isNotEmpty()) VideoNeonCyan else VideoTextPrimary
                         )
                     }
@@ -284,7 +286,7 @@ fun VideosScreen(
                 }) {
                     Icon(
                         imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                        contentDescription = if (isGridView) "Vista en lista" else "Vista en cuadrícula",
+                        contentDescription = stringResource(if (isGridView) R.string.videos_view_list else R.string.videos_view_grid),
                         tint = VideoTextPrimary
                     )
                 }
@@ -292,7 +294,7 @@ fun VideosScreen(
                     IconButton(onClick = { showHeaderMenu = true }) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Más opciones",
+                            contentDescription = stringResource(R.string.action_more_options),
                             tint = VideoTextPrimary
                         )
                     }
@@ -301,7 +303,7 @@ fun VideosScreen(
                         onDismissRequest = { showHeaderMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Ordenar videos") },
+                            text = { Text(stringResource(R.string.videos_menu_sort)) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null) },
                             onClick = {
                                 showHeaderMenu = false
@@ -309,7 +311,7 @@ fun VideosScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Estandarizar nombres") },
+                            text = { Text(stringResource(R.string.videos_menu_standardize)) },
                             leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
                             onClick = {
                                 showHeaderMenu = false
@@ -323,7 +325,7 @@ fun VideosScreen(
                                         )
                                         isScanningStandardize = false
                                         if (found.isEmpty()) {
-                                            Toast.makeText(context, "¡Tus videos ya están estandarizados!", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.videos_already_standardized), Toast.LENGTH_SHORT).show()
                                         } else {
                                             videoStandardizeCandidates = found
                                         }
@@ -332,7 +334,7 @@ fun VideosScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Recargar biblioteca") },
+                            text = { Text(stringResource(R.string.videos_menu_reload)) },
                             leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
                             onClick = {
                                 showHeaderMenu = false
@@ -377,7 +379,7 @@ fun VideosScreen(
                     .auraPressFeedback(pressedScale = 0.96f)
             ) {
                 Text(
-                    text = "Todos los videos",
+                    text = stringResource(R.string.videos_tab_all),
                     fontSize = 13.sp,
                     fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium,
                     color = allText,
@@ -410,7 +412,7 @@ fun VideosScreen(
                     .auraPressFeedback(pressedScale = 0.96f)
             ) {
                 Text(
-                    text = "Playlists (${videoPlaylists.size})",
+                    text = stringResource(R.string.videos_tab_playlists, videoPlaylists.size),
                     fontSize = 13.sp,
                     fontWeight = if (playlistsSelected) FontWeight.Bold else FontWeight.Medium,
                     color = plText,
@@ -441,14 +443,14 @@ fun VideosScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { videosViewModel.searchQuery.value = it },
-                placeholder = { Text("Buscar videos por título...", color = VideoTextSecondary) },
+                placeholder = { Text(stringResource(R.string.videos_search_placeholder), color = VideoTextSecondary) },
                 leadingIcon = {
                     Icon(Icons.Rounded.Search, contentDescription = null, tint = VideoNeonCyan)
                 },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { videosViewModel.searchQuery.value = "" }) {
-                            Icon(Icons.Rounded.Clear, contentDescription = "Limpiar", tint = VideoTextSecondary)
+                            Icon(Icons.Rounded.Clear, contentDescription = stringResource(R.string.action_clear), tint = VideoTextSecondary)
                         }
                     }
                 },
@@ -488,7 +490,7 @@ fun VideosScreen(
                         videosViewModel.setOnlyDownloaded(false)
                         videosViewModel.setOnlyCamera(false)
                     },
-                    label = { Text("Todos", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    label = { Text(stringResource(R.string.videos_filter_all), fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = filterChipColors
                 )
             }
@@ -496,7 +498,7 @@ fun VideosScreen(
                 FilterChip(
                     selected = onlyDownloaded,
                     onClick = { videosViewModel.setOnlyDownloaded(true) },
-                    label = { Text("Descargados", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    label = { Text(stringResource(R.string.videos_filter_downloaded), fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = filterChipColors
                 )
             }
@@ -504,7 +506,7 @@ fun VideosScreen(
                 FilterChip(
                     selected = onlyCamera,
                     onClick = { videosViewModel.setOnlyCamera(!onlyCamera) },
-                    label = { Text("Cámara", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    label = { Text(stringResource(R.string.videos_filter_camera), fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = filterChipColors
                 )
             }
@@ -512,7 +514,7 @@ fun VideosScreen(
                 FilterChip(
                     selected = hideWhatsAppClips,
                     onClick = { videosViewModel.setHideWhatsAppClips(!hideWhatsAppClips) },
-                    label = { Text("Sin WhatsApp", fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    label = { Text(stringResource(R.string.videos_filter_no_whatsapp), fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = filterChipColors
                 )
             }
@@ -533,10 +535,10 @@ fun VideosScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { selectedVideoIds.clear() }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Cancelar selección", tint = VideoTextPrimary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_cancel_selection), tint = VideoTextPrimary, modifier = Modifier.size(18.dp))
                     }
                     Text(
-                        text = "${selectedVideoIds.size} seleccionados",
+                        text = stringResource(R.string.videos_selected_count, selectedVideoIds.size),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = VideoNeonCyan,
@@ -549,7 +551,7 @@ fun VideosScreen(
                         },
                         modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = "Añadir a playlist", tint = VideoNeonCyan)
+                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = stringResource(R.string.action_add_to_playlist), tint = VideoNeonCyan)
                     }
                     IconButton(
                         onClick = {
@@ -561,13 +563,13 @@ fun VideosScreen(
                                 onRequirePermission = { req -> deleteBatchLauncher.launch(req) },
                                 onComplete = { count ->
                                     pendingBatchDeleteVideos = emptyList()
-                                    Toast.makeText(context, "$count videos eliminados", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.videos_deleted_count, count), Toast.LENGTH_SHORT).show()
                                 }
                             )
                         },
                         modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Eliminar seleccionados", tint = VideoDangerRed)
+                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.action_delete_selected), tint = VideoDangerRed)
                     }
                     IconButton(
                         onClick = {
@@ -580,7 +582,7 @@ fun VideosScreen(
                         },
                         modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(Icons.Rounded.SelectAll, contentDescription = "Seleccionar todo", tint = VideoNeonCyan)
+                        Icon(Icons.Rounded.SelectAll, contentDescription = stringResource(R.string.action_select_all), tint = VideoNeonCyan)
                     }
                 }
             }
@@ -641,9 +643,9 @@ fun VideosScreen(
                     Spacer(Modifier.height(16.dp))
                     Text(
                         text = when {
-                            missingVideoPermission -> "Permiso de videos no concedido"
-                            searchQuery.isNotEmpty() -> "No se encontraron videos"
-                            else -> "No hay videos registrados"
+                            missingVideoPermission -> stringResource(R.string.videos_perm_denied)
+                            searchQuery.isNotEmpty() -> stringResource(R.string.videos_empty_search)
+                            else -> stringResource(R.string.videos_empty)
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = VideoTextSecondary
@@ -661,7 +663,7 @@ fun VideosScreen(
                                 } catch (_: Exception) {}
                             }
                         ) {
-                            Text("Abrir ajustes")
+                            Text(stringResource(R.string.videos_open_settings))
                         }
                     }
                 }
@@ -679,7 +681,7 @@ fun VideosScreen(
                     videosViewModel.standardizeVideo(video) { success ->
                         Toast.makeText(
                             context,
-                            if (success) "Nombre estandarizado con éxito" else "No se pudo renombrar el archivo",
+                            context.getString(if (success) R.string.videos_standardize_ok else R.string.videos_standardize_fail),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -697,9 +699,9 @@ fun VideosScreen(
                         },
                         onComplete = { success ->
                             if (success) {
-                                Toast.makeText(context, "Video eliminado", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.videos_deleted_single), Toast.LENGTH_SHORT).show()
                             } else {
-                                Toast.makeText(context, "No se pudo eliminar el video", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.videos_delete_fail), Toast.LENGTH_SHORT).show()
                             }
                         }
                     )
@@ -752,7 +754,7 @@ fun VideosScreen(
                     launchNextVideoChunk?.invoke(result.pendingPermissionChunks)
                 } else {
                     videosViewModel.loadVideos()
-                    Toast.makeText(context, "$totalVideosRenamed videos estandarizados", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, context.getString(R.string.videos_standardized_count, totalVideosRenamed), Toast.LENGTH_LONG).show()
                 }
             }
         },

@@ -1,6 +1,6 @@
 package com.amurayada.music.utils
 
-import com.amurayada.music.utils.AuraLogger as Log
+import com.amurayada.music.utils.AuraLogger
 import com.google.gson.JsonParser
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -64,7 +64,7 @@ object LyricsHelper {
                             val syncedElem = obj.get("syncedLyrics")
                             val synced = if (syncedElem != null && syncedElem.isJsonPrimitive) syncedElem.asString else null
                             if (!synced.isNullOrBlank()) {
-                                Log.i(TAG, "Letras sincronizadas encontradas para: $cleanTitle")
+                                AuraLogger.i(TAG, "Letras sincronizadas encontradas para: $cleanTitle")
                                 return synced
                             }
                         }
@@ -78,7 +78,7 @@ object LyricsHelper {
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "No se pudo consultar letras para $title: ${e.message}")
+            AuraLogger.w(TAG, "No se pudo consultar letras para $title: ${e.message}")
         }
         return null
     }
@@ -91,10 +91,10 @@ object LyricsHelper {
         return try {
             val lrcFile = File(targetDir, "${baseFilename}.lrc")
             lrcFile.writeText(lyricsContent, Charsets.UTF_8)
-            Log.i(TAG, "Archivo de letras Karaoke guardado: ${lrcFile.absolutePath}")
+            AuraLogger.i(TAG, "Archivo de letras Karaoke guardado: ${lrcFile.absolutePath}")
             lrcFile
         } catch (e: Exception) {
-            Log.e(TAG, "Error al guardar archivo .lrc", e)
+            AuraLogger.e(TAG, "Error al guardar archivo .lrc", e)
             null
         }
     }
