@@ -1,14 +1,14 @@
 {
-  "version": "2.4.1",
-  "version_code": 441,
+  "version": "2.5.0",
+  "version_code": 450,
   "release_date": "2026-12-20",
-  "title": "Aura Player v2.4.1 — Portadas personalizadas, álbum original y progreso",
-  "changelog": "✨ v2.4.1: Corrige la etiqueta En pausa / Reproduciendo en carpetas de playlists, añade portadas personalizadas para carpetas y playlists de canciones (Cambiar/Quitar portada), añade selector de imagen y botón Buscar álbum original (MusicBrainz) dentro de Editar etiquetas, y muestra una barra de progreso real con contador en Estandarizar nombres.",
+  "title": "Aura Player v2.5.0 — Migración a Gradle 9.1.0, AGP 9.0.1 y Kotlin integrado",
+  "changelog": "⚙️ v2.5.0: Migración completa del stack de compilación sin tocar la lógica de la app: Gradle Wrapper 9.1.0, Android Gradle Plugin (AGP) 9.0.1, Kotlin 2.2.10 integrado (built-in Kotlin en :app y nueva DSL compilerOptions), KSP 2.3.6, Hilt 2.59.2 y Room 2.7.2. Todos los tests unitarios y compilación de androidTest verificados en verde.",
   "android": {
-    "version": "2.4.1",
-    "version_code": 441,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.4.1/AuraPlayer-v2.4.1-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.4.1/AuraPlayer-v2.4.1-universal.apk",
+    "version": "2.5.0",
+    "version_code": 450,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.5.0/AuraPlayer-v2.5.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.5.0/AuraPlayer-v2.5.0-universal.apk",
     "min_version_code": 201
   }
 }
