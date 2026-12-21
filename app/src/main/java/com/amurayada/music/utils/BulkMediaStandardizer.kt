@@ -161,13 +161,15 @@ object BulkMediaStandardizer {
     suspend fun applyBatch(
         context: Context,
         candidates: List<StandardizeCandidate>,
-        collectPermissionChunks: Boolean = true
+        collectPermissionChunks: Boolean = true,
+        onProgress: ((done: Int, total: Int, currentName: String) -> Unit)? = null
     ): StandardizeExecutionResult = withContext(Dispatchers.IO) {
         var renamedCount = 0
         var failedCount = 0
         val needsPermission = mutableListOf<StandardizeCandidate>()
+        val total = candidates.size
 
-        for (candidate in candidates) {
+        for ((index, candidate) in candidates.withIndex()) {
             val newDisplayName = "${candidate.targetBaseName}.${candidate.extension}"
             var updated = false
 
@@ -220,6 +222,13 @@ object BulkMediaStandardizer {
                 renameCompanionFilesSafely(oldFile.parentFile, candidate.currentBaseName, candidate.targetBaseName)
             } else {
                 failedCount++
+            }
+            if (onProgress != null && ((index + 1) % 2 == 0 || index + 1 == total)) {
+                val done = index + 1
+                val name = candidate.targetBaseName
+                withContext(Dispatchers.Main) {
+                    onProgress(done, total, name)
+                }
             }
         }
 

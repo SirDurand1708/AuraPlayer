@@ -223,11 +223,34 @@ class LibraryViewModel @Inject constructor(
     }
 
     private var loadJob: kotlinx.coroutines.Job? = null
+    private val customCoversPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("song_custom_covers", android.content.Context.MODE_PRIVATE)
+    }
+
+    private fun applyCustomCovers(list: List<Song>): List<Song> {
+        val all = customCoversPrefs.all
+        if (all.isEmpty()) return list
+        return list.map { song ->
+            val saved = all[song.id.toString()] as? String
+            if (!saved.isNullOrBlank()) {
+                val uri = android.net.Uri.parse(saved)
+                val path = uri.path
+                if (path != null && java.io.File(path).exists()) {
+                    song.copy(albumArtUri = uri)
+                } else {
+                    customCoversPrefs.edit().remove(song.id.toString()).apply()
+                    song
+                }
+            } else song
+        }
+    }
+
     private data class PendingTagEdit(
         val song: Song,
         val title: String,
         val artist: String,
         val album: String,
+        val savedArtworkUri: android.net.Uri? = null,
         val onResult: (Boolean, String) -> Unit
     )
     private var pendingTagEdit: PendingTagEdit? = null
@@ -259,21 +282,59 @@ class LibraryViewModel @Inject constructor(
         newTitle: String,
         newArtist: String,
         newAlbum: String,
+        newArtworkUri: android.net.Uri? = null,
         onResult: (Boolean, String) -> Unit
     ) {
+        val appContext = getApplication<Application>()
         val cleanTitle = newTitle.trim().ifBlank { song.title }
         val cleanArtist = newArtist.trim().ifBlank { song.artist }
         val cleanAlbum = newAlbum.trim().ifBlank { song.album }
 
         viewModelScope.launch {
             try {
+                val savedArtworkUri: android.net.Uri? = if (newArtworkUri != null) {
+                    if (newArtworkUri.scheme == "file" && newArtworkUri.path?.contains("/song_covers/") == true) {
+                        newArtworkUri
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            val coversDir = java.io.File(appContext.filesDir, "song_covers").apply { mkdirs() }
+                            val destFile = java.io.File(coversDir, "song_${song.id}_${System.currentTimeMillis()}.jpg")
+                            try {
+                                appContext.contentResolver.openInputStream(newArtworkUri)?.use { input ->
+                                    destFile.outputStream().use { output ->
+                                        input.copyTo(output, bufferSize = 65_536)
+                                    }
+                                }
+                                if (destFile.exists() && destFile.length() > 0L) {
+                                    coversDir.listFiles { _, name ->
+                                        name.startsWith("song_${song.id}_") && name != destFile.name
+                                    }?.forEach { old -> try { old.delete() } catch (_: Exception) {} }
+                                    android.net.Uri.fromFile(destFile)
+                                } else {
+                                    try { destFile.delete() } catch (_: Exception) {}
+                                    null
+                                }
+                            } catch (e: Exception) {
+                                try { destFile.delete() } catch (_: Exception) {}
+                                com.amurayada.music.utils.AuraLogger.w("LibraryViewModel", "Error guardando portada personalizada", e)
+                                null
+                            }
+                        }
+                    }
+                } else null
+
+                if (savedArtworkUri != null) {
+                    customCoversPrefs.edit().putString(song.id.toString(), savedArtworkUri.toString()).apply()
+                    songs = songs.map { if (it.id == song.id) it.copy(title = cleanTitle, artist = cleanArtist, album = cleanAlbum, albumArtUri = savedArtworkUri) else it }
+                }
+
                 val resolvedUri = withContext(Dispatchers.IO) {
                     mediaCleanupRepository.resolveAudioMediaStoreUri(song)
                 }
 
                 val repoResult = repository.updateSongTags(song, resolvedUri, cleanTitle, cleanArtist, cleanAlbum)
                 withContext(Dispatchers.IO) {
-                    val dao = com.amurayada.music.data.database.DownloadDatabase.getDatabase(context).downloadDao()
+                    val dao = com.amurayada.music.data.database.DownloadDatabase.getDatabase(appContext).downloadDao()
                     dao.updateDownloadMetadata(song.id, cleanTitle, cleanArtist, cleanAlbum)
                     if (song.path.isNotBlank()) {
                         dao.updateDownloadMetadataByPath(song.path, cleanTitle, cleanArtist, cleanAlbum)
@@ -282,12 +343,13 @@ class LibraryViewModel @Inject constructor(
                 pendingTagEdit = null
                 loadLibrary()
                 if (repoResult.isSuccess) {
-                    onResult(true, "Etiquetas actualizadas")
+                    onResult(true, if (savedArtworkUri != null) "Etiquetas e imagen actualizadas" else "Etiquetas actualizadas")
                 } else {
-                    onResult(true, "Etiquetas actualizadas en biblioteca")
+                    onResult(true, if (savedArtworkUri != null) "Etiquetas e imagen guardadas en biblioteca" else "Etiquetas actualizadas en biblioteca")
                 }
             } catch (req: MediaRepository.RequiresPermissionException) {
-                pendingTagEdit = PendingTagEdit(song, cleanTitle, cleanArtist, cleanAlbum, onResult)
+                val persistedArt = customCoversPrefs.getString(song.id.toString(), null)?.let { android.net.Uri.parse(it) }
+                pendingTagEdit = PendingTagEdit(song, cleanTitle, cleanArtist, cleanAlbum, persistedArt, onResult)
                 _permissionEvent.value = androidx.activity.result.IntentSenderRequest.Builder(req.intentSender).build()
             } catch (e: Exception) {
                 onResult(false, e.localizedMessage ?: "No se pudieron editar las etiquetas")
@@ -298,7 +360,15 @@ class LibraryViewModel @Inject constructor(
     fun retryPendingTagEdit(context: android.content.Context) {
         val pending = pendingTagEdit ?: return
         pendingTagEdit = null
-        updateSongMetadata(context, pending.song, pending.title, pending.artist, pending.album, pending.onResult)
+        updateSongMetadata(
+            context = context,
+            song = pending.song,
+            newTitle = pending.title,
+            newArtist = pending.artist,
+            newAlbum = pending.album,
+            newArtworkUri = pending.savedArtworkUri,
+            onResult = pending.onResult
+        )
     }
 
     private fun markSongDeleted(song: Song) {
@@ -647,13 +717,14 @@ class LibraryViewModel @Inject constructor(
                 
                 // Update State on Main Thread
                 hasFreshLibrary = true
-                songs = result.songs
+                val songsWithCustomArt = applyCustomCovers(result.songs)
+                songs = songsWithCustomArt
                 albums = result.albums
                 artists = result.artists
                 genres = result.genres
                 hiddenSongs = result.hiddenSongs
                 lrcKeys = result.lrcKeys
-                saveSnapshotAsync(result.songs)
+                saveSnapshotAsync(songsWithCustomArt)
                 
                 // Update version to force UI refresh (especially images)
                 libraryVersion = System.currentTimeMillis()

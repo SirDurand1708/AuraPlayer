@@ -670,6 +670,9 @@ fun LarkStyleMusicScreen(
                     onMovePlaylistToFolder = { playlist ->
                         playlistToMove = playlist
                     },
+                    onUpdatePlaylistArtwork = { playlist, uri ->
+                        playlistViewModel.updatePlaylistArtwork(playlist.id, uri)
+                    },
                     onDuplicatePlaylist = { playlist ->
                         playlistViewModel.duplicatePlaylist(playlist.id)
                         Toast.makeText(context, "Playlist duplicada", Toast.LENGTH_SHORT).show()

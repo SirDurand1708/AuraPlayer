@@ -1,6 +1,16 @@
 package com.amurayada.music.ui.screens.music
 
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +25,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -560,16 +573,48 @@ internal fun LarkMusicDialogsHost(
         )
     }
 
-    // Diálogo Editor de Etiquetas (JAudioTagger + MediaStore + DownloadDatabase)
+    // Diálogo Editor de Etiquetas (JAudioTagger + MediaStore + DownloadDatabase + Imagen)
     songToEditTags?.let { song ->
-        var editTitle by remember(song.id) { mutableStateOf(song.title) }
-        var editArtist by remember(song.id) { mutableStateOf(song.artist) }
-        var editAlbum by remember(song.id) { mutableStateOf(song.album) }
+        var editTitle by androidx.compose.runtime.saveable.rememberSaveable(song.id) { mutableStateOf(song.title) }
+        var editArtist by androidx.compose.runtime.saveable.rememberSaveable(song.id) { mutableStateOf(song.artist) }
+        var editAlbum by androidx.compose.runtime.saveable.rememberSaveable(song.id) { mutableStateOf(song.album) }
+        var pickedArtUriStr by androidx.compose.runtime.saveable.rememberSaveable(song.id) { mutableStateOf<String?>(null) }
+        val pickedArtUri = pickedArtUriStr?.let { Uri.parse(it) }
+        var isLookingUpAlbum by remember(song.id) { mutableStateOf(false) }
+        val lookupScope = rememberCoroutineScope()
+        val artPicker = rememberLauncherForActivityResult(
+            ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri != null) pickedArtUriStr = uri.toString()
+        }
         AlertDialog(
             onDismissRequest = onClearSongToEditTags,
             title = { Text("Editar etiquetas", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AsyncImage(
+                            model = pickedArtUri ?: song.albumArtUri,
+                            contentDescription = "Portada de la canción",
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                artPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                        ) {
+                            Text(if (pickedArtUri != null) "Imagen elegida" else "Cambiar imagen")
+                        }
+                    }
                     OutlinedTextField(
                         value = editTitle,
                         onValueChange = { editTitle = it },
@@ -591,19 +636,52 @@ internal fun LarkMusicDialogsHost(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedButton(
+                        enabled = !isLookingUpAlbum && editTitle.isNotBlank(),
+                        onClick = {
+                            val albumSnapshot = editAlbum
+                            isLookingUpAlbum = true
+                            lookupScope.launch {
+                                val foundAlbum = com.amurayada.music.utils.AlbumLookupHelper.findOriginalAlbum(
+                                    title = editTitle,
+                                    artist = editArtist
+                                )
+                                isLookingUpAlbum = false
+                                if (!foundAlbum.isNullOrBlank()) {
+                                    if (editAlbum == albumSnapshot) {
+                                        editAlbum = foundAlbum
+                                    }
+                                    Toast.makeText(context, "Álbum encontrado: $foundAlbum", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "No se encontró el álbum original", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isLookingUpAlbum) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Buscando álbum…")
+                        } else {
+                            Text("Buscar álbum original")
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         val target = song
+                        val chosenArt = pickedArtUri
                         onClearSongToEditTags()
                         libraryViewModel.updateSongMetadata(
                             context = context,
                             song = target,
                             newTitle = editTitle,
                             newArtist = editArtist,
-                            newAlbum = editAlbum
+                            newAlbum = editAlbum,
+                            newArtworkUri = chosenArt
                         ) { _, msg ->
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }

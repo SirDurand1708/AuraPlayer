@@ -1,14 +1,14 @@
 {
-  "version": "2.4.0",
-  "version_code": 440,
+  "version": "2.4.1",
+  "version_code": 441,
   "release_date": "2026-12-20",
-  "title": "Aura Player v2.4.0 — Carpetas de playlists y subplaylists",
-  "changelog": "📁 v2.4.0: Nuevo sistema de carpetas de playlists y subplaylists (1 nivel, ej. Rock → Queen, Soda Stereo, Enanitos Verdes): selector al crear (Playlist de canciones o Carpeta de subplaylists), botón Reproducir todo dentro de cada carpeta, opción Mover a carpeta… en el menú de cada playlist, confirmación explícita al eliminar carpetas con subplaylists (mover a la raíz o eliminar todo), importación/exportación JSON en dos pasadas con remapeo seguro de IDs, saneamiento de carpetas huérfanas y actualizaciones atómicas verificadas por auditoría y pruebas unitarias.",
+  "title": "Aura Player v2.4.1 — Portadas personalizadas, álbum original y progreso",
+  "changelog": "✨ v2.4.1: Corrige la etiqueta En pausa / Reproduciendo en carpetas de playlists, añade portadas personalizadas para carpetas y playlists de canciones (Cambiar/Quitar portada), añade selector de imagen y botón Buscar álbum original (MusicBrainz) dentro de Editar etiquetas, y muestra una barra de progreso real con contador en Estandarizar nombres.",
   "android": {
-    "version": "2.4.0",
-    "version_code": 440,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.4.0/AuraPlayer-v2.4.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.4.0/AuraPlayer-v2.4.0-universal.apk",
+    "version": "2.4.1",
+    "version_code": 441,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.4.1/AuraPlayer-v2.4.1-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v2.4.1/AuraPlayer-v2.4.1-universal.apk",
     "min_version_code": 201
   }
 }

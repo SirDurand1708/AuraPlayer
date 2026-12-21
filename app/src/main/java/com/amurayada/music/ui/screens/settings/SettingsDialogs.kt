@@ -31,7 +31,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -263,41 +269,78 @@ internal fun SettingsDialogsHost(
         val audioCount = candidates.count { !it.isVideo }
         val videoCount = candidates.count { it.isVideo }
         val examples = candidates.take(3)
+        var isApplying by remember(candidates) { mutableStateOf(false) }
+        var doneCount by remember(candidates) { mutableIntStateOf(0) }
+        var totalCount by remember(candidates) { mutableIntStateOf(candidates.size) }
+        var currentFileName by remember(candidates) { mutableStateOf("") }
+
         AlertDialog(
-            onDismissRequest = onDismissStandardize,
+            onDismissRequest = { if (!isApplying) onDismissStandardize() },
             icon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
-            title = { Text("Estandarizar nombres", fontWeight = FontWeight.Bold) },
+            title = { Text(if (isApplying) "Estandarizando…" else "Estandarizar nombres", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Se encontraron $audioCount audios y $videoCount videos para limpiar y ordenar (se omiten notas de WhatsApp y cámara).",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    if (examples.isNotEmpty()) {
-                        Text(
-                            text = "Ejemplos:",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                    if (isApplying) {
+                        val progress = if (totalCount > 0) (doneCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        examples.forEach { ex ->
+                        Text(
+                            text = "$doneCount / $totalCount archivos procesados",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (currentFileName.isNotBlank()) {
                             Text(
-                                text = "• ${ex.currentBaseName} → ${ex.targetBaseName}",
+                                text = currentFileName,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
+                                maxLines = 1
                             )
+                        }
+                    } else {
+                        Text(
+                            text = "Se encontraron $audioCount audios y $videoCount videos para limpiar y ordenar (se omiten notas de WhatsApp y cámara).",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (examples.isNotEmpty()) {
+                            Text(
+                                text = "Ejemplos:",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            examples.forEach { ex ->
+                                Text(
+                                    text = "• ${ex.currentBaseName} → ${ex.targetBaseName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
+                            }
                         }
                     }
                 }
             },
             confirmButton = {
                 Button(
+                    enabled = !isApplying,
                     onClick = {
                         val batch = candidates
-                        onDismissStandardize()
+                        isApplying = true
+                        doneCount = 0
+                        totalCount = batch.size
                         scope.launch {
-                            val result = BulkMediaStandardizer.applyBatch(context, batch)
+                            val result = BulkMediaStandardizer.applyBatch(
+                                context = context,
+                                candidates = batch,
+                                onProgress = { done, total, currentName ->
+                                    doneCount = done
+                                    totalCount = total
+                                    currentFileName = currentName
+                                }
+                            )
                             val undoBatch = if (result.renamedCount > 0) {
                                 batch.map { item ->
                                     val parent = File(item.currentPath).parentFile
@@ -310,15 +353,17 @@ internal fun SettingsDialogsHost(
                                     )
                                 }
                             } else emptyList()
+                            isApplying = false
+                            onDismissStandardize()
                             onStandardizeSuccess(result.renamedCount, undoBatch, result.pendingPermissionChunks)
                         }
                     }
                 ) {
-                    Text("Estandarizar (${candidates.size})")
+                    Text(if (isApplying) "Procesando…" else "Estandarizar (${candidates.size})")
                 }
             },
             dismissButton = {
-                TextButton(onClick = onDismissStandardize) {
+                TextButton(enabled = !isApplying, onClick = onDismissStandardize) {
                     Text("Cancelar")
                 }
             }
