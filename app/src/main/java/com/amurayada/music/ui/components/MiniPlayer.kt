@@ -1,4 +1,5 @@
 package com.amurayada.music.ui.components
+import coil3.request.crossfade
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -24,7 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.amurayada.music.data.model.PlaybackState
 import com.amurayada.music.data.model.Song
 

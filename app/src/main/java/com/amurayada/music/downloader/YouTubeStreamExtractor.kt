@@ -747,7 +747,7 @@ internal object YouTubeStreamExtractor {
                     ?: mp4VideoOnly.maxByOrNull { it.getResolution().orEmpty().replace("p", "").toIntOrNull() ?: 0 }
 
                 val mp4Audio = extractor.audioStreams
-                    .filter { it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 }
+                    .filter { it.format == org.schabi.newpipe.extractor.MediaFormat.M4A }
                     .sortedByDescending { it.averageBitrate }
                 val bestAudio = mp4Audio.firstOrNull()
 
@@ -781,7 +781,7 @@ internal object YouTubeStreamExtractor {
             } else {
                 val audioList = extractor.audioStreams
                 val bestAudio = audioList
-                    .filter { it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 }
+                    .filter { it.format == org.schabi.newpipe.extractor.MediaFormat.M4A }
                     .maxByOrNull { it.averageBitrate }
                     ?: audioList.maxByOrNull { it.averageBitrate }
 

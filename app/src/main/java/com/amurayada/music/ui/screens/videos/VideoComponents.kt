@@ -1,4 +1,5 @@
 package com.amurayada.music.ui.screens.videos
+import coil3.request.crossfade
 
 import android.app.Activity
 import android.content.Context
@@ -44,8 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.amurayada.music.ui.viewmodel.VideoPlaylist
 import com.amurayada.music.ui.viewmodel.VideosViewModel
 import com.amurayada.music.model.DownloadItem

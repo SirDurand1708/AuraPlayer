@@ -1,4 +1,5 @@
 package com.amurayada.music.ui.screens.nowplaying
+import coil3.request.crossfade
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
@@ -27,9 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
-import coil.request.CachePolicy
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.amurayada.music.data.model.Song
 import com.amurayada.music.ui.viewmodel.LyricsLoadingState
 import com.amurayada.music.ui.viewmodel.PlaybackViewModel

@@ -42,9 +42,9 @@ class StreamRepositoryImpl : StreamRepository {
             
             val audioStreams = extractor.audioStreams
             if (audioStreams.isNotEmpty()) {
-                // Priorizar M4A (MPEG_4) ya que es mejor para incrustar metadatos en esta app
+                // Priorizar M4A ya que es mejor para incrustar metadatos en esta app
                 val best = audioStreams.sortedWith(compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> { 
-                    it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 
+                    it.format == org.schabi.newpipe.extractor.MediaFormat.M4A 
                 }.thenByDescending { it.averageBitrate }).firstOrNull()
                 
                 val resolved = best?.content

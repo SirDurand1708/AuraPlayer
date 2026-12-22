@@ -1,4 +1,5 @@
 package com.amurayada.music.ui.screens.nowplaying
+import coil3.request.crossfade
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,8 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.amurayada.music.data.model.Song
 import kotlinx.coroutines.launch
 
@@ -230,7 +231,7 @@ fun QueueSheet(
                                         model = ImageRequest.Builder(LocalContext.current)
                                             .data(song.albumArtUri)
                                             .crossfade(true)
-                                            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                                            .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
                                             .size(144)
                                             .build(),
                                         contentDescription = null,
@@ -331,7 +332,7 @@ fun QueueSheet(
                                     model = ImageRequest.Builder(LocalContext.current)
                                         .data(draggingItem!!.albumArtUri)
                                         .crossfade(true)
-                                        .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                                        .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
                                         .size(144)
                                         .build(),
                                     contentDescription = null,

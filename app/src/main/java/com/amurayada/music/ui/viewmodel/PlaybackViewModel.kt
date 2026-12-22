@@ -1388,11 +1388,11 @@ class PlaybackViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        cancelSleepTimer()
         mediaController?.release()
         mediaControllerFuture?.let {
             MediaController.releaseFuture(it)
         }
-        cancelSleepTimer()
     }
 }
 

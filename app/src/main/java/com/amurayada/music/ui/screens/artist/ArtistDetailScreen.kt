@@ -1,4 +1,7 @@
 package com.amurayada.music.ui.screens.artist
+import coil3.request.crossfade
+import coil3.request.allowHardware
+import coil3.toBitmap
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.amurayada.music.data.model.Album
 import com.amurayada.music.data.model.Artist
 import com.amurayada.music.data.model.Song
@@ -44,19 +47,16 @@ fun ArtistDetailScreen(
     val defaultBackground = MaterialTheme.colorScheme.background
     var gradientColors by remember { mutableStateOf(Color.Transparent to defaultBackground) }
     
-    val imageLoader = remember(context) { coil.ImageLoader(context) }
-    DisposableEffect(imageLoader) {
-        onDispose { imageLoader.shutdown() }
-    }
+    val imageLoader = remember(context) { coil3.SingletonImageLoader.get(context) }
     LaunchedEffect(artist.imageUrl) {
         if (artist.imageUrl != null) {
             try {
-                val request = coil.request.ImageRequest.Builder(context)
+                val request = coil3.request.ImageRequest.Builder(context)
                     .data(artist.imageUrl)
                     .allowHardware(false)
                     .build()
                 val result = imageLoader.execute(request)
-                val bitmap = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                val bitmap = result.image?.toBitmap()
                 bitmap?.let {
                     androidx.palette.graphics.Palette.from(it).generate { palette ->
                         gradientColors = com.amurayada.music.ui.utils.extractGradientColors(palette)
@@ -82,7 +82,7 @@ fun ArtistDetailScreen(
                 ) {
                     if (artist.imageUrl != null) {
                         AsyncImage(
-                            model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                            model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                 .data(artist.imageUrl)
                                 .crossfade(true)
                                 .build(),
@@ -179,7 +179,7 @@ fun ArtistDetailScreen(
                                      .clickable { onSongClick(song, topSongs) }
                              ) {
                                  AsyncImage(
-                                     model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                     model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                          .data(song.albumArtUri)
                                          .crossfade(true)
                                          .build(),
@@ -233,7 +233,7 @@ fun ArtistDetailScreen(
                                     .clickable { onAlbumClick(album) }
                             ) {
                                 AsyncImage(
-                                    model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                    model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                         .data(album.artworkUri)
                                         .crossfade(true)
                                         .build(),
@@ -288,7 +288,7 @@ fun ArtistDetailScreen(
                                     .clickable { onAlbumClick(album) }
                             ) {
                                 AsyncImage(
-                                    model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                    model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                         .data(album.artworkUri)
                                         .crossfade(true)
                                         .build(),

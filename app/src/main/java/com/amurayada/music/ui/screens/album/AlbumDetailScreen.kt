@@ -1,4 +1,7 @@
 package com.amurayada.music.ui.screens.album
+import coil3.request.crossfade
+import coil3.request.allowHardware
+import coil3.toBitmap
 
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.background
@@ -24,10 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
-import coil.ImageLoader
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.request.CachePolicy
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.CachePolicy
 import com.amurayada.music.data.model.Album
 import com.amurayada.music.data.model.Song
 import com.amurayada.music.ui.components.AuraFastScroller
@@ -78,19 +81,16 @@ fun AlbumDetailScreen(
     }
     
     // Re-run palette generation when album art or library version changes
-    val imageLoader = remember(context) { ImageLoader(context) }
-    DisposableEffect(imageLoader) {
-        onDispose { imageLoader.shutdown() }
-    }
+    val imageLoader = remember(context) { coil3.SingletonImageLoader.get(context) }
     LaunchedEffect(album.artworkUri, libraryVersion) {
         try {
             val request = ImageRequest.Builder(context)
                 .data(album.artworkUri)
-                .setParameter("v", libraryVersion) // Force reload if version changes
+                .memoryCacheKey("${album.artworkUri}_v$libraryVersion")
                 .allowHardware(false)
                 .build()
             val result = imageLoader.execute(request)
-            val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
+            val bitmap = result.image?.toBitmap()
             bitmap?.let {
                 Palette.from(it).generate { palette ->
                     gradientColors = com.amurayada.music.ui.utils.extractGradientColors(palette)
@@ -189,7 +189,7 @@ fun AlbumDetailScreen(
                     AsyncImage(
                         model = ImageRequest.Builder(LocalContext.current)
                             .data(album.artworkUri)
-                            .setParameter("v", libraryVersion) // Force reload
+                            .memoryCacheKey("${album.artworkUri}_v$libraryVersion")
                             .crossfade(true)
                             .build(),
                         contentDescription = album.name,
@@ -384,7 +384,7 @@ fun AlbumDetailScreen(
                                             model = ImageRequest.Builder(LocalContext.current)
                                                 .data(otherAlbum.artworkUri)
                                                 .crossfade(true)
-                                                .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                                                .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
                                                 .size(300)
                                                 .build(),
                                             contentDescription = otherAlbum.name,

@@ -1,4 +1,5 @@
 package com.amurayada.music.ui.components
+import coil3.request.crossfade
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,8 +17,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.CachePolicy
+import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
@@ -67,7 +68,7 @@ fun SongListItem(
         Box(modifier = Modifier.size(48.dp)) {
             val context = androidx.compose.ui.platform.LocalContext.current
             val imageRequest = remember(song.id, song.path, song.albumArtUri) {
-                coil.request.ImageRequest.Builder(context)
+                coil3.request.ImageRequest.Builder(context)
                     .data(com.amurayada.music.ui.utils.toArtModel(song))
                     .crossfade(true)
                     .diskCachePolicy(CachePolicy.ENABLED)

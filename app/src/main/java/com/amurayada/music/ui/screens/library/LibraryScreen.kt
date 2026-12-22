@@ -1,4 +1,5 @@
 package com.amurayada.music.ui.screens.library
+import coil3.request.crossfade
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -18,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.shape.RoundedCornerShape
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.amurayada.music.data.model.Album
 import com.amurayada.music.data.model.Artist
 import com.amurayada.music.data.model.Genre
@@ -403,8 +404,8 @@ fun CoilImage(
     modifier: Modifier = Modifier,
     contentScale: androidx.compose.ui.layout.ContentScale = androidx.compose.ui.layout.ContentScale.Fit
 ) {
-    coil.compose.AsyncImage(
-        model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+    coil3.compose.AsyncImage(
+        model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
             .data(data)
             .crossfade(true)
             .build(),

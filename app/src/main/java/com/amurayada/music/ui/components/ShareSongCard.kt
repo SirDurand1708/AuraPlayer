@@ -1,4 +1,6 @@
 package com.amurayada.music.ui.components
+import coil3.request.crossfade
+import coil3.request.allowHardware
 
 import android.graphics.Bitmap
 import android.graphics.Picture
@@ -30,8 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.amurayada.music.R
 import com.amurayada.music.data.model.Song
 
@@ -114,8 +116,8 @@ fun ShareSongCard(
                 // Logo (Using Text + Icon for now as placeholder for SVG)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.foundation.Image(
-                        painter = coil.compose.rememberAsyncImagePainter(
-                            model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                        painter = coil3.compose.rememberAsyncImagePainter(
+                            model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                 .data(R.drawable.ic_notification_custom)
                                 .allowHardware(false) // Crucial to prevent crash
                                 .build()

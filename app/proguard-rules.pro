@@ -40,10 +40,13 @@
 # NewPipeExtractor and Rhino - keep JS engine & ignore missing Java desktop classes
 -dontwarn java.beans.**
 -dontwarn javax.script.**
+-dontwarn jdk.dynalink.**
 -dontwarn org.mozilla.javascript.**
 -dontwarn org.jsoup.**
+-dontwarn com.grack.nanojson.**
 -keep class org.mozilla.javascript.** { *; }
 -keep class org.mozilla.classfile.ClassFileWriter { *; }
+-keep class com.grack.nanojson.** { *; }
 -keep class org.schabi.newpipe.extractor.** { *; }
 -keep interface org.schabi.newpipe.extractor.** { *; }
 

@@ -1,18 +1,23 @@
 package com.amurayada.music
 
 import android.app.Application
-import coil.ImageLoader
-import coil.ImageLoaderFactory
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
-import coil.request.CachePolicy
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.CachePolicy
+import coil3.request.crossfade
+import coil3.video.VideoFrameDecoder
 import kotlinx.coroutines.launch
 
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
 @HiltAndroidApp
-class MusicApplication : Application(), ImageLoaderFactory {
+class MusicApplication : Application(), SingletonImageLoader.Factory {
 
     @Inject
     lateinit var preferencesRepository: com.amurayada.music.data.repository.PreferencesRepository
@@ -21,15 +26,11 @@ class MusicApplication : Application(), ImageLoaderFactory {
         com.amurayada.music.di.AppContainer(this)
     }
     
-    override fun newImageLoader(): ImageLoader {
-        return ImageLoader.Builder(this)
-            // Use optimized OkHttp (HTTP/2) for images too - Coil 2.x API
-            .okHttpClient {
-                com.amurayada.music.data.newpipe.NewPipeDownloader.getClient()
-            }
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        return ImageLoader.Builder(context)
             .memoryCache {
-                MemoryCache.Builder(this)
-                    .maxSizePercent(0.25)
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.25)
                     .build()
             }
             .diskCache {
@@ -39,12 +40,16 @@ class MusicApplication : Application(), ImageLoaderFactory {
                     .build()
             }
             .components {
-                add(coil.decode.VideoFrameDecoder.Factory())
+                add(
+                    OkHttpNetworkFetcherFactory(
+                        callFactory = { com.amurayada.music.data.newpipe.NewPipeDownloader.getClient() }
+                    )
+                )
+                add(VideoFrameDecoder.Factory())
                 add(com.amurayada.music.ui.utils.SongArtKeyer())
                 add(com.amurayada.music.ui.utils.SongArtFetcher.Factory(this@MusicApplication))
             }
             .crossfade(true)
-            .respectCacheHeaders(false)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
@@ -65,7 +70,7 @@ class MusicApplication : Application(), ImageLoaderFactory {
 
     fun clearImageCache() {
         com.amurayada.music.utils.AuraLogger.d("MusicApplication", "Clearing image cache...")
-        val loader = coil.Coil.imageLoader(this)
+        val loader = SingletonImageLoader.get(this)
         loader.memoryCache?.clear()
         applicationScope.launch {
             try {

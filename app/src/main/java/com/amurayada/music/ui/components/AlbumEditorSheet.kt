@@ -71,7 +71,7 @@ fun AlbumEditorSheet(
                             .clickable { launcher.launch("image/*") },
                         contentAlignment = Alignment.Center
                     ) {
-                        coil.compose.AsyncImage(
+                        coil3.compose.AsyncImage(
                             model = selectedImageUri ?: album.artworkUri,
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),

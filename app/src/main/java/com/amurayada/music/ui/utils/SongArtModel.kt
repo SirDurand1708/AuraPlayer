@@ -7,15 +7,15 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
-import coil.ImageLoader
-import coil.decode.DataSource
-import coil.decode.ImageSource
-import coil.fetch.FetchResult
-import coil.fetch.Fetcher
-import coil.fetch.SourceResult
-import coil.key.Keyer
-import coil.request.Options
-import coil.size.pxOrElse
+import coil3.ImageLoader
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.key.Keyer
+import coil3.request.Options
+import coil3.size.pxOrElse
 import com.amurayada.music.data.model.Song
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -71,8 +71,8 @@ class SongArtFetcher(
         }
         if (embedded != null && embedded.isNotEmpty()) {
             val downsampled = downsampleIfNeeded(embedded)
-            return SourceResult(
-                source = ImageSource(Buffer().write(downsampled), context),
+            return SourceFetchResult(
+                source = ImageSource(Buffer().write(downsampled), options.fileSystem),
                 mimeType = "image/jpeg",
                 dataSource = DataSource.DISK
             )
@@ -99,8 +99,8 @@ class SongArtFetcher(
             }
             if (bytes != null && bytes.isNotEmpty()) {
                 val downsampled = downsampleIfNeeded(bytes)
-                SourceResult(
-                    source = ImageSource(Buffer().write(downsampled), context),
+                SourceFetchResult(
+                    source = ImageSource(Buffer().write(downsampled), options.fileSystem),
                     mimeType = if (sourceType == DataSource.NETWORK) "image/jpeg" else (context.contentResolver.getType(fallback) ?: "image/jpeg"),
                     dataSource = sourceType
                 )

@@ -17,14 +17,18 @@ if (localPropertiesFile.exists()) {
 
 android {
     namespace = "com.amurayada.music"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.omnivault.media"
         minSdk = 24
         targetSdk = 36
-        versionCode = 500
-        versionName = "3.0.0"
+        versionCode = 501
+        versionName = "3.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val rawYtInnerTubeKey = System.getenv("YT_INNERTUBE_KEY").takeIf { !it.isNullOrBlank() }
@@ -110,6 +114,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
     buildFeatures {
         compose = true
@@ -122,7 +127,7 @@ kotlin {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         freeCompilerArgs.addAll(
             "-opt-in=kotlin.RequiresOptIn",
-            "-Xjvm-default=all"
+            "-jvm-default=no-compatibility"
         )
     }
 }
@@ -144,6 +149,7 @@ dependencies {
     ksp(libs.hilt.compiler)
 
     // Core Android
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
@@ -158,22 +164,23 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     
     // Glance for Widgets
-    implementation("androidx.glance:glance-appwidget:1.0.0")
+    implementation("androidx.glance:glance-appwidget:1.2.0")
     
     // Navigation
-    implementation("androidx.navigation:navigation-compose:2.7.6")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
     
     // ViewModel
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     
     // Media3 ExoPlayer
-    implementation("androidx.media3:media3-exoplayer:1.2.0")
-    implementation("androidx.media3:media3-session:1.2.0")
-    implementation("androidx.media3:media3-ui:1.2.0")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-session:1.11.2")
+    implementation("androidx.media3:media3-ui:1.11.2")
     
-    // Coil for image loading
-    implementation("io.coil-kt:coil-compose:2.5.0")
+    // Coil 3 for image loading
+    implementation("io.coil-kt.coil3:coil-compose:3.7.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     
     // Palette API for color extraction
     implementation("androidx.palette:palette-ktx:1.0.0")
@@ -182,10 +189,10 @@ dependencies {
     implementation("com.google.accompanist:accompanist-permissions:0.33.2-alpha")
     
     // Security for encrypted storage
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.security:security-crypto:1.1.0")
     
     // DataStore for preferences
-    implementation("androidx.datastore:datastore-preferences:1.0.0")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
     
     // JAudioTagger for audio metadata editing
     implementation("net.jthink:jaudiotagger:3.0.1")
@@ -197,16 +204,16 @@ dependencies {
     implementation(libs.youtubedl.aria2c)
     
     // JSON & Image/Video decoders
-    implementation("com.google.code.gson:gson:2.10.1")
-    implementation("io.coil-kt:coil-video:2.5.0")
+    implementation("com.google.code.gson:gson:2.15.0")
+    implementation("io.coil-kt.coil3:coil-video:3.7.0")
     
     // WorkManager for background downloads
-    implementation("androidx.work:work-runtime-ktx:2.9.0")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     
     // Room for local database
-    implementation("androidx.room:room-runtime:2.7.2")
-    implementation("androidx.room:room-ktx:2.7.2")
-    ksp("androidx.room:room-compiler:2.7.2")
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
     
     // Testing
     testImplementation(libs.junit)
@@ -220,7 +227,7 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.manifest)
     
     // OkHttp for HTTP/2 and standard networking
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     
 
 }

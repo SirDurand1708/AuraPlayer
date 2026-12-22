@@ -16,7 +16,7 @@ import androidx.compose.ui.res.stringResource
 import com.amurayada.music.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.amurayada.music.data.model.Song
 
 @Composable

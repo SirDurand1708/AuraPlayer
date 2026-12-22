@@ -1,4 +1,5 @@
 package com.amurayada.music.ui.screens.home
+import coil3.request.crossfade
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,7 +23,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.amurayada.music.data.model.Album
 import com.amurayada.music.data.model.Artist
 import com.amurayada.music.data.model.Song
@@ -528,7 +529,7 @@ private fun GoogleStyleCard(
             modifier = Modifier.aspectRatio(1f)
         ) {
             AsyncImage(
-                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                     .data(song.albumArtUri)
                     .crossfade(true)
                     .build(),
@@ -576,7 +577,7 @@ private fun GoogleStyleAlbumCard(
         ) {
             if (album.artworkUri != null) {
                 AsyncImage(
-                    model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                    model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                         .data(album.artworkUri)
                         .crossfade(true)
                         .build(),
@@ -645,7 +646,7 @@ private fun GoogleStyleListItem(
             modifier = Modifier.size(48.dp)
         ) {
             AsyncImage(
-                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                     .data(song.albumArtUri)
                     .crossfade(true)
                     .build(),
@@ -729,7 +730,7 @@ private fun GoogleStyleWideCard(
             modifier = Modifier.size(64.dp) // Bigger image (was 56)
         ) {
             AsyncImage(
-                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                     .data(song.albumArtUri)
                     .crossfade(true)
                     .build(),
@@ -780,7 +781,7 @@ private fun GoogleStyleArtistCard(
             modifier = Modifier.aspectRatio(1f)
         ) {
             AsyncImage(
-                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                     .data(artist.imageUrl)
                     .crossfade(true)
                     .build(),
@@ -821,7 +822,7 @@ private fun GoogleStyleImmersiveCard(
         ) {
             if (album.artworkUri != null) {
                 AsyncImage(
-                    model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                    model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                         .data(album.artworkUri)
                         .crossfade(true)
                         .build(),
@@ -906,7 +907,7 @@ private fun GoogleStylePlaylistCard(
         ) {
             if (playlist.artworkUri != null) {
                 AsyncImage(
-                    model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                    model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                         .data(playlist.artworkUri)
                         .crossfade(true)
                         .build(),

@@ -1,4 +1,5 @@
 package com.amurayada.music.ui.screens.search
+import coil3.request.crossfade
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -26,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.amurayada.music.data.model.Song
 import com.amurayada.music.data.model.Album
 import com.amurayada.music.data.model.Artist
@@ -225,7 +226,7 @@ fun SearchScreen(
                                             ) {
                                                 // Image
                                                 AsyncImage(
-                                                    model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                                    model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                                         .data(when(topResult.first) {
                                                             "Artist" -> (topResult.second as Artist).imageUrl
                                                             "Song" -> (topResult.second as Song).albumArtUri
@@ -326,7 +327,7 @@ fun SearchScreen(
                                         supportingContent = { Text("Álbum • ${album.artist}") },
                                         leadingContent = {
                                             AsyncImage(
-                                                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                                model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                                     .data(album.artworkUri)
                                                     .crossfade(true)
                                                     .build(),
@@ -363,7 +364,7 @@ fun SearchScreen(
                                         supportingContent = { Text("Playlist • ${playlist.songCount} canciones") },
                                         leadingContent = {
                                             AsyncImage(
-                                                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                                model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                                     .data(playlist.artworkUri)
                                                     .crossfade(true)
                                                     .build(),
@@ -426,7 +427,7 @@ fun SearchScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                          AsyncImage(
-                                            model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                            model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                                 .data(artist.imageUrl)
                                                 .crossfade(true)
                                                 .build(),
@@ -466,7 +467,7 @@ fun SearchScreen(
                                         supportingContent = { Text("Álbum • ${album.artist}") },
                                         leadingContent = {
                                             AsyncImage(
-                                                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                                model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                                     .data(album.artworkUri)
                                                     .crossfade(true)
                                                     .build(),
@@ -504,7 +505,7 @@ fun SearchScreen(
                                         supportingContent = { Text("Playlist • ${playlist.songCount} canciones") },
                                         leadingContent = {
                                             AsyncImage(
-                                                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                                model = coil3.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
                                                     .data(playlist.artworkUri)
                                                     .crossfade(true)
                                                     .build(),

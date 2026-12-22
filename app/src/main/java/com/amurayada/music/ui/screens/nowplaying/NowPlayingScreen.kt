@@ -1,4 +1,6 @@
 package com.amurayada.music.ui.screens.nowplaying
+import coil3.request.allowHardware
+import coil3.toBitmap
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,10 +48,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
-import coil.ImageLoader
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.request.CachePolicy
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.CachePolicy
 import com.amurayada.music.data.model.PlaybackMode
 import com.amurayada.music.data.model.PlaybackState
 import com.amurayada.music.data.model.Song
@@ -189,7 +191,7 @@ fun NowPlayingScreen(
     
     // Dynamic colors from album art
     var gradientColors by remember { mutableStateOf(Color.Black to Color.Black) }
-    val imageLoader = remember(context) { coil.Coil.imageLoader(context) }
+    val imageLoader = remember(context) { coil3.SingletonImageLoader.get(context) }
     
     LaunchedEffect(currentSong.id, currentSong.path, currentSong.albumArtUri) {
         try {
@@ -199,7 +201,7 @@ fun NowPlayingScreen(
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .build()
             val result = imageLoader.execute(request)
-            val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
+            val bitmap = result.image?.toBitmap()
             bitmap?.let {
                 Palette.from(it).generate { palette ->
                     gradientColors = com.amurayada.music.ui.utils.extractGradientColors(palette)
