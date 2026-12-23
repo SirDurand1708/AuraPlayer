@@ -1,14 +1,14 @@
 {
-  "version": "3.0.2",
-  "version_code": 502,
-  "release_date": "2026-12-22",
-  "title": "Aura Player v3.0.2 — Rediseño Cápsula Ultrafina del Nivelador de Volumen",
-  "changelog": "🎛️ v3.0.2: Nuevo nivelador de volumen flotante (Opción A — Cápsula Ultrafina diseñada en Stitch): reduce drásticamente el espacio ocupado en pantalla (~52dp en una sola línea), incluye botón rápido de mute/unmute, barra continua deslizable 0–300% con muescas de referencia en 100% y 200%, lectura numérica tabular, presets integrados 100/200/300 y micro-etiqueta flotante SUPER VOLUMEN.",
+  "version": "3.0.3",
+  "version_code": 503,
+  "release_date": "2026-12-23",
+  "title": "Aura Player v3.0.3 — Barra de Selección Fija en Canciones",
+  "changelog": "✅ v3.0.3: La barra de acciones de selección múltiple en la pestaña Canciones ahora permanece fija en la parte superior al desplazarse por listas largas (facilitando crear playlists y subplaylists). Incluye animación suave sin parpadeo del contador, botón claro de seleccionar/deseleccionar todo, separación del botón eliminar con áreas táctiles de 40dp y eliminación de solapamientos con el desplazamiento rápido.",
   "android": {
-    "version": "3.0.2",
-    "version_code": 502,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.0.2/AuraPlayer-v3.0.2-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.0.2/AuraPlayer-v3.0.2-universal.apk",
+    "version": "3.0.3",
+    "version_code": 503,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.0.3/AuraPlayer-v3.0.3-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.0.3/AuraPlayer-v3.0.3-universal.apk",
     "min_version_code": 201
   }
 }

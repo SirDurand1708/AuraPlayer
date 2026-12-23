@@ -3,14 +3,15 @@ package com.amurayada.music.ui.screens.music
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,12 +29,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.amurayada.music.ui.components.AuraFastScroller
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
@@ -67,10 +68,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.amurayada.music.data.model.Song
 import com.amurayada.music.data.model.SongSort
 import kotlinx.coroutines.launch
@@ -207,6 +206,11 @@ internal fun SongsListContent(
         }
     }
     val inSelectionMode = selectedIds.isNotEmpty()
+    var lastSelectedCount by remember { mutableIntStateOf(0) }
+    if (inSelectionMode) {
+        lastSelectedCount = selectedIds.size
+    }
+    val allSelected = songs.isNotEmpty() && selectedIds.size == songs.size
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val showScrollToTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 12 } }
@@ -219,104 +223,116 @@ internal fun SongsListContent(
         selectedIds.clear()
     }
 
-    PullToRefreshBox(
-        isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize()
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp)
+    Column(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = inSelectionMode,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Surface(
+                color = MusicCardBg,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MusicAccent.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                if (inSelectionMode) {
-                    item {
-                        Surface(
-                            color = MusicCardBg,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, MusicAccent.copy(alpha = 0.5f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconButton(
-                                    onClick = { selectedIds.clear() },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Cancelar selección", tint = MusicTextPrimary, modifier = Modifier.size(18.dp))
-                                }
-                                Text(
-                                    text = "${selectedIds.size}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MusicAccent
-                                )
-                                Spacer(Modifier.weight(1f))
-                                IconButton(
-                                    onClick = {
-                                        val batch = songs.filter { selectedIds.contains(it.id) }
-                                        onAddMultipleToPlaylist(batch)
-                                        selectedIds.clear()
-                                    },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(Icons.Rounded.PlaylistAdd, contentDescription = "Añadir a playlist", tint = MusicTextPrimary, modifier = Modifier.size(20.dp))
-                                }
-                                IconButton(
-                                    onClick = {
-                                        val batch = songs.filter { selectedIds.contains(it.id) }
-                                        onAddMultipleToQueue(batch)
-                                        selectedIds.clear()
-                                    },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(Icons.Rounded.QueueMusic, contentDescription = "Añadir a la cola", tint = MusicTextPrimary, modifier = Modifier.size(20.dp))
-                                }
-                                IconButton(
-                                    onClick = {
-                                        val batch = songs.filter { selectedIds.contains(it.id) }
-                                        onHideMultiple(batch)
-                                        selectedIds.clear()
-                                    },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(Icons.Rounded.VisibilityOff, contentDescription = "Ocultar", tint = MusicTextPrimary, modifier = Modifier.size(20.dp))
-                                }
-                                IconButton(
-                                    onClick = {
-                                        val batch = songs.filter { selectedIds.contains(it.id) }
-                                        onDeleteMultiple(batch)
-                                        selectedIds.clear()
-                                    },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Eliminar", tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
-                                }
-                                IconButton(
-                                    onClick = {
-                                        if (selectedIds.size == songs.size) {
-                                            selectedIds.clear()
-                                        } else {
-                                            selectedIds.clear()
-                                            selectedIds.addAll(songs.map { it.id })
-                                        }
-                                    },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(Icons.Rounded.SelectAll, contentDescription = "Seleccionar todo", tint = MusicAccent, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { selectedIds.clear() },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Cancelar selección", tint = MusicTextPrimary, modifier = Modifier.size(18.dp))
                     }
-                } else {
-                    item {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "$lastSelectedCount",
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = MusicAccent
+                    )
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = {
+                            if (allSelected) {
+                                selectedIds.clear()
+                            } else {
+                                selectedIds.clear()
+                                selectedIds.addAll(songs.map { it.id })
+                            }
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                            contentDescription = if (allSelected) "Deseleccionar todo" else "Seleccionar todo",
+                            tint = if (allSelected) MusicAccent else MusicTextPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val batch = songs.filter { selectedIds.contains(it.id) }
+                            onAddMultipleToPlaylist(batch)
+                            selectedIds.clear()
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlaylistAdd, contentDescription = "Añadir a playlist", tint = MusicTextPrimary, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            val batch = songs.filter { selectedIds.contains(it.id) }
+                            onAddMultipleToQueue(batch)
+                            selectedIds.clear()
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Rounded.QueueMusic, contentDescription = "Añadir a la cola", tint = MusicTextPrimary, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            val batch = songs.filter { selectedIds.contains(it.id) }
+                            onHideMultiple(batch)
+                            selectedIds.clear()
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Rounded.VisibilityOff, contentDescription = "Ocultar", tint = MusicTextPrimary, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            val batch = songs.filter { selectedIds.contains(it.id) }
+                            onDeleteMultiple(batch)
+                            selectedIds.clear()
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Eliminar", tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
+                    item(key = "songs_header") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -417,73 +433,73 @@ internal fun SongsListContent(
                             }
                         }
                     }
-                }
 
-                items(songs, key = { it.id }, contentType = { "song_item" }) { song ->
-                    val isCurrent = currentSong?.id == song.id
-                    val isSelected = selectedIds.contains(song.id)
-                    LarkSongRow(
-                        song = song,
-                        isCurrent = isCurrent,
-                        isPlaying = isCurrent && isPlaying,
-                        inSelectionMode = inSelectionMode,
-                        isSelected = isSelected,
-                        lrcKeys = lrcKeys,
-                        showAlphabetPadding = false,
-                        onClick = {
-                            if (inSelectionMode) {
+                    items(songs, key = { it.id }, contentType = { "song_item" }) { song ->
+                        val isCurrent = currentSong?.id == song.id
+                        val isSelected = selectedIds.contains(song.id)
+                        LarkSongRow(
+                            song = song,
+                            isCurrent = isCurrent,
+                            isPlaying = isCurrent && isPlaying,
+                            inSelectionMode = inSelectionMode,
+                            isSelected = isSelected,
+                            lrcKeys = lrcKeys,
+                            showAlphabetPadding = false,
+                            onClick = {
+                                if (inSelectionMode) {
+                                    if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                } else {
+                                    onSongClick(song)
+                                }
+                            },
+                            onLongClick = {
                                 if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
-                            } else {
-                                onSongClick(song)
-                            }
-                        },
-                        onLongClick = {
-                            if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
-                        },
-                        onPlayNext = { onPlayNext(song) },
-                        onAddToQueue = { onAddToQueue(song) },
-                        onAddToPlaylist = { onAddToPlaylist(song) },
-                        onEditTags = { onEditTags(song) },
-                        onShowDetails = { onShowDetails(song) },
-                        onStandardize = { onStandardize(song) },
-                        onShare = { onShare(song) },
-                        onHide = { onHide(song) },
-                        onDelete = { onDelete(song) }
-                    )
-                }
-            }
-
-            AuraFastScroller(
-                listState = listState,
-                totalItems = songs.size,
-                headerItemCount = 1,
-                labelForIndex = { idx ->
-                    val song = songs.getOrNull(idx)
-                    if (song == null) {
-                        null
-                    } else if (showAlphabetIndex) {
-                        val first = song.title.trimStart().firstOrNull()?.uppercaseChar()
-                        if (first != null && first in 'A'..'Z') first.toString() else "#"
-                    } else {
-                        "#${idx + 1}"
+                            },
+                            onPlayNext = { onPlayNext(song) },
+                            onAddToQueue = { onAddToQueue(song) },
+                            onAddToPlaylist = { onAddToPlaylist(song) },
+                            onEditTags = { onEditTags(song) },
+                            onShowDetails = { onShowDetails(song) },
+                            onStandardize = { onStandardize(song) },
+                            onShare = { onShare(song) },
+                            onHide = { onHide(song) },
+                            onDelete = { onDelete(song) }
+                        )
                     }
                 }
-            )
 
-            AnimatedVisibility(
-                visible = showScrollToTop,
-                enter = fadeIn() + scaleIn(),
-                exit = fadeOut() + scaleOut(),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 16.dp)
-            ) {
-                SmallFloatingActionButton(
-                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
-                    containerColor = MusicCardBg,
-                    contentColor = MusicAccent
+                AuraFastScroller(
+                    listState = listState,
+                    totalItems = songs.size,
+                    headerItemCount = 1,
+                    labelForIndex = { idx ->
+                        val song = songs.getOrNull(idx)
+                        if (song == null) {
+                            null
+                        } else if (showAlphabetIndex) {
+                            val first = song.title.trimStart().firstOrNull()?.uppercaseChar()
+                            if (first != null && first in 'A'..'Z') first.toString() else "#"
+                        } else {
+                            "#${idx + 1}"
+                        }
+                    }
+                )
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showScrollToTop,
+                    enter = fadeIn() + scaleIn(),
+                    exit = fadeOut() + scaleOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = if (songs.size >= 15) 44.dp else 16.dp, bottom = 16.dp)
                 ) {
-                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Ir arriba")
+                    SmallFloatingActionButton(
+                        onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                        containerColor = MusicCardBg,
+                        contentColor = MusicAccent
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Ir arriba")
+                    }
                 }
             }
         }
