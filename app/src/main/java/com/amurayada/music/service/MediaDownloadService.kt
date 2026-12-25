@@ -190,7 +190,7 @@ class MediaDownloadService : Service() {
         when (intent.action) {
             ACTION_START_DOWNLOAD -> {
                 val url = intent.getStringExtra(EXTRA_URL)
-                val formatKey = intent.getStringExtra(EXTRA_FORMAT) ?: MediaFormat.MP3_320.name
+                val formatKey = intent.getStringExtra(EXTRA_FORMAT) ?: MediaFormat.M4A.name
                 val format = MediaFormat.fromKey(formatKey)
                 val processId = intent.getStringExtra(EXTRA_PROCESS_ID)
 

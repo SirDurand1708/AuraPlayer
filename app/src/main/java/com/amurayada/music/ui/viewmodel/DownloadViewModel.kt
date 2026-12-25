@@ -199,7 +199,7 @@ class DownloadViewModel @Inject constructor(
                 if (toAutoResume.isNotEmpty()) {
                     com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
                     toAutoResume.forEach { item ->
-                        val fmt = MediaFormat.entries.firstOrNull { it.name == item.formatName } ?: MediaFormat.MP3_320
+                        val fmt = MediaFormat.entries.firstOrNull { it.name == item.formatName } ?: MediaFormat.M4A
                         if (!MediaDownloadService.startDownload(getApplication(), item.url, fmt, item.processId)) {
                             universalEngine.enqueueDownload(item.url, fmt, item.processId)
                         }

@@ -27,6 +27,7 @@ internal object YtDlpRequestBuilder {
         addOption("--no-update")
         addOption("--concurrent-fragments", 8)
         addOption("--buffer-size", "256K")
+        addOption("--http-chunk-size", "10M")
         addOption("--extractor-args", "youtube:player_client=$playerClient")
         addOption("--retries", 3)
         addOption("--fragment-retries", 3)
@@ -58,7 +59,7 @@ internal object YtDlpRequestBuilder {
                 addOption("--add-metadata")
             }
             MediaFormat.M4A -> {
-                addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+                addOption("-f", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best")
                 addOption("-x")
                 addOption("--audio-format", "m4a")
                 addOption("--add-metadata")

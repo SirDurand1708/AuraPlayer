@@ -1,0 +1,88 @@
+package com.amurayada.music.downloader
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FastParallelDownloaderTest {
+
+    @Test
+    fun `computeByteRanges returns empty list for non-positive content length`() {
+        assertTrue(FastParallelDownloader.computeByteRanges(0L, 8).isEmpty())
+        assertTrue(FastParallelDownloader.computeByteRanges(-10L, 8).isEmpty())
+    }
+
+    @Test
+    fun `computeByteRanges returns single range for files smaller than min chunk size`() {
+        val size = 1024L * 1024L // 1 MB < 2 MB
+        val ranges = FastParallelDownloader.computeByteRanges(size, maxConnections = 8)
+        assertEquals(1, ranges.size)
+        assertEquals(0L, ranges[0].start)
+        assertEquals(size - 1L, ranges[0].endInclusive)
+    }
+
+    @Test
+    fun `computeByteRanges returns single range when maxConnections is 1 or less`() {
+        val size = 20L * 1024L * 1024L
+        assertEquals(1, FastParallelDownloader.computeByteRanges(size, maxConnections = 1).size)
+        assertEquals(1, FastParallelDownloader.computeByteRanges(size, maxConnections = 0).size)
+        assertEquals(size, FastParallelDownloader.computeByteRanges(size, maxConnections = 1)[0].length)
+    }
+
+    @Test
+    fun `computeByteRanges splits exact multiple contiguously without gaps or overlaps`() {
+        val size = 16L * 1024L * 1024L // 16 MB
+        val ranges = FastParallelDownloader.computeByteRanges(size, maxConnections = 8)
+        assertEquals(8, ranges.size)
+        assertContiguousCoverage(ranges, size)
+        ranges.forEach { assertEquals(2L * 1024L * 1024L, it.length) }
+    }
+
+    @Test
+    fun `computeByteRanges splits large non-divisible file accurately`() {
+        val size = 25L * 1024L * 1024L + 137L
+        val ranges = FastParallelDownloader.computeByteRanges(size, maxConnections = 8)
+        assertEquals(8, ranges.size)
+        assertContiguousCoverage(ranges, size)
+    }
+
+    @Test
+    fun `computeByteRanges limits chunk count based on min chunk size`() {
+        val size = 5L * 1024L * 1024L // 5 MB -> max 2 chunks of >= 2 MB
+        val ranges = FastParallelDownloader.computeByteRanges(size, maxConnections = 8)
+        assertEquals(2, ranges.size)
+        assertContiguousCoverage(ranges, size)
+    }
+
+    @Test
+    fun `formatSpeedText formats bytes kilobytes and megabytes cleanly`() {
+        assertEquals("Conectando directo…", FastParallelDownloader.formatSpeedText(0L))
+        assertEquals("Conectando directo…", FastParallelDownloader.formatSpeedText(-50L))
+        assertEquals("512 B/s", FastParallelDownloader.formatSpeedText(512L))
+        assertEquals("450 KB/s", FastParallelDownloader.formatSpeedText(450L * 1024L))
+        assertEquals("5.5 MB/s", FastParallelDownloader.formatSpeedText((5.5 * 1024 * 1024).toLong()))
+    }
+
+    @Test
+    fun `parseTotalLengthFromContentRange extracts valid total size`() {
+        assertEquals(123456L, FastParallelDownloader.parseTotalLengthFromContentRange("bytes 0-0/123456"))
+        assertEquals(-1L, FastParallelDownloader.parseTotalLengthFromContentRange("bytes 0-0/*"))
+        assertEquals(-1L, FastParallelDownloader.parseTotalLengthFromContentRange(null))
+        assertEquals(-1L, FastParallelDownloader.parseTotalLengthFromContentRange("invalid"))
+    }
+
+    private fun assertContiguousCoverage(ranges: List<FastParallelDownloader.ByteRange>, expectedTotal: Long) {
+        assertEquals(0L, ranges.first().start)
+        assertEquals(expectedTotal - 1L, ranges.last().endInclusive)
+        var total = 0L
+        for (i in ranges.indices) {
+            val range = ranges[i]
+            assertTrue("Range must have start <= endInclusive", range.start <= range.endInclusive)
+            if (i > 0) {
+                assertEquals(ranges[i - 1].endInclusive + 1L, range.start)
+            }
+            total += range.length
+        }
+        assertEquals(expectedTotal, total)
+    }
+}

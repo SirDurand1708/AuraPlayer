@@ -1,9 +1,9 @@
 # Elephant Memory — AuraPlayer
 
-- **last_verified_commit:** `69395cb` (`v3.0.3`, `versionCode = 503`)
-- **last_updated:** `2026-12-24`
+- **last_verified_commit:** `2fa968c` (`v3.0.4`, `versionCode = 504`)
+- **last_updated:** `2026-12-25`
 - **branch:** `main`
-- **pending_local_feature:** Blindaje de respaldo de playlists, carpetas y subplaylists (`v2` + SAF + MediaStore, listo para `v3.0.4` si el usuario decide publicarlo)
+- **latest_release:** `v3.1.0` (`versionCode = 510`) — Motor Híbrido Ultrarrápido (carril rápido nativo OkHttp + fallback yt-dlp/aria2c)
 
 ## Invariantes Arquitectónicos
 - `:domain` permanece Kotlin puro (sin imports `android.*`).

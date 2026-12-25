@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.io.File
@@ -55,6 +56,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
     private val downloadSemaphore = Semaphore(2)
     private val engineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val extractedInfoCache = android.util.LruCache<String, ExtractedMediaInfo>(40)
     private val enqueueLock = Any()
 
     private val _downloadsState = MutableStateFlow<Map<String, UniversalDownloadState>>(emptyMap())
@@ -420,6 +422,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 "YoutubeDL.getInfo fallback to MediaExtractor for $cleanUrl: ${e.message}"
             )
             val fallback = MediaExtractor.extract(cleanUrl, preferredFormat)
+            extractedInfoCache.put(UrlUtils.normalizeMediaUrl(cleanUrl), fallback)
             val result = UniversalMediaMetadata(
                 title = FilenameStandardizer.standardizeTitle(fallback.title),
                 artist = fallback.author.ifBlank { "OmniVault" },
@@ -596,99 +599,116 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 }
             }
 
-            kotlinx.coroutines.coroutineScope {
-                val prepTickerJob = launch(Dispatchers.IO) {
-                    while (isActive && !hasStartedBytes.get()) {
-                        delay(1000L)
-                        synchronized(stateLock) {
-                            if (hasStartedBytes.get()) return@synchronized
-                            val elapsedSec = ((System.currentTimeMillis() - prepStartMs) / 1000L).coerceAtLeast(1L)
-                            if (elapsedSec >= 3L && currentState.status == DownloadStatus.FETCHING_METADATA) {
-                                currentState = currentState.copy(
-                                    speedText = "${lastPrepStageRef.get()} (${elapsedSec}s)"
-                                )
-                                publishState(currentState)
-                            }
-                        }
+            val fastDownloadedFile = tryFastDirectDownload(
+                cleanUrl = cleanUrl,
+                format = format,
+                tempCacheDir = tempCacheDir,
+                safeBaseName = safeBaseName.ifBlank { "media_$processId" },
+                onStateUpdate = { updateBlock ->
+                    synchronized(stateLock) {
+                        currentState = updateBlock(currentState)
+                        publishState(currentState)
                     }
                 }
-                try {
-                    try {
-                        // Intento 1 sin cookies para que android_vr/ios funcionen directo sin depender de QuickJS
-                        runDownloadAttempt(false, "android_vr,ios,mweb,default")
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (firstErr: Exception) {
-                        var lastErr: Exception = firstErr
-                        var retrySucceeded = false
-                        val firstMsg = firstErr.message ?: firstErr.localizedMessage ?: ""
-                        val isJsChallengeOrOldEngine = firstMsg.contains("[jsc]", ignoreCase = true) ||
-                            firstMsg.contains("quickjs", ignoreCase = true) ||
-                            firstMsg.contains("TypeError:", ignoreCase = true) ||
-                            firstMsg.contains("older than 90 days", ignoreCase = true) ||
-                            firstMsg.contains("Signature extraction failed", ignoreCase = true) ||
-                            firstMsg.contains("nsig", ignoreCase = true)
+            )
 
-                        if (isJsChallengeOrOldEngine) {
+            val downloadedCacheFile = if (fastDownloadedFile != null) {
+                fastDownloadedFile
+            } else {
+                kotlinx.coroutines.coroutineScope {
+                    val prepTickerJob = launch(Dispatchers.IO) {
+                        while (isActive && !hasStartedBytes.get()) {
+                            delay(1000L)
                             synchronized(stateLock) {
-                                hasStartedBytes.set(false)
-                                lastPrepStageRef.set("Actualizando motor yt-dlp…")
-                                currentState = currentState.copy(
-                                    status = DownloadStatus.FETCHING_METADATA,
-                                    progress = 0f,
-                                    etaInSeconds = 0L,
-                                    speedText = "Actualizando motor yt-dlp…"
-                                )
-                                publishState(currentState)
-                            }
-                            val updated = com.amurayada.music.MusicApplication.getInstance()?.updateYoutubeDLIfNeeded(force = true)
-                            if (updated != null) {
-                                try {
-                                    hasStartedBytes.set(false)
-                                    runDownloadAttempt(false, "android_vr,ios,mweb,default")
-                                    retrySucceeded = true
-                                } catch (ce: CancellationException) {
-                                    throw ce
-                                } catch (retryErr: Exception) {
-                                    lastErr = retryErr
+                                if (hasStartedBytes.get()) return@synchronized
+                                val elapsedSec = ((System.currentTimeMillis() - prepStartMs) / 1000L).coerceAtLeast(1L)
+                                if (elapsedSec >= 3L && currentState.status == DownloadStatus.FETCHING_METADATA) {
+                                    currentState = currentState.copy(
+                                        speedText = "${lastPrepStageRef.get()} (${elapsedSec}s)"
+                                    )
+                                    publishState(currentState)
                                 }
                             }
                         }
+                    }
+                    try {
+                        try {
+                            // Intento 1 sin cookies para que android_vr/ios funcionen directo sin depender de QuickJS
+                            runDownloadAttempt(false, "android_vr,ios,mweb,default")
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (firstErr: Exception) {
+                            var lastErr: Exception = firstErr
+                            var retrySucceeded = false
+                            val firstMsg = firstErr.message ?: firstErr.localizedMessage ?: ""
+                            val isJsChallengeOrOldEngine = firstMsg.contains("[jsc]", ignoreCase = true) ||
+                                firstMsg.contains("quickjs", ignoreCase = true) ||
+                                firstMsg.contains("TypeError:", ignoreCase = true) ||
+                                firstMsg.contains("older than 90 days", ignoreCase = true) ||
+                                firstMsg.contains("Signature extraction failed", ignoreCase = true) ||
+                                firstMsg.contains("nsig", ignoreCase = true)
 
-                        // Si sigue fallando (o no actualizó), comprobar si el error real requiere cookies de sesión
-                        if (!retrySucceeded) {
-                            val errText = lastErr.message ?: lastErr.localizedMessage ?: ""
-                            val needsAuthCookies = errText.contains("Sign in", ignoreCase = true) ||
-                                errText.contains("confirm your age", ignoreCase = true) ||
-                                errText.contains("age-restricted", ignoreCase = true) ||
-                                errText.contains("not a bot", ignoreCase = true) ||
-                                errText.contains("members-only", ignoreCase = true) ||
-                                errText.contains("Private video", ignoreCase = true)
-                            if (needsAuthCookies && com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(appContext).isLoggedIn()) {
+                            if (isJsChallengeOrOldEngine) {
                                 synchronized(stateLock) {
                                     hasStartedBytes.set(false)
-                                    lastPrepStageRef.set("Reintentando con sesión YT…")
+                                    lastPrepStageRef.set("Actualizando motor yt-dlp…")
                                     currentState = currentState.copy(
                                         status = DownloadStatus.FETCHING_METADATA,
                                         progress = 0f,
                                         etaInSeconds = 0L,
-                                        speedText = "Reintentando con sesión YT…"
+                                        speedText = "Actualizando motor yt-dlp…"
                                     )
                                     publishState(currentState)
                                 }
-                                runDownloadAttempt(true, "tv,web,default")
-                            } else {
-                                throw lastErr
+                                val updated = com.amurayada.music.MusicApplication.getInstance()?.updateYoutubeDLIfNeeded(force = true)
+                                if (updated != null) {
+                                    try {
+                                        hasStartedBytes.set(false)
+                                        runDownloadAttempt(false, "android_vr,ios,mweb,default")
+                                        retrySucceeded = true
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (retryErr: Exception) {
+                                        lastErr = retryErr
+                                    }
+                                }
+                            }
+
+                            // Si sigue fallando (o no actualizó), comprobar si el error real requiere cookies de sesión
+                            if (!retrySucceeded) {
+                                val errText = lastErr.message ?: lastErr.localizedMessage ?: ""
+                                val needsAuthCookies = errText.contains("Sign in", ignoreCase = true) ||
+                                    errText.contains("confirm your age", ignoreCase = true) ||
+                                    errText.contains("age-restricted", ignoreCase = true) ||
+                                    errText.contains("not a bot", ignoreCase = true) ||
+                                    errText.contains("members-only", ignoreCase = true) ||
+                                    errText.contains("Private video", ignoreCase = true)
+                                if (needsAuthCookies && com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(appContext).isLoggedIn()) {
+                                    synchronized(stateLock) {
+                                        hasStartedBytes.set(false)
+                                        lastPrepStageRef.set("Reintentando con sesión YT…")
+                                        currentState = currentState.copy(
+                                            status = DownloadStatus.FETCHING_METADATA,
+                                            progress = 0f,
+                                            etaInSeconds = 0L,
+                                            speedText = "Reintentando con sesión YT…"
+                                        )
+                                        publishState(currentState)
+                                    }
+                                    runDownloadAttempt(true, "tv,web,default")
+                                } else {
+                                    throw lastErr
+                                }
                             }
                         }
+                    } finally {
+                        prepTickerJob.cancel()
                     }
-                } finally {
-                    prepTickerJob.cancel()
                 }
-            }
 
-            val downloadedCacheFile = findDownloadedFile(tempCacheDir)
-                ?: throw IllegalStateException("yt-dlp no generó un archivo de salida válido en caché")
+                findDownloadedFile(tempCacheDir)
+                    ?: throw IllegalStateException("yt-dlp no generó un archivo de salida válido en caché")
+            }
 
             if (cachedMeta == null) {
                 val resolvedTitle = FilenameStandardizer.standardizeTitle(
@@ -739,19 +759,11 @@ class UniversalDownloadEngine private constructor(context: Context) {
             }
 
             if (format.isAudio) {
-                val lyricsContent = LyricsHelper.fetchLyrics(metadata.title, metadata.artist)
                 if (coverBytes != null && coverBytes.isNotEmpty()) {
                     if (finalExt == "mp3") {
-                        CoverArtHelper.embedCoverInMp3(downloadedCacheFile, coverBytes, metadata.title, metadata.artist, lyricsContent)
+                        CoverArtHelper.embedCoverInMp3(downloadedCacheFile, coverBytes, metadata.title, metadata.artist, null)
                     } else {
-                        CoverArtHelper.embedCoverInM4a(downloadedCacheFile, coverBytes, metadata.title, metadata.artist, lyricsContent)
-                    }
-                }
-                if (!lyricsContent.isNullOrBlank()) {
-                    val outDir = StorageHelper.getOutputDirectory(true, appContext)
-                    val lrcFile = LyricsHelper.saveLrcFile(outDir, safeBaseName, lyricsContent)
-                    if (lrcFile != null) {
-                        StorageHelper.scanMediaFile(appContext, lrcFile, "text/plain")
+                        CoverArtHelper.embedCoverInM4a(downloadedCacheFile, coverBytes, metadata.title, metadata.artist, null)
                     }
                 }
             }
@@ -763,9 +775,9 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 isAudio = format.isAudio
             )
 
+            val entitySongId = preloadedSongId ?: computeStableSongId(cleanUrl, !format.isAudio)
             // Registrar en DownloadDatabase (Room SQLite) sin revertir el éxito si el archivo ya fue exportado
             try {
-                val entitySongId = preloadedSongId ?: computeStableSongId(cleanUrl, !format.isAudio)
                 val entity = DownloadEntity(
                     songId = entitySongId,
                     title = metadata.title,
@@ -803,6 +815,39 @@ class UniversalDownloadEngine private constructor(context: Context) {
             )
             publishState(currentState)
             _downloadEvents.tryEmit(DownloadEvent.Completed(currentState))
+
+            if (format.isAudio) {
+                val lyricsTitle = metadata.title
+                val lyricsArtist = metadata.artist
+                val lyricsBaseName = safeBaseName
+                val lyricsSongId = entitySongId
+                val exportedPhysicalFile = exported.second
+                engineScope.launch(Dispatchers.IO) {
+                    try {
+                        val lyricsContent = LyricsHelper.fetchLyrics(lyricsTitle, lyricsArtist)
+                        if (!lyricsContent.isNullOrBlank()) {
+                            val stillInDb = try {
+                                downloadDao.isDownloaded(lyricsSongId)
+                            } catch (_: Exception) {
+                                false
+                            }
+                            val physicalExists = exportedPhysicalFile == null || exportedPhysicalFile.exists()
+                            if (stillInDb && physicalExists) {
+                                val outDir = StorageHelper.getOutputDirectory(true, appContext)
+                                val lrcFile = LyricsHelper.saveLrcFile(outDir, lyricsBaseName, lyricsContent)
+                                if (lrcFile != null) {
+                                    StorageHelper.scanMediaFile(appContext, lrcFile, "text/plain")
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        com.amurayada.music.utils.AuraLogger.w(
+                            "UniversalDownloadEngine",
+                            "Background lyrics fetch skipped for $lyricsTitle: ${e.message}"
+                        )
+                    }
+                }
+            }
 
             return@withContext UniversalDownloadResult(
                 processId = processId,
@@ -842,6 +887,178 @@ class UniversalDownloadEngine private constructor(context: Context) {
             } catch (_: Exception) {}
         }
         }
+    }
+
+    private suspend fun tryFastDirectDownload(
+        cleanUrl: String,
+        format: MediaFormat,
+        tempCacheDir: File,
+        safeBaseName: String,
+        onStateUpdate: ((UniversalDownloadState) -> UniversalDownloadState) -> Unit
+    ): File? {
+        if (format == MediaFormat.MP3_320) return null
+
+        val lowerSource = cleanUrl.lowercase()
+        val isYouTube = lowerSource.contains("youtube.com") || lowerSource.contains("youtu.be")
+        // En YouTube MP4_MAX siempre va por yt-dlp + aria2c para obtener máxima resolución real (DASH).
+        if (isYouTube && format == MediaFormat.MP4_MAX) return null
+
+        val normalizedUrl = UrlUtils.normalizeMediaUrl(cleanUrl)
+        val cachedInfo = extractedInfoCache[normalizedUrl]?.takeIf { info ->
+            if (format.isAudio) info.format.isAudio else !info.format.isAudio && info.format == format
+        }
+
+        val info = cachedInfo ?: try {
+            onStateUpdate {
+                it.copy(
+                    status = DownloadStatus.FETCHING_METADATA,
+                    progress = 0f,
+                    etaInSeconds = 0L,
+                    speedText = "Conectando directo…"
+                )
+            }
+            withTimeoutOrNull(4_000L) {
+                MediaExtractor.extract(cleanUrl, format)
+            }?.also { extractedInfoCache.put(normalizedUrl, it) }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            com.amurayada.music.utils.AuraLogger.w(
+                "UniversalDownloadEngine",
+                "Fast lane resolve skipped for $cleanUrl: ${e.message}"
+            )
+            null
+        } ?: return null
+
+        val targetUrl = selectFastLaneStreamUrl(info, format, isYouTube) ?: return null
+        val ext = if (format == MediaFormat.M4A) "m4a" else "mp4"
+        val destFile = File(tempCacheDir, "${safeBaseName}_fast.$ext")
+        val maxConnections = if (activeProcesses.size > 1) 4 else 8
+
+        return try {
+            onStateUpdate {
+                it.copy(
+                    status = DownloadStatus.DOWNLOADING,
+                    progress = 0f,
+                    etaInSeconds = -1L,
+                    speedText = "Conectando directo…"
+                )
+            }
+            FastParallelDownloader.download(
+                url = targetUrl,
+                destinationFile = destFile,
+                maxConnections = maxConnections,
+                headers = info.requestHeaders,
+                onProgress = { downloadedBytes, totalBytes, speedBytesPerSec ->
+                    val normalizedProgress = if (totalBytes > 0L) {
+                        (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0.01f, 0.95f)
+                    } else {
+                        0f
+                    }
+                    val etaSec = if (totalBytes > 0L && speedBytesPerSec > 0L) {
+                        ((totalBytes - downloadedBytes).coerceAtLeast(0L) / speedBytesPerSec)
+                    } else {
+                        -1L
+                    }
+                    val speedLabel = FastParallelDownloader.formatSpeedText(speedBytesPerSec)
+                    onStateUpdate { prev ->
+                        prev.copy(
+                            progress = if (normalizedProgress > 0f) normalizedProgress else prev.progress,
+                            etaInSeconds = etaSec,
+                            speedText = speedLabel,
+                            status = DownloadStatus.DOWNLOADING
+                        )
+                    }
+                }
+            )
+            destFile
+        } catch (ce: CancellationException) {
+            try { if (destFile.exists()) destFile.delete() } catch (_: Exception) {}
+            throw ce
+        } catch (e: Exception) {
+            com.amurayada.music.utils.AuraLogger.w(
+                "UniversalDownloadEngine",
+                "FastParallelDownloader fallback to yt-dlp (${format.name}) [$cleanUrl]: ${e.message}"
+            )
+            try { if (destFile.exists()) destFile.delete() } catch (_: Exception) {}
+            extractedInfoCache.remove(normalizedUrl)
+            null
+        }
+    }
+
+    private fun selectFastLaneStreamUrl(
+        info: ExtractedMediaInfo,
+        format: MediaFormat,
+        isYouTube: Boolean
+    ): String? {
+        fun isDirectHttpStream(url: String): Boolean {
+            if (url.isBlank()) return false
+            val lower = url.lowercase()
+            return (lower.startsWith("http://") || lower.startsWith("https://")) &&
+                !lower.contains(".m3u8") &&
+                !lower.contains(".mpd")
+        }
+
+        fun extractItag(url: String): Int? =
+            Regex("""[?&]itag=(\d+)""").find(url)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+        if (format == MediaFormat.M4A) {
+            val candidates = (listOf(info.directStreamUrl) + info.backupStreamUrls).filter(::isDirectHttpStream)
+            val mp4AudioItags = setOf(139, 140, 141, 256, 258)
+            val webmAudioItags = setOf(171, 172, 249, 250, 251, 252, 600)
+            return if (isYouTube) {
+                candidates.firstOrNull { url ->
+                    val lower = url.lowercase()
+                    val itag = extractItag(url)
+                    val isWebmOrOpus = lower.contains("audio/webm") ||
+                        lower.contains("audio%2fwebm") ||
+                        lower.contains("opus") ||
+                        (itag != null && itag in webmAudioItags)
+                    if (isWebmOrOpus) return@firstOrNull false
+                    val isMp4Audio = (itag != null && itag in mp4AudioItags) ||
+                        lower.contains("mime=audio/mp4") ||
+                        lower.contains("mime=audio%2fmp4")
+                    isMp4Audio
+                }
+            } else {
+                candidates.firstOrNull { url ->
+                    val lower = url.lowercase()
+                    val isWebmOrOpus = lower.contains("audio/webm") ||
+                        lower.contains("audio%2fwebm") ||
+                        lower.contains("opus") ||
+                        lower.contains(".webm")
+                    if (lower.contains("googlevideo.com")) {
+                        val itag = extractItag(url)
+                        !isWebmOrOpus && (
+                            (itag != null && itag in mp4AudioItags) ||
+                                lower.contains("mime=audio/mp4") ||
+                                lower.contains("mime=audio%2fmp4")
+                            )
+                    } else {
+                        !isWebmOrOpus
+                    }
+                }
+            }
+        }
+
+        // Video progresivo: si tiene pista de audio separada (DASH), ir directo a yt-dlp + aria2c.
+        if (!info.audioStreamUrl.isNullOrBlank()) return null
+
+        val primary = info.directStreamUrl
+        if (!isDirectHttpStream(primary)) return null
+
+        if (isYouTube) {
+            val itag = extractItag(primary) ?: return null
+            return when (format) {
+                MediaFormat.MP4_MAX -> null
+                MediaFormat.MP4_1080 -> if (itag == 37) primary else null
+                MediaFormat.MP4_720 -> if (itag == 22 || itag == 37) primary else null
+                MediaFormat.MP4_480 -> if (itag == 22 || itag == 37) primary else null
+                else -> null
+            }
+        }
+
+        return primary
     }
 
     private fun buildDownloadRequest(

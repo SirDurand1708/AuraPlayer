@@ -74,7 +74,7 @@ internal class DownloadQueueStore(
         val autoResume = settingsPrefs.getBoolean("auto_resume_downloads", false)
         val updatedStates = mutableMapOf<String, UniversalDownloadState>()
         for (entity in pending) {
-            val fmt = MediaFormat.entries.firstOrNull { it.name == entity.formatName } ?: MediaFormat.MP3_320
+            val fmt = MediaFormat.entries.firstOrNull { it.name == entity.formatName } ?: MediaFormat.M4A
             val targetStatus = if (autoResume) DownloadStatus.QUEUED else DownloadStatus.PAUSED
             if (!autoResume && entity.status != "ERROR") {
                 downloadQueueDao.updateStatus(entity.processId, "PAUSED", entity.errorReason)

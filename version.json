@@ -1,14 +1,14 @@
 {
-  "version": "3.0.4",
-  "version_code": 504,
-  "release_date": "2026-12-24",
-  "title": "Aura Player v3.0.4 — Respaldo Blindado de Playlists y Carpetas",
-  "changelog": "🛡️ v3.0.4: Nuevo respaldo automático v2 con referencias de canción (ID + ruta + título + artista) para re-emparejar playlists, carpetas y subplaylists tras reinstalar. Incluye carpeta persistente elegida por el usuario (SAF), espejo en Documents/AuraPlayer/Backups, protección contra sobrescritura vacía o escaneos parciales, restauración automática silenciosa y botones 1-clic de Respaldar/Restaurar en Ajustes.",
+  "version": "3.1.0",
+  "version_code": 510,
+  "release_date": "2026-12-25",
+  "title": "Aura Player v3.1.0 — Motor Híbrido Ultrarrápido",
+  "changelog": "⚡ v3.1.0: Nuevo motor híbrido de descargas ultrarrápidas (predeterminado): descarga nativa Kotlin + OkHttp en paralelo por rangos HTTP (8 conexiones / 4 si hay 2 activas) sin arrancar Python/yt-dlp ni FFmpeg para M4A nativo y videos progresivos compatibles. Incluye reintento por bloque, cancelación inmediata, fallback automático a yt-dlp + aria2c (--http-chunk-size 10M), M4A nativo como formato predeterminado y letras .lrc en segundo plano sin bloquear el cierre.",
   "android": {
-    "version": "3.0.4",
-    "version_code": 504,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.0.4/AuraPlayer-v3.0.4-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.0.4/AuraPlayer-v3.0.4-universal.apk",
+    "version": "3.1.0",
+    "version_code": 510,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.1.0/AuraPlayer-v3.1.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.1.0/AuraPlayer-v3.1.0-universal.apk",
     "min_version_code": 201
   }
 }

@@ -22,7 +22,7 @@ enum class MediaFormat(
                 "MP4_1080", "1080P", "FULL_HD" -> MP4_1080
                 "MP4_720", "720P", "HD" -> MP4_720
                 "MP4_480", "480P" -> MP4_480
-                else -> MP3_320
+                else -> M4A
             }
         }
     }
