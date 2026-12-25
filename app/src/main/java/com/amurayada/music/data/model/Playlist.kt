@@ -3,6 +3,14 @@ package com.amurayada.music.data.model
 import androidx.compose.runtime.Immutable
 
 @Immutable
+data class PlaylistSongRef(
+    val id: Long,
+    val path: String = "",
+    val title: String = "",
+    val artist: String = ""
+)
+
+@Immutable
 data class Playlist(
     val id: Long,
     val name: String,
@@ -15,5 +23,7 @@ data class Playlist(
     val author: String? = null,
     // Hierarchy (1-level: Folder -> Subplaylists of songs)
     val isFolder: Boolean = false,
-    val parentId: Long? = null
+    val parentId: Long? = null,
+    // Song metadata refs for resilient re-matching after reinstall/rescan
+    val songRefs: List<PlaylistSongRef> = emptyList()
 )

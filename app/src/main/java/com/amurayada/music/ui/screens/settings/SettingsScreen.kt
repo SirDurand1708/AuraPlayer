@@ -51,7 +51,10 @@ import com.amurayada.music.ui.viewmodel.SettingsViewModel
 import com.amurayada.music.data.LocalMediaScanner
 import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.utils.BulkMediaStandardizer
+import com.amurayada.music.utils.PlaylistBackupManager
 import com.amurayada.music.utils.StandardizeCandidate
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,6 +101,31 @@ fun SettingsScreen(
     var isScanningAudioDuplicates by remember { mutableStateOf(false) }
     var duplicateSongsToDelete by remember { mutableStateOf<List<Pair<Song, Long>>?>(null) }
     var lastStandardizedUndoBatch by remember { mutableStateOf<List<StandardizeCandidate>>(emptyList()) }
+    var backupTreeLabel by remember { mutableStateOf(PlaylistBackupManager.getBackupTreeLabel(context)) }
+    var lastBackupTimestamp by remember { mutableLongStateOf(PlaylistBackupManager.getLastBackupTimestamp(context)) }
+
+    val backupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                PlaylistBackupManager.setBackupTreeUri(context, uri)
+                backupTreeLabel = PlaylistBackupManager.getBackupTreeLabel(context)
+                playlistViewModel?.backupNow { ok ->
+                    if (ok) {
+                        lastBackupTimestamp = PlaylistBackupManager.getLastBackupTimestamp(context)
+                    }
+                    Toast.makeText(context, "Carpeta guardada y respaldo actualizado", Toast.LENGTH_SHORT).show()
+                } ?: Toast.makeText(context, "Carpeta guardada", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(context, "No se pudo acceder a esa carpeta", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     val exportPlaylistsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -106,13 +134,19 @@ fun SettingsScreen(
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     try {
-                        val playlistsArr = org.json.JSONArray(playlistViewModel.exportPlaylistsJson())
+                        val rawExport = playlistViewModel.exportPlaylistsJson().trimStart()
+                        val rootObj = if (rawExport.startsWith("{")) {
+                            org.json.JSONObject(rawExport)
+                        } else {
+                            org.json.JSONObject().apply {
+                                put("version", 2)
+                                put("updatedAt", System.currentTimeMillis())
+                                put("playlists", org.json.JSONArray(rawExport))
+                            }
+                        }
                         val hiddenArr = org.json.JSONArray()
                         libraryViewModel?.hiddenSongIds?.forEach { hiddenArr.put(it) }
-                        val rootObj = org.json.JSONObject().apply {
-                            put("playlists", playlistsArr)
-                            put("hiddenSongIds", hiddenArr)
-                        }
+                        rootObj.put("hiddenSongIds", hiddenArr)
                         val json = rootObj.toString(2)
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             out.write(json.toByteArray(Charsets.UTF_8))
@@ -145,13 +179,10 @@ fun SettingsScreen(
                 }
                 if (jsonText != null) {
                     val trimmed = jsonText.trimStart()
-                    var playlistsJsonToImport = jsonText
                     var restoredHidden = 0
                     if (trimmed.startsWith("{")) {
                         try {
                             val rootObj = org.json.JSONObject(trimmed)
-                            val plArr = rootObj.optJSONArray("playlists")
-                            if (plArr != null) playlistsJsonToImport = plArr.toString()
                             val hiddenArr = rootObj.optJSONArray("hiddenSongIds")
                             if (hiddenArr != null && libraryViewModel != null) {
                                 for (i in 0 until hiddenArr.length()) {
@@ -164,7 +195,7 @@ fun SettingsScreen(
                             }
                         } catch (_: Exception) {}
                     }
-                    playlistViewModel.importPlaylistsJson(playlistsJsonToImport) { count ->
+                    playlistViewModel.importPlaylistsJson(jsonText) { count ->
                         val msg = when {
                             count < 0 -> context.getString(R.string.settings_import_invalid)
                             count == 0 && restoredHidden == 0 -> context.getString(R.string.settings_import_empty)
@@ -582,6 +613,88 @@ fun SettingsScreen(
                         }
                     )
                     if (playlistViewModel != null) {
+                        val lastBackupText = remember(lastBackupTimestamp) {
+                            if (lastBackupTimestamp > 0L) {
+                                "Último respaldo: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(lastBackupTimestamp))
+                            } else {
+                                "Sin respaldos recientes"
+                            }
+                        }
+                        val backupSubtitle = if (backupTreeLabel != null) {
+                            "Carpeta: ${backupTreeLabel}\n$lastBackupText"
+                        } else {
+                            "Por defecto: Documents/AuraPlayer/Backups\n$lastBackupText"
+                        }
+                        SettingsItem(
+                            title = "Carpeta de respaldo automático",
+                            subtitle = backupSubtitle,
+                            icon = Icons.Rounded.FolderCopy,
+                            subtitleMaxLines = 3,
+                            onClick = { backupFolderLauncher.launch(null) }
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                onClick = {
+                                    playlistViewModel.backupNow { ok ->
+                                        if (ok) {
+                                            lastBackupTimestamp = PlaylistBackupManager.getLastBackupTimestamp(context)
+                                            Toast.makeText(context, "Respaldo de playlists guardado", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "No se pudo guardar el respaldo (verifica la carpeta o crea una playlist)", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Respaldar",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                onClick = {
+                                    playlistViewModel.restoreFromBackup { count ->
+                                        val msg = when {
+                                            count == 1 -> "Se restauró 1 playlist"
+                                            count > 1 -> "Se restauraron $count playlists"
+                                            else -> "No se encontró ninguna copia de respaldo"
+                                        }
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Restaurar",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Si reinstalas la app, se restaura automáticamente desde Documents/AuraPlayer/Backups o desde la carpeta que elijas.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                        )
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
                         SettingsItem(
                             title = stringResource(R.string.settings_export_playlists),
                             subtitle = stringResource(R.string.settings_export_playlists_sub),

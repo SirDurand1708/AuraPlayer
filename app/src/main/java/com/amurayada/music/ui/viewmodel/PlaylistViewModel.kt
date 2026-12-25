@@ -3,6 +3,8 @@ package com.amurayada.music.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.amurayada.music.data.model.Playlist
+import com.amurayada.music.data.model.PlaylistSongRef
+import com.amurayada.music.data.model.Song
 import com.amurayada.music.domain.repository.PlaylistStoreRepository
 import com.amurayada.music.domain.usecase.ManagePlaylistsUseCase
 import kotlinx.coroutines.flow.StateFlow
@@ -18,11 +20,16 @@ class PlaylistViewModel @Inject constructor(
     constructor(repository: PlaylistStoreRepository) : this(ManagePlaylistsUseCase(repository))
 
     val playlists: StateFlow<List<Playlist>> = managePlaylistsUseCase.playlists
+    val restoredFromBackupCount: StateFlow<Int?> = managePlaylistsUseCase.restoredFromBackupCount
 
     init {
         viewModelScope.launch {
             managePlaylistsUseCase.load()
         }
+    }
+
+    fun consumeRestoredFromBackupNotice() {
+        managePlaylistsUseCase.consumeRestoredFromBackupNotice()
     }
 
     fun createPlaylist(
@@ -132,6 +139,35 @@ class PlaylistViewModel @Inject constructor(
     fun pruneMissingSongs(validSongIds: Set<Long>) {
         viewModelScope.launch {
             managePlaylistsUseCase.pruneMissing(validSongIds)
+        }
+    }
+
+    fun syncSongCatalog(songs: List<Song>, pruneMissing: Boolean = false) {
+        if (songs.isEmpty()) return
+        val catalog = songs.map { song ->
+            PlaylistSongRef(
+                id = song.id,
+                path = song.path,
+                title = song.title,
+                artist = song.artist
+            )
+        }
+        viewModelScope.launch {
+            managePlaylistsUseCase.syncSongCatalog(catalog, pruneMissing)
+        }
+    }
+
+    fun backupNow(onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = managePlaylistsUseCase.backupNow()
+            onResult(ok)
+        }
+    }
+
+    fun restoreFromBackup(onResult: (Int) -> Unit) {
+        viewModelScope.launch {
+            val count = managePlaylistsUseCase.restoreFromBackup()
+            onResult(count)
         }
     }
 }

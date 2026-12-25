@@ -131,9 +131,27 @@ fun MusicPlayerApp(
     }
 
     val currentAudioPlaylists by playlistViewModel.playlists.collectAsState()
+    val restoredBackupCount by playlistViewModel.restoredFromBackupCount.collectAsState()
+    LaunchedEffect(restoredBackupCount) {
+        val count = restoredBackupCount
+        if (count != null && count > 0) {
+            val msg = if (count == 1) {
+                "Se restauró 1 playlist desde tu respaldo"
+            } else {
+                "Se restauraron $count playlists desde tu respaldo"
+            }
+            android.widget.Toast.makeText(
+                context,
+                msg,
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            playlistViewModel.consumeRestoredFromBackupNotice()
+        }
+    }
+
     LaunchedEffect(libraryViewModel.songs, currentAudioPlaylists.isNotEmpty()) {
         if (libraryViewModel.songs.isNotEmpty() && currentAudioPlaylists.isNotEmpty()) {
-            playlistViewModel.pruneMissingSongs(libraryViewModel.songs.mapTo(HashSet()) { it.id })
+            playlistViewModel.syncSongCatalog(libraryViewModel.songs, pruneMissing = false)
         }
     }
 

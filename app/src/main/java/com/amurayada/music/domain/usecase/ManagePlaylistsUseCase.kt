@@ -1,6 +1,7 @@
 package com.amurayada.music.domain.usecase
 
 import com.amurayada.music.data.model.Playlist
+import com.amurayada.music.data.model.PlaylistSongRef
 import com.amurayada.music.domain.repository.PlaylistStoreRepository
 import kotlinx.coroutines.flow.StateFlow
 
@@ -12,6 +13,11 @@ class ManagePlaylistsUseCase(
 ) {
     val playlists: StateFlow<List<Playlist>>
         get() = playlistStore.playlists
+
+    val restoredFromBackupCount: StateFlow<Int?>
+        get() = playlistStore.restoredFromBackupCount
+
+    fun consumeRestoredFromBackupNotice() = playlistStore.consumeRestoredFromBackupNotice()
 
     suspend fun load() = playlistStore.loadPlaylists()
 
@@ -72,4 +78,8 @@ class ManagePlaylistsUseCase(
         playlistStore.importPlaylistsJson(jsonText)
     }
     suspend fun pruneMissing(validSongIds: Set<Long>) = playlistStore.pruneMissingSongs(validSongIds)
+    suspend fun syncSongCatalog(catalog: List<PlaylistSongRef>, pruneMissing: Boolean = false) =
+        playlistStore.syncSongCatalog(catalog, pruneMissing)
+    suspend fun backupNow(): Boolean = playlistStore.backupNow()
+    suspend fun restoreFromBackup(): Int = playlistStore.restoreFromBackup()
 }

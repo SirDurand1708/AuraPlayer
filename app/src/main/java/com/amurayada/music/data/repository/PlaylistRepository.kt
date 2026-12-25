@@ -2,6 +2,7 @@ package com.amurayada.music.data.repository
 
 import android.content.Context
 import com.amurayada.music.data.model.Playlist
+import com.amurayada.music.data.model.PlaylistSongRef
 import com.amurayada.music.domain.repository.PlaylistStoreRepository
 import com.amurayada.music.utils.PlaylistBackupManager
 import kotlinx.coroutines.CoroutineScope
@@ -17,8 +18,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 
 class PlaylistRepository(private val context: Context) : PlaylistStoreRepository {
@@ -27,68 +26,65 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pendingSaveJob: Job? = null
 
+    @Volatile
+    private var cachedCatalog: List<PlaylistSongRef> = emptyList()
+    @Volatile
+    private var cachedCatalogById: Map<Long, PlaylistSongRef> = emptyMap()
+
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     override val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+
+    private val _restoredFromBackupCount = MutableStateFlow<Int?>(null)
+    override val restoredFromBackupCount: StateFlow<Int?> = _restoredFromBackupCount.asStateFlow()
+
+    override fun consumeRestoredFromBackupNotice() {
+        _restoredFromBackupCount.value = null
+    }
 
     override suspend fun loadPlaylists() {
         withContext(Dispatchers.IO) {
             writeMutex.withLock {
-                var content: String? = if (playlistsFile.exists()) {
-                    playlistsFile.readText().takeIf { it.isNotBlank() && it.trim() != "[]" }
-                } else null
+                var restoredFromExternal = false
+                var localIsExplicitEmpty = false
+                var content: String? = null
 
-                if (content == null) {
-                    val backup = PlaylistBackupManager.readBackup(context, "playlists.json")
-                    if (!backup.isNullOrBlank() && backup.trim() != "[]") {
-                        content = backup
-                        try { playlistsFile.writeText(backup) } catch (_: Exception) {}
+                if (playlistsFile.exists()) {
+                    val rawLocal = runCatching { playlistsFile.readText() }.getOrNull()
+                    if (!rawLocal.isNullOrBlank()) {
+                        if (PlaylistBackupCodec.isNonEmptyBackupJson(rawLocal)) {
+                            content = rawLocal
+                        } else {
+                            val parsedEmpty = runCatching { PlaylistBackupCodec.decode(rawLocal) }.getOrNull()
+                            if (parsedEmpty != null && parsedEmpty.playlists.isEmpty()) {
+                                // El usuario borró explícitamente todas las playlists; no resucitar desde backup
+                                localIsExplicitEmpty = true
+                            }
+                        }
                     }
-                } else {
+                }
+
+                if (content == null && !localIsExplicitEmpty) {
+                    val backup = PlaylistBackupManager.readBackup(context, PlaylistBackupManager.AUDIO_PLAYLISTS_FILE)
+                    if (PlaylistBackupCodec.isNonEmptyBackupJson(backup)) {
+                        content = backup
+                        restoredFromExternal = true
+                        try {
+                            playlistsFile.writeText(backup!!)
+                        } catch (_: Exception) {
+                        }
+                    }
+                } else if (content != null) {
                     // Asegurar respaldo inicial de playlists ya existentes
-                    if (PlaylistBackupManager.readBackup(context, "playlists.json").isNullOrBlank()) {
-                        PlaylistBackupManager.saveBackup(context, "playlists.json", content)
+                    val existingBackup = PlaylistBackupManager.readBackup(context, PlaylistBackupManager.AUDIO_PLAYLISTS_FILE)
+                    if (!PlaylistBackupCodec.isNonEmptyBackupJson(existingBackup)) {
+                        PlaylistBackupManager.saveBackup(context, PlaylistBackupManager.AUDIO_PLAYLISTS_FILE, content)
                     }
                 }
 
                 if (content != null) {
                     try {
-                        val jsonArray = JSONArray(content)
-                        val loadedPlaylists = mutableListOf<Playlist>()
-
-                        for (i in 0 until jsonArray.length()) {
-                            val jsonObject = jsonArray.getJSONObject(i)
-                            val id = jsonObject.getLong("id")
-                            val name = jsonObject.getString("name")
-                            val dateCreated = jsonObject.optLong("dateCreated", System.currentTimeMillis())
-                            val artworkUri = jsonObject.optString("artworkUri", "").takeIf { it.isNotBlank() }
-
-                            val songIdsJsonArray = jsonObject.optJSONArray("songIds")
-                            val songIds = mutableListOf<Long>()
-                            if (songIdsJsonArray != null) {
-                                for (j in 0 until songIdsJsonArray.length()) {
-                                    val sid = songIdsJsonArray.optLong(j, -1L)
-                                    if (sid >= 0L) songIds.add(sid)
-                                }
-                            }
-
-                            val isFolder = jsonObject.optBoolean("isFolder", false)
-                            val parentId = if (jsonObject.has("parentId") && !jsonObject.isNull("parentId")) {
-                                jsonObject.optLong("parentId", -1L).takeIf { it >= 0L }
-                            } else null
-
-                            loadedPlaylists.add(
-                                Playlist(
-                                    id = id,
-                                    name = name,
-                                    songIds = if (isFolder) emptyList() else songIds,
-                                    dateCreated = dateCreated,
-                                    artworkUri = artworkUri,
-                                    isFolder = isFolder,
-                                    parentId = if (isFolder) null else parentId
-                                )
-                            )
-                        }
-
+                        val parsed = PlaylistBackupCodec.decode(content)
+                        val loadedPlaylists = parsed.playlists
                         val loadedIds = loadedPlaylists.mapTo(HashSet()) { it.id }
                         val folderIds = loadedPlaylists.filter { it.isFolder }.mapTo(HashSet()) { it.id }
                         val sanitized = loadedPlaylists.map { pl ->
@@ -104,6 +100,9 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                             val inMemoryNew = _playlists.value.filter { it.id !in loadedIds }
                             _playlists.value = sanitized + inMemoryNew
                         }
+                        if (restoredFromExternal && sanitized.isNotEmpty()) {
+                            _restoredFromBackupCount.value = sanitized.size
+                        }
                     } catch (e: Exception) {
                         com.amurayada.music.utils.AuraLogger.w("PlaylistRepository", e.message ?: "Error inesperado", e)
                     }
@@ -112,57 +111,58 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
         }
     }
 
-    private suspend fun savePlaylists() {
-        withContext(Dispatchers.IO) {
+    private suspend fun savePlaylists(allowEmpty: Boolean = false): Boolean {
+        pendingSaveJob?.cancel()
+        pendingSaveJob = null
+        return withContext(Dispatchers.IO) {
             writeMutex.withLock {
                 try {
-                    val jsonArray = JSONArray()
-                    _playlists.value.forEach { playlist ->
-                        val jsonObject = JSONObject()
-                        jsonObject.put("id", playlist.id)
-                        jsonObject.put("name", playlist.name)
-                        jsonObject.put("dateCreated", playlist.dateCreated)
-                        if (!playlist.artworkUri.isNullOrBlank()) {
-                            jsonObject.put("artworkUri", playlist.artworkUri)
-                        }
-                        if (playlist.isFolder) {
-                            jsonObject.put("isFolder", true)
-                        }
-                        if (!playlist.isFolder && playlist.parentId != null) {
-                            jsonObject.put("parentId", playlist.parentId)
-                        }
-
-                        val songIdsJsonArray = JSONArray()
-                        playlist.songIds.forEach { songId ->
-                            songIdsJsonArray.put(songId)
-                        }
-                        jsonObject.put("songIds", songIdsJsonArray)
-
-                        jsonArray.put(jsonObject)
-                    }
-
-                    val serialized = jsonArray.toString()
+                    val serialized = PlaylistBackupCodec.encodeV2(_playlists.value, pretty = false)
                     val tmpFile = File(context.filesDir, "playlists.json.tmp")
                     tmpFile.writeText(serialized)
                     if (!tmpFile.renameTo(playlistsFile)) {
                         playlistsFile.writeText(serialized)
                         tmpFile.delete()
                     }
-                    PlaylistBackupManager.saveBackup(context, "playlists.json", serialized)
+                    PlaylistBackupManager.saveBackup(
+                        context = context,
+                        fileName = PlaylistBackupManager.AUDIO_PLAYLISTS_FILE,
+                        jsonContent = serialized,
+                        allowEmpty = allowEmpty
+                    )
                 } catch (e: Exception) {
                     com.amurayada.music.utils.AuraLogger.w("PlaylistRepository", e.message ?: "Error inesperado", e)
+                    false
                 }
             }
         }
     }
 
-    override suspend fun removeSongFromAllPlaylists(songId: Long) {
-        val current = _playlists.value
-        if (current.none { songId in it.songIds }) return
-        _playlists.value = current.map { pl ->
-            if (songId in pl.songIds) pl.copy(songIds = pl.songIds.filterNot { it == songId }) else pl
+    private fun mergeSongRefs(existing: List<PlaylistSongRef>, addedIds: List<Long>): List<PlaylistSongRef> {
+        if (cachedCatalogById.isEmpty() || addedIds.isEmpty()) return existing
+        val byId = existing.associateByTo(LinkedHashMap()) { it.id }
+        addedIds.forEach { sid ->
+            val ref = cachedCatalogById[sid]
+            if (ref != null) byId[sid] = ref
         }
-        savePlaylists()
+        return byId.values.toList()
+    }
+
+    override suspend fun removeSongFromAllPlaylists(songId: Long) {
+        var changed = false
+        _playlists.update { current ->
+            if (current.none { songId in it.songIds }) return@update current
+            changed = true
+            current.map { pl ->
+                if (songId in pl.songIds) {
+                    pl.copy(
+                        songIds = pl.songIds.filterNot { it == songId },
+                        songRefs = pl.songRefs.filterNot { it.id == songId }
+                    )
+                } else pl
+            }
+        }
+        if (changed) savePlaylists(allowEmpty = false)
     }
 
     override suspend fun createPlaylist(
@@ -182,16 +182,19 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
             val existing = list.mapTo(HashSet()) { it.id }
             var candidate = System.currentTimeMillis()
             while (candidate in existing) candidate++
+            val distinctSongs = if (isFolder) emptyList() else initialSongIds.distinct()
+            val refs = if (isFolder) emptyList() else mergeSongRefs(emptyList(), distinctSongs)
             added = true
             list + Playlist(
                 id = candidate,
                 name = name,
-                songIds = if (isFolder) emptyList() else initialSongIds.distinct(),
+                songIds = distinctSongs,
                 isFolder = isFolder,
-                parentId = resolvedParentId
+                parentId = resolvedParentId,
+                songRefs = refs
             )
         }
-        if (added) savePlaylists()
+        if (added) savePlaylists(allowEmpty = false)
     }
 
     override suspend fun deletePlaylist(playlistId: Long) {
@@ -200,7 +203,7 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 if (it.parentId == playlistId) it.copy(parentId = null) else it
             }
         }
-        savePlaylists()
+        savePlaylists(allowEmpty = true)
     }
 
     override suspend fun deleteFolder(folderId: Long, deleteChildren: Boolean) {
@@ -213,7 +216,7 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 }
             }
         }
-        savePlaylists()
+        savePlaylists(allowEmpty = true)
     }
 
     override suspend fun movePlaylistToFolder(playlistId: Long, folderId: Long?) {
@@ -230,15 +233,20 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 }
             }
         }
-        if (changed) savePlaylists()
+        if (changed) savePlaylists(allowEmpty = false)
     }
 
     override suspend fun addSongToPlaylist(playlistId: Long, songId: Long) {
+        var changed = false
         _playlists.update { list ->
             list.map { playlist ->
                 if (playlist.id == playlistId && !playlist.isFolder) {
                     if (!playlist.songIds.contains(songId)) {
-                        playlist.copy(songIds = playlist.songIds + songId)
+                        changed = true
+                        playlist.copy(
+                            songIds = playlist.songIds + songId,
+                            songRefs = mergeSongRefs(playlist.songRefs, listOf(songId))
+                        )
                     } else {
                         playlist
                     }
@@ -247,18 +255,23 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 }
             }
         }
-        savePlaylists()
+        if (changed) savePlaylists(allowEmpty = false)
     }
 
     override suspend fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>) {
         if (songIds.isEmpty()) return
+        var changed = false
         _playlists.update { list ->
             list.map { playlist ->
                 if (playlist.id == playlistId && !playlist.isFolder) {
                     val existing = playlist.songIds.toSet()
                     val toAdd = songIds.filter { it !in existing }
                     if (toAdd.isNotEmpty()) {
-                        playlist.copy(songIds = playlist.songIds + toAdd)
+                        changed = true
+                        playlist.copy(
+                            songIds = playlist.songIds + toAdd,
+                            songRefs = mergeSongRefs(playlist.songRefs, toAdd)
+                        )
                     } else {
                         playlist
                     }
@@ -267,36 +280,47 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 }
             }
         }
-        savePlaylists()
+        if (changed) savePlaylists(allowEmpty = false)
     }
 
     override suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
-        _playlists.value = _playlists.value.map { playlist ->
-            if (playlist.id == playlistId) {
-                playlist.copy(songIds = playlist.songIds - songId)
-            } else {
-                playlist
+        var changed = false
+        _playlists.update { list ->
+            list.map { playlist ->
+                if (playlist.id == playlistId && songId in playlist.songIds) {
+                    changed = true
+                    playlist.copy(
+                        songIds = playlist.songIds - songId,
+                        songRefs = playlist.songRefs.filterNot { it.id == songId }
+                    )
+                } else {
+                    playlist
+                }
             }
         }
-        savePlaylists()
+        if (changed) savePlaylists(allowEmpty = false)
     }
-    
+
     override suspend fun renamePlaylist(playlistId: Long, newName: String) {
-        _playlists.value = _playlists.value.map { playlist ->
-            if (playlist.id == playlistId) {
-                playlist.copy(name = newName)
-            } else {
-                playlist
+        var changed = false
+        _playlists.update { list ->
+            list.map { playlist ->
+                if (playlist.id == playlistId && playlist.name != newName) {
+                    changed = true
+                    playlist.copy(name = newName)
+                } else {
+                    playlist
+                }
             }
         }
-        savePlaylists()
+        if (changed) savePlaylists(allowEmpty = false)
     }
 
     private fun scheduleDebouncedSave() {
         pendingSaveJob?.cancel()
         pendingSaveJob = repoScope.launch {
             delay(450)
-            savePlaylists()
+            savePlaylists(allowEmpty = false)
         }
     }
 
@@ -324,18 +348,20 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
     }
 
     override suspend fun moveSongInPlaylist(playlistId: Long, fromIndex: Int, toIndex: Int) {
-        _playlists.value = _playlists.value.map { playlist ->
-            if (playlist.id == playlistId &&
-                fromIndex in playlist.songIds.indices &&
-                toIndex in playlist.songIds.indices &&
-                fromIndex != toIndex
-            ) {
-                val mutable = playlist.songIds.toMutableList()
-                val item = mutable.removeAt(fromIndex)
-                mutable.add(toIndex, item)
-                playlist.copy(songIds = mutable)
-            } else {
-                playlist
+        _playlists.update { list ->
+            list.map { playlist ->
+                if (playlist.id == playlistId &&
+                    fromIndex in playlist.songIds.indices &&
+                    toIndex in playlist.songIds.indices &&
+                    fromIndex != toIndex
+                ) {
+                    val mutable = playlist.songIds.toMutableList()
+                    val item = mutable.removeAt(fromIndex)
+                    mutable.add(toIndex, item)
+                    playlist.copy(songIds = mutable)
+                } else {
+                    playlist
+                }
             }
         }
         scheduleDebouncedSave()
@@ -344,28 +370,41 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
     override suspend fun removeSongsFromPlaylist(playlistId: Long, songIds: List<Long>) {
         if (songIds.isEmpty()) return
         val toRemove = songIds.toSet()
-        _playlists.value = _playlists.value.map { playlist ->
-            if (playlist.id == playlistId) {
-                playlist.copy(songIds = playlist.songIds.filterNot { it in toRemove })
-            } else {
-                playlist
+        var changed = false
+        _playlists.update { list ->
+            list.map { playlist ->
+                if (playlist.id == playlistId && playlist.songIds.any { it in toRemove }) {
+                    changed = true
+                    playlist.copy(
+                        songIds = playlist.songIds.filterNot { it in toRemove },
+                        songRefs = playlist.songRefs.filterNot { it.id in toRemove }
+                    )
+                } else {
+                    playlist
+                }
             }
         }
-        savePlaylists()
+        if (changed) savePlaylists(allowEmpty = false)
     }
 
     override suspend fun moveSongToBoundary(playlistId: Long, songId: Long, toTop: Boolean) {
-        _playlists.value = _playlists.value.map { playlist ->
-            if (playlist.id == playlistId && playlist.songIds.contains(songId)) {
-                val mutable = playlist.songIds.toMutableList()
-                mutable.remove(songId)
-                if (toTop) mutable.add(0, songId) else mutable.add(songId)
-                playlist.copy(songIds = mutable)
-            } else {
-                playlist
+        var changed = false
+        _playlists.update { list ->
+            list.map { playlist ->
+                if (playlist.id == playlistId && playlist.songIds.contains(songId)) {
+                    val mutable = playlist.songIds.toMutableList()
+                    mutable.remove(songId)
+                    if (toTop) mutable.add(0, songId) else mutable.add(songId)
+                    if (mutable != playlist.songIds) {
+                        changed = true
+                        playlist.copy(songIds = mutable)
+                    } else playlist
+                } else {
+                    playlist
+                }
             }
         }
-        savePlaylists()
+        if (changed) savePlaylists(allowEmpty = false)
     }
 
     override suspend fun duplicatePlaylist(playlistId: Long) {
@@ -384,12 +423,13 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 dateCreated = System.currentTimeMillis(),
                 artworkUri = original.artworkUri,
                 isFolder = false,
-                parentId = validParent
+                parentId = validParent,
+                songRefs = original.songRefs.toList()
             )
             duplicated = true
             list + copy
         }
-        if (duplicated) savePlaylists()
+        if (duplicated) savePlaylists(allowEmpty = false)
     }
 
     override suspend fun updatePlaylistArtworkUri(playlistId: Long, sourceUriString: String?) {
@@ -408,7 +448,7 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
             _playlists.update { list ->
                 list.map { if (it.id == playlistId) it.copy(artworkUri = null) else it }
             }
-            savePlaylists()
+            savePlaylists(allowEmpty = false)
             return
         }
 
@@ -443,86 +483,46 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                     if (playlist.id == playlistId) playlist.copy(artworkUri = savedPath) else playlist
                 }
             }
-            savePlaylists()
+            savePlaylists(allowEmpty = false)
         }
     }
 
     override fun exportPlaylistsJson(): String {
-        val jsonArray = JSONArray()
-        _playlists.value.forEach { playlist ->
-            val obj = JSONObject()
-            obj.put("id", playlist.id)
-            obj.put("name", playlist.name)
-            obj.put("dateCreated", playlist.dateCreated)
-            if (!playlist.artworkUri.isNullOrBlank()) {
-                obj.put("artworkUri", playlist.artworkUri)
-            }
-            if (playlist.isFolder) {
-                obj.put("isFolder", true)
-            }
-            if (!playlist.isFolder && playlist.parentId != null) {
-                obj.put("parentId", playlist.parentId)
-            }
-            val ids = JSONArray()
-            playlist.songIds.forEach { ids.put(it) }
-            obj.put("songIds", ids)
-            jsonArray.put(obj)
+        val current = _playlists.value
+        val enriched = if (cachedCatalog.isNotEmpty() && current.isNotEmpty()) {
+            PlaylistBackupCodec.reconcileSongIds(current, cachedCatalog, pruneUnmatched = false).playlists
+        } else {
+            current
         }
-        return jsonArray.toString(2)
+        return PlaylistBackupCodec.encodeV2(enriched, pretty = true)
     }
 
     override suspend fun importPlaylistsJson(jsonText: String): Int {
         return withContext(Dispatchers.IO) {
-            val jsonArray = JSONArray(jsonText)
-            data class RawImport(
-                val oldId: Long,
-                val name: String,
-                val dateCreated: Long,
-                val artworkUri: String?,
-                val songIds: List<Long>,
-                val isFolder: Boolean,
-                val rawParentId: Long?
-            )
-            val rawItems = mutableListOf<RawImport>()
-            for (i in 0 until jsonArray.length()) {
-                val obj = jsonArray.getJSONObject(i)
-                val oldId = obj.optLong("id", -(i + 1L))
-                val name = obj.optString("name", "").trim()
-                if (name.isEmpty()) continue
-                val dateCreated = obj.optLong("dateCreated", System.currentTimeMillis())
-                val artworkUri = obj.optString("artworkUri", "").takeIf { it.isNotBlank() && it.startsWith("http") }
-                val songIdsArray = obj.optJSONArray("songIds")
-                val songIds = mutableListOf<Long>()
-                if (songIdsArray != null) {
-                    for (j in 0 until songIdsArray.length()) {
-                        val sid = songIdsArray.optLong(j, -1L)
-                        if (sid >= 0L) songIds.add(sid)
-                    }
-                }
-                val isFolder = obj.optBoolean("isFolder", false)
-                val rawParentId = if (obj.has("parentId") && !obj.isNull("parentId")) {
-                    obj.optLong("parentId", -1L).takeIf { it >= 0L }
-                } else null
-                rawItems.add(RawImport(oldId, name, dateCreated, artworkUri, songIds, isFolder, rawParentId))
+            val parsed = PlaylistBackupCodec.decode(jsonText)
+            val rawItems = parsed.playlists.map { pl ->
+                pl.copy(
+                    artworkUri = pl.artworkUri?.takeIf { it.startsWith("http") }
+                )
             }
 
             var imported = 0
             _playlists.update { current ->
                 val existingIds = current.mapTo(HashSet()) { it.id }
                 val idMap = mutableMapOf<Long, Long>()
-                val assigned = mutableListOf<Pair<RawImport, Long>>()
+                val assigned = mutableListOf<Pair<Playlist, Long>>()
 
                 // Pass 1: assign collision-free IDs and record oldId -> newId map
                 var nextAutoId = System.currentTimeMillis()
                 for (item in rawItems) {
-                    var newId = item.oldId
+                    var newId = item.id
                     if (newId <= 0L || newId in existingIds) {
                         while (nextAutoId in existingIds) nextAutoId++
                         newId = nextAutoId++
                     }
                     existingIds.add(newId)
-                    if (item.oldId > 0L) {
-                        idMap[item.oldId] = newId
+                    if (item.id > 0L) {
+                        idMap[item.id] = newId
                     }
                     assigned.add(item to newId)
                 }
@@ -536,45 +536,170 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                     val resolvedParentId = if (item.isFolder) {
                         null
                     } else {
-                        item.rawParentId?.let { idMap[it] }?.takeIf { it in importedFolderIds }
+                        item.parentId?.let { idMap[it] }?.takeIf { it in importedFolderIds }
                     }
-                    Playlist(
+                    item.copy(
                         id = newId,
-                        name = item.name,
                         songIds = if (item.isFolder) emptyList() else item.songIds,
-                        dateCreated = item.dateCreated,
-                        artworkUri = item.artworkUri,
-                        isFolder = item.isFolder,
-                        parentId = resolvedParentId
+                        parentId = resolvedParentId,
+                        songRefs = if (item.isFolder) emptyList() else item.songRefs
                     )
                 }
                 imported = toAdd.size
                 if (imported > 0) current + toAdd else current
             }
             if (imported > 0) {
-                savePlaylists()
+                if (cachedCatalog.isNotEmpty()) {
+                    _playlists.update { current ->
+                        val result = PlaylistBackupCodec.reconcileSongIds(
+                            current,
+                            cachedCatalog,
+                            pruneUnmatched = false
+                        )
+                        if (result.changed) result.playlists else current
+                    }
+                }
+                savePlaylists(allowEmpty = false)
             }
             imported
         }
     }
 
-    override suspend fun pruneMissingSongs(validSongIds: Set<Long>) {
-        if (validSongIds.isEmpty()) return
-        val current = _playlists.value
-        if (current.isEmpty()) return
+    override suspend fun syncSongCatalog(catalog: List<PlaylistSongRef>, pruneMissing: Boolean) {
+        if (catalog.isEmpty()) return
+        cachedCatalog = catalog
+        cachedCatalogById = catalog.associateBy { it.id }
+
         var changed = false
-        val updated = current.map { pl ->
-            val filtered = pl.songIds.filter { it in validSongIds }
-            if (filtered.size != pl.songIds.size) {
+        _playlists.update { current ->
+            if (current.isEmpty()) return@update current
+            val result = PlaylistBackupCodec.reconcileSongIds(
+                playlists = current,
+                catalog = catalog,
+                pruneUnmatched = pruneMissing
+            )
+            if (result.changed) {
                 changed = true
-                pl.copy(songIds = filtered)
+                result.playlists
             } else {
-                pl
+                current
             }
         }
         if (changed) {
-            _playlists.value = updated
-            savePlaylists()
+            savePlaylists(allowEmpty = false)
+        }
+    }
+
+    override suspend fun pruneMissingSongs(validSongIds: Set<Long>) {
+        if (validSongIds.isEmpty()) return
+        val catalogSnapshot = cachedCatalog
+        var changed = false
+        _playlists.update { current ->
+            if (current.isEmpty()) return@update current
+            if (catalogSnapshot.isNotEmpty()) {
+                val result = PlaylistBackupCodec.reconcileSongIds(
+                    playlists = current,
+                    catalog = catalogSnapshot,
+                    pruneUnmatched = true
+                )
+                if (result.changed) {
+                    changed = true
+                    result.playlists
+                } else {
+                    current
+                }
+            } else {
+                var localChanged = false
+                val updated = current.map { pl ->
+                    val filtered = pl.songIds.filter { it in validSongIds }
+                    if (filtered.size != pl.songIds.size) {
+                        localChanged = true
+                        pl.copy(
+                            songIds = filtered,
+                            songRefs = pl.songRefs.filter { it.id in validSongIds }
+                        )
+                    } else {
+                        pl
+                    }
+                }
+                if (localChanged) {
+                    changed = true
+                    updated
+                } else {
+                    current
+                }
+            }
+        }
+        if (changed) {
+            savePlaylists(allowEmpty = false)
+        }
+    }
+
+    override suspend fun backupNow(): Boolean {
+        val catalogSnapshot = cachedCatalog
+        var hasPlaylists = false
+        _playlists.update { current ->
+            if (current.isEmpty()) return@update current
+            hasPlaylists = true
+            if (catalogSnapshot.isNotEmpty()) {
+                val reconciled = PlaylistBackupCodec.reconcileSongIds(
+                    playlists = current,
+                    catalog = catalogSnapshot,
+                    pruneUnmatched = false
+                )
+                if (reconciled.changed) reconciled.playlists else current
+            } else {
+                current
+            }
+        }
+        if (!hasPlaylists) return false
+        return savePlaylists(allowEmpty = false)
+    }
+
+    override suspend fun restoreFromBackup(): Int {
+        return withContext(Dispatchers.IO) {
+            val backupJson = PlaylistBackupManager.readBackup(context, PlaylistBackupManager.AUDIO_PLAYLISTS_FILE)
+            if (!PlaylistBackupCodec.isNonEmptyBackupJson(backupJson)) return@withContext 0
+
+            val parsed = try {
+                PlaylistBackupCodec.decode(backupJson!!)
+            } catch (_: Exception) {
+                return@withContext 0
+            }
+
+            if (parsed.playlists.isEmpty()) return@withContext 0
+
+            val folderIds = parsed.playlists.filter { it.isFolder }.mapTo(HashSet()) { it.id }
+            val sanitized = parsed.playlists.map { pl ->
+                if (!pl.isFolder && pl.parentId != null && pl.parentId !in folderIds) {
+                    pl.copy(parentId = null)
+                } else {
+                    pl
+                }
+            }
+
+            val catalogSnapshot = cachedCatalog
+            val reconciled = if (catalogSnapshot.isNotEmpty()) {
+                PlaylistBackupCodec.reconcileSongIds(sanitized, catalogSnapshot, pruneUnmatched = false).playlists
+            } else {
+                sanitized
+            }
+
+            _playlists.update { reconciled }
+            writeMutex.withLock {
+                try {
+                    val serialized = PlaylistBackupCodec.encodeV2(reconciled, pretty = false)
+                    val tmpFile = File(context.filesDir, "playlists.json.tmp")
+                    tmpFile.writeText(serialized)
+                    if (!tmpFile.renameTo(playlistsFile)) {
+                        playlistsFile.writeText(serialized)
+                        tmpFile.delete()
+                    }
+                } catch (e: Exception) {
+                    com.amurayada.music.utils.AuraLogger.w("PlaylistRepository", e.message ?: "Error inesperado", e)
+                }
+            }
+            reconciled.size
         }
     }
 }

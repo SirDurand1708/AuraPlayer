@@ -1,6 +1,7 @@
 package com.amurayada.music.domain.repository
 
 import com.amurayada.music.data.model.Playlist
+import com.amurayada.music.data.model.PlaylistSongRef
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -9,7 +10,9 @@ import kotlinx.coroutines.flow.StateFlow
  */
 interface PlaylistStoreRepository {
     val playlists: StateFlow<List<Playlist>>
+    val restoredFromBackupCount: StateFlow<Int?>
 
+    fun consumeRestoredFromBackupNotice()
     suspend fun loadPlaylists()
     suspend fun createPlaylist(
         name: String,
@@ -34,4 +37,7 @@ interface PlaylistStoreRepository {
     fun exportPlaylistsJson(): String
     suspend fun importPlaylistsJson(jsonText: String): Int
     suspend fun pruneMissingSongs(validSongIds: Set<Long>)
+    suspend fun syncSongCatalog(catalog: List<PlaylistSongRef>, pruneMissing: Boolean = false)
+    suspend fun backupNow(): Boolean
+    suspend fun restoreFromBackup(): Int
 }

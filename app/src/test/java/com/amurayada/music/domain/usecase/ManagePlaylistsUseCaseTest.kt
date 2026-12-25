@@ -1,6 +1,7 @@
 package com.amurayada.music.domain.usecase
 
 import com.amurayada.music.data.model.Playlist
+import com.amurayada.music.data.model.PlaylistSongRef
 import com.amurayada.music.domain.repository.PlaylistStoreRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +16,9 @@ class ManagePlaylistsUseCaseTest {
     private class FakePlaylistStore : PlaylistStoreRepository {
         private val flow = MutableStateFlow<List<Playlist>>(emptyList())
         override val playlists: StateFlow<List<Playlist>> = flow
+        override val restoredFromBackupCount: StateFlow<Int?> = MutableStateFlow(null)
 
+        override fun consumeRestoredFromBackupNotice() {}
         override suspend fun loadPlaylists() {}
         override suspend fun createPlaylist(
             name: String,
@@ -64,6 +67,9 @@ class ManagePlaylistsUseCaseTest {
         override fun exportPlaylistsJson(): String = "[]"
         override suspend fun importPlaylistsJson(jsonText: String): Int = 0
         override suspend fun pruneMissingSongs(validSongIds: Set<Long>) {}
+        override suspend fun syncSongCatalog(catalog: List<PlaylistSongRef>, pruneMissing: Boolean) {}
+        override suspend fun backupNow(): Boolean = false
+        override suspend fun restoreFromBackup(): Int = 0
     }
 
     @Test

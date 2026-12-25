@@ -2,6 +2,7 @@ package com.amurayada.music.ui.viewmodel
 
 import com.amurayada.music.MainDispatcherRule
 import com.amurayada.music.data.model.Playlist
+import com.amurayada.music.data.model.PlaylistSongRef
 import com.amurayada.music.domain.repository.PlaylistStoreRepository
 import com.amurayada.music.domain.usecase.ManagePlaylistsUseCase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,8 +25,10 @@ class PlaylistViewModelTest {
     private class FakePlaylistStoreRepository : PlaylistStoreRepository {
         private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
         override val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+        override val restoredFromBackupCount: StateFlow<Int?> = MutableStateFlow(null)
         private var nextId = 1L
 
+        override fun consumeRestoredFromBackupNotice() {}
         override suspend fun loadPlaylists() {}
         override suspend fun createPlaylist(
             name: String,
@@ -93,6 +96,9 @@ class PlaylistViewModelTest {
         override fun exportPlaylistsJson(): String = "[]"
         override suspend fun importPlaylistsJson(jsonText: String): Int = 0
         override suspend fun pruneMissingSongs(validSongIds: Set<Long>) {}
+        override suspend fun syncSongCatalog(catalog: List<PlaylistSongRef>, pruneMissing: Boolean) {}
+        override suspend fun backupNow(): Boolean = false
+        override suspend fun restoreFromBackup(): Int = 0
     }
 
     @Test

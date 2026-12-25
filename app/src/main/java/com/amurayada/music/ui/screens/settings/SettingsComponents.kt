@@ -114,6 +114,7 @@ internal fun SettingsItem(
     icon: ImageVector,
     showChevron: Boolean = true,
     enabled: Boolean = true,
+    subtitleMaxLines: Int = 2,
     onClick: () -> Unit
 ) {
     Row(
@@ -142,7 +143,7 @@ internal fun SettingsItem(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = subtitleMaxLines,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
