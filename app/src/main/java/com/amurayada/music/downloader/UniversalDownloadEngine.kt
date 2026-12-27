@@ -2,9 +2,7 @@ package com.amurayada.music.downloader
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.provider.MediaStore
-import android.system.Os
 import com.amurayada.music.data.database.DownloadDatabase
 import com.amurayada.music.data.database.DownloadEntity
 import com.amurayada.music.model.DownloadStatus
@@ -604,11 +602,12 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 }
             }
 
-            val fastOutcome = tryFastDirectDownload(
+            val fastResult = tryFastDirectDownload(
                 cleanUrl = cleanUrl,
                 format = format,
                 tempCacheDir = tempCacheDir,
                 safeBaseName = safeBaseName.ifBlank { "media_$processId" },
+                fallbackDurationMs = metadata.durationMs,
                 onStateUpdate = { updateBlock ->
                     synchronized(stateLock) {
                         currentState = updateBlock(currentState)
@@ -617,10 +616,16 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 }
             )
 
-            val downloadedCacheFile: File? = when (fastOutcome) {
-                is FastDownloadOutcome.DirectExported -> null
-                is FastDownloadOutcome.CachedFile -> fastOutcome.file
-                null -> {
+            val downloadedCacheFile: File = fastResult?.file ?: run {
+                synchronized(stateLock) {
+                    currentState = currentState.copy(
+                        status = DownloadStatus.FETCHING_METADATA,
+                        progress = 0f,
+                        etaInSeconds = 0L,
+                        speedText = "Iniciando yt-dlp…"
+                    )
+                    publishState(currentState)
+                }
                 kotlinx.coroutines.coroutineScope {
                     val prepTickerJob = launch(Dispatchers.IO) {
                         while (isActive && !hasStartedBytes.get()) {
@@ -714,19 +719,11 @@ class UniversalDownloadEngine private constructor(context: Context) {
 
                 findDownloadedFile(tempCacheDir)
                     ?: throw IllegalStateException("yt-dlp no generó un archivo de salida válido en caché")
-                }
             }
 
             if (cachedMeta == null) {
-                val rawResolvedTitle = when {
-                    fastOutcome is FastDownloadOutcome.DirectExported && !fastOutcome.resolvedTitle.isNullOrBlank() ->
-                        fastOutcome.resolvedTitle
-                    fastOutcome is FastDownloadOutcome.CachedFile && !fastOutcome.resolvedTitle.isNullOrBlank() ->
-                        fastOutcome.resolvedTitle
-                    downloadedCacheFile != null ->
-                        downloadedCacheFile.nameWithoutExtension.ifBlank { "OmniVault Media" }
-                    else -> "OmniVault Media"
-                }
+                val rawResolvedTitle = fastResult?.resolvedTitle?.takeIf { it.isNotBlank() }
+                    ?: downloadedCacheFile.nameWithoutExtension.ifBlank { "OmniVault Media" }
                 val resolvedTitle = FilenameStandardizer.standardizeTitle(rawResolvedTitle)
                 metadata = metadata.copy(title = resolvedTitle)
                 safeBaseName = StorageHelper.sanitizeFilename(resolvedTitle).ifBlank { "media_$processId" }
@@ -744,7 +741,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
 
             val finalExt = when (format) {
                 MediaFormat.MP3_320 -> "mp3"
-                MediaFormat.M4A -> if (downloadedCacheFile?.extension.equals("mp3", ignoreCase = true)) "mp3" else "m4a"
+                MediaFormat.M4A -> if (downloadedCacheFile.extension.equals("mp3", ignoreCase = true)) "mp3" else "m4a"
                 MediaFormat.MP4_MAX, MediaFormat.MP4_1080, MediaFormat.MP4_720, MediaFormat.MP4_480 -> "mp4"
             }
             val finalMimeType = when (finalExt) {
@@ -772,7 +769,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 }
             }
 
-            if (format.isAudio && downloadedCacheFile != null) {
+            if (format.isAudio) {
                 if (coverBytes != null && coverBytes.isNotEmpty()) {
                     if (finalExt == "mp3") {
                         CoverArtHelper.embedCoverInMp3(downloadedCacheFile, coverBytes, metadata.title, metadata.artist, null)
@@ -782,16 +779,12 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 }
             }
 
-            val exported = if (fastOutcome is FastDownloadOutcome.DirectExported) {
-                Triple(fastOutcome.savedPath, fastOutcome.physicalFile, fastOutcome.fileSizeBytes)
-            } else {
-                exportToStorage(
-                    sourceFile = requireNotNull(downloadedCacheFile),
-                    displayName = displayName,
-                    mimeType = finalMimeType,
-                    isAudio = format.isAudio
-                )
-            }
+            val exported = exportToStorage(
+                sourceFile = downloadedCacheFile,
+                displayName = displayName,
+                mimeType = finalMimeType,
+                isAudio = format.isAudio
+            )
 
             val entitySongId = preloadedSongId ?: computeStableSongId(cleanUrl, !format.isAudio)
             // Registrar en DownloadDatabase (Room SQLite) sin revertir el éxito si el archivo ya fue exportado
@@ -907,23 +900,19 @@ class UniversalDownloadEngine private constructor(context: Context) {
         }
     }
 
-    private sealed class FastDownloadOutcome {
-        data class CachedFile(val file: File, val resolvedTitle: String? = null) : FastDownloadOutcome()
-        data class DirectExported(
-            val savedPath: String,
-            val physicalFile: File?,
-            val fileSizeBytes: Long,
-            val resolvedTitle: String? = null
-        ) : FastDownloadOutcome()
-    }
+    private data class FastDownloadResult(
+        val file: File,
+        val resolvedTitle: String? = null
+    )
 
     private suspend fun tryFastDirectDownload(
         cleanUrl: String,
         format: MediaFormat,
         tempCacheDir: File,
         safeBaseName: String,
+        fallbackDurationMs: Long,
         onStateUpdate: ((UniversalDownloadState) -> UniversalDownloadState) -> Unit
-    ): FastDownloadOutcome? {
+    ): FastDownloadResult? {
         if (format == MediaFormat.MP3_320) return null
 
         val lowerSource = cleanUrl.lowercase()
@@ -956,7 +945,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
             null
         } ?: return null
 
-        // Carril rápido DASH paralelo (video + audio en paralelo + muxing stream-copy / zero-copy)
+        // Carril rápido DASH paralelo (video + audio en paralelo + muxing libffmpeg.so en cacheDir)
         if (!format.isAudio && !info.audioStreamUrl.isNullOrBlank()) {
             val videoUrl = info.directStreamUrl
             val audioUrl = info.audioStreamUrl
@@ -972,6 +961,8 @@ class UniversalDownloadEngine private constructor(context: Context) {
                     tempCacheDir = tempCacheDir,
                     safeBaseName = safeBaseName,
                     infoTitle = info.title,
+                    durationMs = (info.durationSeconds.coerceAtLeast(0L) * 1000L)
+                        .takeIf { it > 0L } ?: fallbackDurationMs,
                     onStateUpdate = onStateUpdate
                 )
             }
@@ -1034,7 +1025,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                     }
                 }
             )
-            FastDownloadOutcome.CachedFile(destFile, resolvedTitle = info.title)
+            FastDownloadResult(destFile, resolvedTitle = info.title)
         } catch (ce: CancellationException) {
             FastParallelDownloader.safeDelete(destFile)
             throw ce
@@ -1060,16 +1051,13 @@ class UniversalDownloadEngine private constructor(context: Context) {
         tempCacheDir: File,
         safeBaseName: String,
         infoTitle: String,
+        durationMs: Long,
         onStateUpdate: ((UniversalDownloadState) -> UniversalDownloadState) -> Unit
-    ): FastDownloadOutcome? {
-        val effectiveBaseName = if (safeBaseName.startsWith("media_") && infoTitle.isNotBlank()) {
-            StorageHelper.sanitizeFilename(FilenameStandardizer.standardizeTitle(infoTitle)).ifBlank { safeBaseName }
-        } else {
-            safeBaseName
-        }
-        val videoFile = File(tempCacheDir, "${effectiveBaseName}_dash_v.mp4")
-        val audioFile = File(tempCacheDir, "${effectiveBaseName}_dash_a.m4a")
-        val muxedFile = File(tempCacheDir, "${effectiveBaseName}_dash_muxed.mp4")
+    ): FastDownloadResult? {
+        // Nombres fijos dentro del tempCacheDir aislado para evitar ENAMETOOLONG en títulos largos.
+        val videoFile = File(tempCacheDir, "dash_v.mp4")
+        val audioFile = File(tempCacheDir, "dash_a.m4a")
+        val muxedFile = File(tempCacheDir, "dash_muxed.mp4")
 
         val audioConns = 2
         val videoItag = if (isYouTube) extractItagFromUrl(videoUrl) else null
@@ -1229,80 +1217,31 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 )
             }
 
-            // Vía ultrarrápida Zero-Copy: muxing directo al FileDescriptor de MediaStore (Android 10+)
-            var skipNativeInFallback = false
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                MediaExportHelper.isDefaultMediaStoreVideoMode(appContext) &&
-                DashMuxer.canMuxNatively(videoFile, audioFile)
-            ) {
-                val pending = MediaExportHelper.openPendingVideoTarget(
-                    appContext = appContext,
-                    publicFolderName = PUBLIC_FOLDER_NAME,
-                    displayName = "$effectiveBaseName.mp4",
-                    mimeType = "video/mp4"
-                )
-                if (pending != null) {
-                    var pfdClosed = false
-                    var finalized = false
-                    try {
-                        val muxedDirect = DashMuxer.muxToFileDescriptor(
-                            videoFile = videoFile,
-                            audioFile = audioFile,
-                            outputFd = pending.pfd.fileDescriptor
-                        )
-                        val finalSize = if (muxedDirect) {
-                            try {
-                                Os.fstat(pending.pfd.fileDescriptor).st_size.takeIf { it > 0L }
-                                    ?: pending.pfd.statSize
-                            } catch (_: Exception) {
-                                pending.pfd.statSize
-                            }
-                        } else {
-                            -1L
-                        }
-                        try { pending.pfd.close() } catch (_: Exception) {}
-                        pfdClosed = true
-
-                        if (muxedDirect && finalSize > 0L) {
-                            val updated = MediaExportHelper.finalizePendingTarget(appContext, pending.uri)
-                            if (updated) {
-                                finalized = true
-                                FastParallelDownloader.safeDelete(videoFile)
-                                FastParallelDownloader.safeDelete(audioFile)
-                                return FastDownloadOutcome.DirectExported(
-                                    savedPath = pending.uri.toString(),
-                                    physicalFile = null,
-                                    fileSizeBytes = finalSize,
-                                    resolvedTitle = infoTitle
-                                )
-                            }
-                        }
-                        skipNativeInFallback = !muxedDirect
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (e: Exception) {
-                        skipNativeInFallback = true
-                        com.amurayada.music.utils.AuraLogger.w(
-                            "UniversalDownloadEngine",
-                            "Zero-copy MediaStore mux failed, falling back to FFmpeg copy: ${e.message}"
-                        )
-                    } finally {
-                        if (!pfdClosed) {
-                            try { pending.pfd.close() } catch (_: Exception) {}
-                        }
-                        if (!finalized) {
-                            MediaExportHelper.abortPendingTarget(appContext, pending.uri)
-                        }
-                    }
-                }
-            }
-
+            // Muxing ultrarrápido en cacheDir (ext4/f2fs): libffmpeg.so -c copy con progreso en vivo
+            // (evita la penalización de ~960k llamadas JNI + FUSE de MediaStore) y respaldo MediaMuxer.
             val muxed = DashMuxer.mux(
                 appContext = appContext,
                 videoFile = videoFile,
                 audioFile = audioFile,
                 outputFile = muxedFile,
-                skipNativeMuxer = skipNativeInFallback
+                totalDurationMs = durationMs,
+                onProgress = { muxFraction ->
+                    val pct = (muxFraction * 100f).toInt().coerceIn(0, 100)
+                    val label = if (pct in 1..99) {
+                        "Uniendo video y audio… $pct%"
+                    } else {
+                        "Uniendo video y audio…"
+                    }
+                    val mappedProgress = 0.92f + (muxFraction.coerceIn(0f, 1f) * 0.04f)
+                    onStateUpdate { state ->
+                        state.copy(
+                            status = DownloadStatus.PROCESSING,
+                            progress = maxOf(state.progress, mappedProgress),
+                            etaInSeconds = 0L,
+                            speedText = label
+                        )
+                    }
+                }
             )
             // Liberar pistas temporales inmediatamente para reducir el pico de almacenamiento.
             FastParallelDownloader.safeDelete(videoFile)
@@ -1318,7 +1257,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 return null
             }
 
-            FastDownloadOutcome.CachedFile(muxedFile, resolvedTitle = infoTitle)
+            FastDownloadResult(muxedFile, resolvedTitle = infoTitle)
         } catch (ce: CancellationException) {
             FastParallelDownloader.safeDelete(videoFile)
             FastParallelDownloader.safeDelete(audioFile)

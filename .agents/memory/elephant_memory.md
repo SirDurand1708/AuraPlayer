@@ -1,15 +1,15 @@
 # Elephant Memory — AuraPlayer
 
-- **last_verified_commit:** `21ed1d0` (`v3.2.1`, `versionCode = 521`)
+- **last_verified_commit:** `d1a858b` (`v3.2.2`, `versionCode = 522`)
 - **last_updated:** `2026-12-27`
 - **branch:** `main`
-- **latest_release:** `v3.2.2` (`versionCode = 522`) — Zero-Copy MediaStore Muxing + FileUtils.copy + Pool HTTP/1.1 10× (8 MiB rolling chunks)
+- **latest_release:** `v3.2.3` (`versionCode = 523`) — Muxing Nativo `libffmpeg.so -c copy` en `cacheDir` + Progreso en Vivo (`92%–96%`) + `MediaMuxer` Fallback
 
 ## Invariantes Arquitectónicos
 - `:domain` permanece Kotlin puro (sin imports `android.*`).
 - `FastParallelDownloader` fuerza `Protocol.HTTP_1_1`, `followSslRedirects(false)` y `ConnectionPool(20, 5m)` para sockets TCP reales en paralelo; usa cola rodante de bloques de `8 MiB`, workers adaptativos (`computeRecommendedVideoConnections`: `4` concurrente / `6` <50 MB / `8` 50–199 MB / `10` >=200 MB), `RollingSpeedTracker` (EMA), omite `Accept-Encoding` manual, exige y valida `Content-Range` (prefijo + tamaño total), falla rápido en `RangeNotSupportedException` / `ENOSPC`, reintenta `429/5xx`, cancela hermanos ante error fatal y renueva URLs expiradas (`403/410`) con `Mutex` + `refreshGeneration`.
-- `DashMuxer` entrelaza muestras por `sampleTime` con `MediaMuxer` (soportando `muxToFileDescriptor` zero-copy en API 26+ y `HEVC` desde API 26+), omite `muxer.stop()` ante error/cancelación, exige `videoSamples > 0 && audioSamples > 0`, y respalda con `libffmpeg.so -c copy` (`AtomicReference<Process?>`, `skipNativeMuxer = true` tras fallo zero-copy, sin `-movflags +faststart`).
-- `MediaExportHelper` gestiona destinos `IS_PENDING = 1` con `ParcelFileDescriptor` (`finalizePendingTarget` devuelve `Boolean` tras `update() > 0`), cierra `pfd` antes de `IS_PENDING = 0`, usa `Os.fstat` + `statSize`, borra `IS_PENDING` en `finally` si `!finalized`, usa `FileUtils.copy` con fallback buffered de 1 MB en API 29+ y propaga `CancellationException`.
+- `DashMuxer` prioriza `libffmpeg.so -c copy` en `cacheDir` (`ext4`/`f2fs`, sin FUSE ni ~960k llamadas JNI por muestra), con `-progress pipe:1`, `LD_LIBRARY_PATH` completo (`ffmpeg`/`python`/`aria2c`), `-max_muxing_queue_size 4096` y `AtomicReference<Process?>` para cancelación inmediata; usa `MediaMuxer` entrelazado en `cacheDir` únicamente como respaldo (omitiendo `muxer.stop()` ante error/cancelación, `HEVC` desde API 26+, exigiendo `videoSamples > 0 && audioSamples > 0`).
+- `MediaExportHelper` exporta con `FileUtils.copy` a nivel de kernel en API 29+ (con fallback buffered de 1 MiB ante errores OEM/SAF), `finalizePendingTarget` verificando `update() > 0`, limpieza de parciales SAF y propagación de `CancellationException`.
 - `UniversalDownloadEngine` descarga video y audio DASH en paralelo (incluyendo YouTube `MP4_MAX`), valida espacio libre real estimado (`2 * (video + audio) + 128 MB`), borra pistas temporales antes de exportar y desaloja `extractedInfoCache` si el muxing falla.
 - `YtDlpRequestBuilder` mantiene el fallback `yt-dlp + aria2c` con `-k 4M --min-split-size=4M` y `4` (concurrente) / `8` (individual) conexiones.
 - `Playlist.kt` soporta jerarquía de 1 nivel (`isFolder`, `parentId`) y referencias opcionales `songRefs: List<PlaylistSongRef>` para re-emparejamiento automático tras reinstalación o cambio de IDs de MediaStore.

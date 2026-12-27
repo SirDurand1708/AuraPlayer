@@ -1,14 +1,14 @@
 {
-  "version": "3.2.2",
-  "version_code": 522,
+  "version": "3.2.3",
+  "version_code": 523,
   "release_date": "2026-12-27",
-  "title": "Aura Player v3.2.2 — Muxing Zero-Copy, FileUtils.copy y Pool HTTP/1.1 10×",
-  "changelog": "🚀 v3.2.2: Eliminada la doble escritura completa de varios GB en videos largos mediante muxing directo zero-copy con MediaMuxer(FileDescriptor) hacia MediaStore (Android 10+, con verificación Os.fstat y cierre ordenado del FD antes de IS_PENDING=0), copia acelerada a nivel de kernel con FileUtils.copy (con fallback buffered ante errores OEM/SAF), ConnectionPool(20, 5m) HTTP/1.1 con bloques rodantes de 8 MiB y hasta 10 workers adaptativos para videos >=200 MB. Incluye endurecimiento completo tras auditoría de los Peces Dorados: salto directo a FFmpeg si falla zero-copy, validación estricta de total en Content-Range, sin downgrade HTTPS→HTTP, AtomicReference<Process?> para cancelación inmediata de FFmpeg y HEVC desde API 26+.",
+  "title": "Aura Player v3.2.3 — Muxing Nativo FFmpeg C Ultrarrápido con Progreso en Vivo",
+  "changelog": "⚡ v3.2.3: Aceleración drástica de la fase 'Uniendo video y audio…' en videos largos de varias horas. DashMuxer ahora prioriza libffmpeg.so -c copy en cacheDir (ext4/f2fs en C nativo, sin FUSE ni ~960k llamadas JNI de MediaMuxer), agrega progreso en vivo (-progress pipe:1) entre 92%–96%, completa LD_LIBRARY_PATH con ffmpeg/python/aria2c, elimina el muxing directo sobre FUSE y mantiene MediaMuxer en cacheDir como respaldo automático junto con FileUtils.copy para la exportación final.",
   "android": {
-    "version": "3.2.2",
-    "version_code": 522,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.2/AuraPlayer-v3.2.2-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.2/AuraPlayer-v3.2.2-universal.apk",
+    "version": "3.2.3",
+    "version_code": 523,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.3/AuraPlayer-v3.2.3-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.3/AuraPlayer-v3.2.3-universal.apk",
     "min_version_code": 201
   }
 }
