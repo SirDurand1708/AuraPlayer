@@ -21,6 +21,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -38,6 +40,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.io.File
 import com.amurayada.music.data.database.DownloadQueueEntity
 
@@ -900,8 +903,6 @@ class UniversalDownloadEngine private constructor(context: Context) {
 
         val lowerSource = cleanUrl.lowercase()
         val isYouTube = lowerSource.contains("youtube.com") || lowerSource.contains("youtu.be")
-        // En YouTube MP4_MAX siempre va por yt-dlp + aria2c para obtener máxima resolución real (DASH).
-        if (isYouTube && format == MediaFormat.MP4_MAX) return null
 
         val normalizedUrl = UrlUtils.normalizeMediaUrl(cleanUrl)
         val cachedInfo = extractedInfoCache[normalizedUrl]?.takeIf { info ->
@@ -917,7 +918,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                     speedText = "Conectando directo…"
                 )
             }
-            withTimeoutOrNull(4_000L) {
+            withTimeoutOrNull(10_000L) {
                 MediaExtractor.extract(cleanUrl, format)
             }?.also { extractedInfoCache.put(normalizedUrl, it) }
         } catch (ce: CancellationException) {
@@ -930,10 +931,32 @@ class UniversalDownloadEngine private constructor(context: Context) {
             null
         } ?: return null
 
+        // Carril rápido DASH paralelo (video + audio en paralelo + muxing stream-copy)
+        if (!format.isAudio && !info.audioStreamUrl.isNullOrBlank()) {
+            val videoUrl = info.directStreamUrl
+            val audioUrl = info.audioStreamUrl
+            if (isDirectHttpStreamUrl(videoUrl) && isDirectHttpStreamUrl(audioUrl)) {
+                return tryFastDashDownload(
+                    cleanUrl = cleanUrl,
+                    normalizedUrl = normalizedUrl,
+                    format = format,
+                    isYouTube = isYouTube,
+                    videoUrl = videoUrl,
+                    audioUrl = audioUrl,
+                    headers = info.requestHeaders,
+                    tempCacheDir = tempCacheDir,
+                    safeBaseName = safeBaseName,
+                    onStateUpdate = onStateUpdate
+                )
+            }
+            return null
+        }
+
         val targetUrl = selectFastLaneStreamUrl(info, format, isYouTube) ?: return null
         val ext = if (format == MediaFormat.M4A) "m4a" else "mp4"
         val destFile = File(tempCacheDir, "${safeBaseName}_fast.$ext")
         val maxConnections = if (activeProcesses.size > 1) 4 else 8
+        val targetItag = if (isYouTube) extractItagFromUrl(targetUrl) else null
 
         return try {
             onStateUpdate {
@@ -949,6 +972,19 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 destinationFile = destFile,
                 maxConnections = maxConnections,
                 headers = info.requestHeaders,
+                onUrlExpired = if (isYouTube) {
+                    { _ ->
+                        MediaExtractor.refreshYouTubeStreamUrl(
+                            url = cleanUrl,
+                            requestedFormat = format,
+                            isAudioStream = format.isAudio,
+                            preferVisionOs = true,
+                            targetItag = targetItag
+                        )
+                    }
+                } else {
+                    null
+                },
                 onProgress = { downloadedBytes, totalBytes, speedBytesPerSec ->
                     val normalizedProgress = if (totalBytes > 0L) {
                         (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0.01f, 0.95f)
@@ -973,17 +1009,267 @@ class UniversalDownloadEngine private constructor(context: Context) {
             )
             destFile
         } catch (ce: CancellationException) {
-            try { if (destFile.exists()) destFile.delete() } catch (_: Exception) {}
+            FastParallelDownloader.safeDelete(destFile)
             throw ce
         } catch (e: Exception) {
             com.amurayada.music.utils.AuraLogger.w(
                 "UniversalDownloadEngine",
                 "FastParallelDownloader fallback to yt-dlp (${format.name}) [$cleanUrl]: ${e.message}"
             )
-            try { if (destFile.exists()) destFile.delete() } catch (_: Exception) {}
+            FastParallelDownloader.safeDelete(destFile)
             extractedInfoCache.remove(normalizedUrl)
             null
         }
+    }
+
+    private suspend fun tryFastDashDownload(
+        cleanUrl: String,
+        normalizedUrl: String,
+        format: MediaFormat,
+        isYouTube: Boolean,
+        videoUrl: String,
+        audioUrl: String,
+        headers: Map<String, String>,
+        tempCacheDir: File,
+        safeBaseName: String,
+        onStateUpdate: ((UniversalDownloadState) -> UniversalDownloadState) -> Unit
+    ): File? {
+        val videoFile = File(tempCacheDir, "${safeBaseName}_dash_v.mp4")
+        val audioFile = File(tempCacheDir, "${safeBaseName}_dash_a.m4a")
+        val muxedFile = File(tempCacheDir, "${safeBaseName}_dash_muxed.mp4")
+
+        val videoConns = if (activeProcesses.size > 1) 4 else 6
+        val audioConns = 2
+        val videoItag = if (isYouTube) extractItagFromUrl(videoUrl) else null
+        val audioItag = if (isYouTube) extractItagFromUrl(audioUrl) else null
+
+        val videoDownloaded = AtomicLong(0L)
+        val audioDownloaded = AtomicLong(0L)
+        val videoTotal = AtomicLong(0L)
+        val audioTotal = AtomicLong(0L)
+        val lastReportMs = AtomicLong(0L)
+        val startMs = System.currentTimeMillis()
+
+        fun reportDashProgress(force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            val prev = lastReportMs.get()
+            if (!force && now - prev < 200L) return
+            if (!force && !lastReportMs.compareAndSet(prev, now)) return
+            if (force) lastReportMs.set(now)
+
+            val vDone = videoDownloaded.get()
+            val aDone = audioDownloaded.get()
+            val vTot = videoTotal.get()
+            val aTot = audioTotal.get()
+            val combinedDone = vDone + aDone
+            val combinedTotal = vTot + aTot
+            val elapsedSec = maxOf(0.15, (now - startMs) / 1000.0)
+            val speed = if (combinedDone > 0L) (combinedDone / elapsedSec).toLong() else 0L
+            val progress = combineDashProgress(vDone, aDone, vTot, aTot)
+            val etaSec = if (combinedTotal > 0L && speed > 0L) {
+                ((combinedTotal - combinedDone).coerceAtLeast(0L) / speed)
+            } else {
+                -1L
+            }
+            val speedLabel = FastParallelDownloader.formatSpeedText(speed)
+            onStateUpdate { state ->
+                state.copy(
+                    progress = if (progress > 0f) progress else state.progress,
+                    etaInSeconds = etaSec,
+                    speedText = speedLabel,
+                    status = DownloadStatus.DOWNLOADING
+                )
+            }
+        }
+
+        return try {
+            onStateUpdate {
+                it.copy(
+                    status = DownloadStatus.FETCHING_METADATA,
+                    progress = 0f,
+                    etaInSeconds = 0L,
+                    speedText = "Verificando video y audio…"
+                )
+            }
+
+            val (videoProbe, audioProbe) = coroutineScope {
+                val vp = async { FastParallelDownloader.probe(videoUrl, headers) }
+                val ap = async { FastParallelDownloader.probe(audioUrl, headers) }
+                vp.await() to ap.await()
+            }
+
+            if (videoProbe.contentLength > 0L) videoTotal.set(videoProbe.contentLength)
+            if (audioProbe.contentLength > 0L) audioTotal.set(audioProbe.contentLength)
+
+            val requiredBytes = estimateRequiredDashSpaceBytes(
+                videoBytes = videoProbe.contentLength,
+                audioBytes = audioProbe.contentLength
+            )
+            if (!StorageHelper.hasEnoughFreeSpace(appContext, requiredBytes)) {
+                val neededLabel = StorageHelper.formatFileSize(requiredBytes)
+                val freeLabel = StorageHelper.formatFileSize(StorageHelper.getAvailableSpaceBytes(appContext))
+                throw InsufficientStorageException(
+                    "Espacio insuficiente para video en alta calidad (requiere ~$neededLabel, libre: $freeLabel)"
+                )
+            }
+
+            onStateUpdate {
+                it.copy(
+                    status = DownloadStatus.DOWNLOADING,
+                    progress = 0.01f,
+                    etaInSeconds = -1L,
+                    speedText = "Descargando directo…"
+                )
+            }
+
+            coroutineScope {
+                val videoJob = async(Dispatchers.IO) {
+                    FastParallelDownloader.download(
+                        url = videoUrl,
+                        destinationFile = videoFile,
+                        maxConnections = videoConns,
+                        headers = headers,
+                        knownProbe = videoProbe,
+                        onUrlExpired = if (isYouTube) {
+                            { _ ->
+                                MediaExtractor.refreshYouTubeStreamUrl(
+                                    url = cleanUrl,
+                                    requestedFormat = format,
+                                    isAudioStream = false,
+                                    preferVisionOs = true,
+                                    targetItag = videoItag
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onProgress = { done, total, _ ->
+                            videoDownloaded.set(done)
+                            if (total > 0L) videoTotal.set(total)
+                            reportDashProgress()
+                        }
+                    )
+                }
+                val audioJob = async(Dispatchers.IO) {
+                    FastParallelDownloader.download(
+                        url = audioUrl,
+                        destinationFile = audioFile,
+                        maxConnections = audioConns,
+                        headers = headers,
+                        knownProbe = audioProbe,
+                        onUrlExpired = if (isYouTube) {
+                            { _ ->
+                                MediaExtractor.refreshYouTubeStreamUrl(
+                                    url = cleanUrl,
+                                    requestedFormat = format,
+                                    isAudioStream = true,
+                                    preferVisionOs = true,
+                                    targetItag = audioItag
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onProgress = { done, total, _ ->
+                            audioDownloaded.set(done)
+                            if (total > 0L) audioTotal.set(total)
+                            reportDashProgress()
+                        }
+                    )
+                }
+                videoJob.await()
+                audioJob.await()
+            }
+
+            reportDashProgress(force = true)
+            onStateUpdate {
+                it.copy(
+                    status = DownloadStatus.PROCESSING,
+                    progress = it.progress.coerceAtLeast(0.92f),
+                    etaInSeconds = 0L,
+                    speedText = "Uniendo video y audio…"
+                )
+            }
+
+            val muxed = DashMuxer.mux(
+                appContext = appContext,
+                videoFile = videoFile,
+                audioFile = audioFile,
+                outputFile = muxedFile
+            )
+            // Liberar pistas temporales inmediatamente para reducir el pico de almacenamiento.
+            FastParallelDownloader.safeDelete(videoFile)
+            FastParallelDownloader.safeDelete(audioFile)
+
+            if (!muxed || !muxedFile.exists() || muxedFile.length() <= 0L) {
+                FastParallelDownloader.safeDelete(muxedFile)
+                extractedInfoCache.remove(normalizedUrl)
+                com.amurayada.music.utils.AuraLogger.w(
+                    "UniversalDownloadEngine",
+                    "DashMuxer returned false, falling back to yt-dlp (${format.name}) [$cleanUrl]"
+                )
+                return null
+            }
+
+            muxedFile
+        } catch (ce: CancellationException) {
+            FastParallelDownloader.safeDelete(videoFile)
+            FastParallelDownloader.safeDelete(audioFile)
+            FastParallelDownloader.safeDelete(muxedFile)
+            throw ce
+        } catch (ise: InsufficientStorageException) {
+            FastParallelDownloader.safeDelete(videoFile)
+            FastParallelDownloader.safeDelete(audioFile)
+            FastParallelDownloader.safeDelete(muxedFile)
+            throw ise
+        } catch (e: Exception) {
+            com.amurayada.music.utils.AuraLogger.w(
+                "UniversalDownloadEngine",
+                "Fast DASH lane fallback to yt-dlp (${format.name}) [$cleanUrl]: ${e.message}"
+            )
+            FastParallelDownloader.safeDelete(videoFile)
+            FastParallelDownloader.safeDelete(audioFile)
+            FastParallelDownloader.safeDelete(muxedFile)
+            extractedInfoCache.remove(normalizedUrl)
+            null
+        }
+    }
+
+    private class InsufficientStorageException(message: String) : IllegalStateException(message)
+
+    internal fun isDirectHttpStreamUrl(url: String): Boolean {
+        if (url.isBlank()) return false
+        val lower = url.lowercase()
+        return (lower.startsWith("http://") || lower.startsWith("https://")) &&
+            !lower.contains(".m3u8") &&
+            !lower.contains(".mpd")
+    }
+
+    internal fun extractItagFromUrl(url: String): Int? =
+        Regex("""[?&]itag=(\d+)""").find(url)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+    internal fun combineDashProgress(
+        videoDownloaded: Long,
+        audioDownloaded: Long,
+        videoTotal: Long,
+        audioTotal: Long
+    ): Float {
+        val total = videoTotal.coerceAtLeast(0L) + audioTotal.coerceAtLeast(0L)
+        if (total <= 0L) return 0f
+        val done = (videoDownloaded.coerceAtLeast(0L) + audioDownloaded.coerceAtLeast(0L)).coerceAtMost(total)
+        return (done.toFloat() / total.toFloat()).coerceIn(0.01f, 0.90f)
+    }
+
+    internal fun estimateRequiredDashSpaceBytes(
+        videoBytes: Long,
+        audioBytes: Long
+    ): Long {
+        val mediaTotal = videoBytes.coerceAtLeast(0L) + audioBytes.coerceAtLeast(0L)
+        val minBase = 250L * 1024L * 1024L
+        if (mediaTotal <= 0L) return minBase
+        // En caché conviven temporalmente pistas DASH + archivo unido antes de borrar pistas y exportar.
+        val overhead = 128L * 1024L * 1024L
+        return maxOf(minBase, mediaTotal * 2L + overhead)
     }
 
     private fun selectFastLaneStreamUrl(
@@ -991,25 +1277,14 @@ class UniversalDownloadEngine private constructor(context: Context) {
         format: MediaFormat,
         isYouTube: Boolean
     ): String? {
-        fun isDirectHttpStream(url: String): Boolean {
-            if (url.isBlank()) return false
-            val lower = url.lowercase()
-            return (lower.startsWith("http://") || lower.startsWith("https://")) &&
-                !lower.contains(".m3u8") &&
-                !lower.contains(".mpd")
-        }
-
-        fun extractItag(url: String): Int? =
-            Regex("""[?&]itag=(\d+)""").find(url)?.groupValues?.getOrNull(1)?.toIntOrNull()
-
         if (format == MediaFormat.M4A) {
-            val candidates = (listOf(info.directStreamUrl) + info.backupStreamUrls).filter(::isDirectHttpStream)
+            val candidates = (listOf(info.directStreamUrl) + info.backupStreamUrls).filter(::isDirectHttpStreamUrl)
             val mp4AudioItags = setOf(139, 140, 141, 256, 258)
             val webmAudioItags = setOf(171, 172, 249, 250, 251, 252, 600)
             return if (isYouTube) {
                 candidates.firstOrNull { url ->
                     val lower = url.lowercase()
-                    val itag = extractItag(url)
+                    val itag = extractItagFromUrl(url)
                     val isWebmOrOpus = lower.contains("audio/webm") ||
                         lower.contains("audio%2fwebm") ||
                         lower.contains("opus") ||
@@ -1028,7 +1303,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                         lower.contains("opus") ||
                         lower.contains(".webm")
                     if (lower.contains("googlevideo.com")) {
-                        val itag = extractItag(url)
+                        val itag = extractItagFromUrl(url)
                         !isWebmOrOpus && (
                             (itag != null && itag in mp4AudioItags) ||
                                 lower.contains("mime=audio/mp4") ||
@@ -1041,14 +1316,11 @@ class UniversalDownloadEngine private constructor(context: Context) {
             }
         }
 
-        // Video progresivo: si tiene pista de audio separada (DASH), ir directo a yt-dlp + aria2c.
-        if (!info.audioStreamUrl.isNullOrBlank()) return null
-
         val primary = info.directStreamUrl
-        if (!isDirectHttpStream(primary)) return null
+        if (!isDirectHttpStreamUrl(primary)) return null
 
         if (isYouTube) {
-            val itag = extractItag(primary) ?: return null
+            val itag = extractItagFromUrl(primary) ?: return null
             return when (format) {
                 MediaFormat.MP4_MAX -> null
                 MediaFormat.MP4_1080 -> if (itag == 37) primary else null

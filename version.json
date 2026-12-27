@@ -1,14 +1,14 @@
 {
-  "version": "3.1.0",
-  "version_code": 510,
-  "release_date": "2026-12-25",
-  "title": "Aura Player v3.1.0 — Motor Híbrido Ultrarrápido",
-  "changelog": "⚡ v3.1.0: Nuevo motor híbrido de descargas ultrarrápidas (predeterminado): descarga nativa Kotlin + OkHttp en paralelo por rangos HTTP (8 conexiones / 4 si hay 2 activas) sin arrancar Python/yt-dlp ni FFmpeg para M4A nativo y videos progresivos compatibles. Incluye reintento por bloque, cancelación inmediata, fallback automático a yt-dlp + aria2c (--http-chunk-size 10M), M4A nativo como formato predeterminado y letras .lrc en segundo plano sin bloquear el cierre.",
+  "version": "3.2.0",
+  "version_code": 520,
+  "release_date": "2026-12-26",
+  "title": "Aura Player v3.2.0 — Motor Paralelo DASH para Videos Largos",
+  "changelog": "🚀 v3.2.0: Motor paralelo DASH nativo para videos largos y máxima calidad (MP4_MAX / 1080p / 720p / 480p). Descarga video y audio simultáneamente con OkHttp (Dispatcher dedicado, chunks adaptativos de 2–16 MB, validación de Content-Range, reintentos ante 429/5xx, fallo rápido en ENOSPC y renovación automática de URL firmada ante 403/410) y une pistas con DashMuxer (MediaMuxer entrelazado sin recodificar + respaldo libffmpeg.so -c copy sin +faststart). Incluye validación de espacio real estimado, limpieza inmediata de temporales y ajuste de aria2c (4M / 8 conexiones) en el fallback yt-dlp.",
   "android": {
-    "version": "3.1.0",
-    "version_code": 510,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.1.0/AuraPlayer-v3.1.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.1.0/AuraPlayer-v3.1.0-universal.apk",
+    "version": "3.2.0",
+    "version_code": 520,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.0/AuraPlayer-v3.2.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.0/AuraPlayer-v3.2.0-universal.apk",
     "min_version_code": 201
   }
 }

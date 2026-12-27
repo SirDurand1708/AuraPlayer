@@ -37,11 +37,11 @@ internal object YtDlpRequestBuilder {
 
         val hasAria2c = File(appContext.applicationInfo.nativeLibraryDir, "libaria2c.so").exists()
         if (hasAria2c) {
-            val connCount = if (activeProcessCount > 1) 4 else 16
+            val connCount = if (activeProcessCount > 1) 4 else 8
             addOption("--downloader", "aria2c")
             addOption(
                 "--downloader-args",
-                "aria2c:-x $connCount -s $connCount --max-connection-per-server=$connCount -k 1M --min-split-size=1M --file-allocation=none --summary-interval=0"
+                "aria2c:-x $connCount -s $connCount --max-connection-per-server=$connCount -k 4M --min-split-size=4M --file-allocation=none --summary-interval=0"
             )
         }
 

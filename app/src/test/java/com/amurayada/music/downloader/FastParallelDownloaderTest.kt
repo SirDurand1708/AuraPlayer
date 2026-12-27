@@ -71,6 +71,36 @@ class FastParallelDownloaderTest {
         assertEquals(-1L, FastParallelDownloader.parseTotalLengthFromContentRange("invalid"))
     }
 
+    @Test
+    fun `computeAdaptiveMinChunkSize scales with file size`() {
+        val mb = 1024L * 1024L
+        assertEquals(2L * mb, FastParallelDownloader.computeAdaptiveMinChunkSize(10L * mb))
+        assertEquals(4L * mb, FastParallelDownloader.computeAdaptiveMinChunkSize(50L * mb))
+        assertEquals(4L * mb, FastParallelDownloader.computeAdaptiveMinChunkSize(200L * mb))
+        assertEquals(8L * mb, FastParallelDownloader.computeAdaptiveMinChunkSize(250L * mb))
+        assertEquals(8L * mb, FastParallelDownloader.computeAdaptiveMinChunkSize(900L * mb))
+        assertEquals(16L * mb, FastParallelDownloader.computeAdaptiveMinChunkSize(1024L * mb))
+        assertEquals(16L * mb, FastParallelDownloader.computeAdaptiveMinChunkSize(4L * 1024L * mb))
+    }
+
+    @Test
+    fun `computeAdaptiveChunkRanges covers multi-gigabyte file contiguously`() {
+        val size = 2L * 1024L * 1024L * 1024L + 777L // > 2 GB
+        val ranges = FastParallelDownloader.computeAdaptiveChunkRanges(size, maxConnections = 6)
+        assertEquals(6, ranges.size)
+        assertContiguousCoverage(ranges, size)
+        ranges.forEach { assertTrue(it.length >= 16L * 1024L * 1024L) }
+    }
+
+    @Test
+    fun `computeAdaptiveChunkRanges limits connections for medium-large files`() {
+        val size = 60L * 1024L * 1024L // 60 MB -> 4 MB min chunk
+        val ranges = FastParallelDownloader.computeAdaptiveChunkRanges(size, maxConnections = 6)
+        assertEquals(6, ranges.size)
+        assertContiguousCoverage(ranges, size)
+        ranges.forEach { assertTrue(it.length >= 4L * 1024L * 1024L) }
+    }
+
     private fun assertContiguousCoverage(ranges: List<FastParallelDownloader.ByteRange>, expectedTotal: Long) {
         assertEquals(0L, ranges.first().start)
         assertEquals(expectedTotal - 1L, ranges.last().endInclusive)

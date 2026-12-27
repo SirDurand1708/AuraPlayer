@@ -5,12 +5,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Call
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedOutputStream
@@ -23,7 +27,9 @@ import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -34,6 +40,15 @@ import kotlin.coroutines.coroutineContext
 object FastParallelDownloader {
 
     internal const val DEFAULT_MIN_CHUNK_SIZE_BYTES = 2L * 1024L * 1024L
+    private const val CHUNK_SIZE_4MB = 4L * 1024L * 1024L
+    private const val CHUNK_SIZE_8MB = 8L * 1024L * 1024L
+    private const val CHUNK_SIZE_16MB = 16L * 1024L * 1024L
+    private const val THRESHOLD_50MB = 50L * 1024L * 1024L
+    private const val THRESHOLD_250MB = 250L * 1024L * 1024L
+    private const val THRESHOLD_1GB = 1024L * 1024L * 1024L
+    private const val MAX_CHUNK_RETRIES = 3
+    private const val MAX_URL_REFRESHES = 2
+    private val RETRYABLE_HTTP_STATUS_CODES = setOf(429, 500, 502, 503, 504)
     private const val STREAM_BUFFER_SIZE_BYTES = 256 * 1024
     private const val PROGRESS_THROTTLE_MS = 200L
     private const val DEFAULT_USER_AGENT =
@@ -47,7 +62,7 @@ object FastParallelDownloader {
             get() = endInclusive - start + 1L
     }
 
-    internal data class ProbeResult(
+    data class ProbeResult(
         val contentLength: Long,
         val acceptRanges: Boolean
     )
@@ -58,15 +73,48 @@ object FastParallelDownloader {
         message: String = "HTTP $statusCode al descargar $url"
     ) : IOException(message)
 
+    class RangeNotSupportedException(
+        val statusCode: Int,
+        val url: String
+    ) : IOException("El servidor no respetó Range (HTTP $statusCode) para $url")
+
     private val sharedClient: OkHttpClient by lazy {
+        val downloadDispatcher = Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 12
+        }
         NewPipeDownloader.getClient().newBuilder()
+            .dispatcher(downloadDispatcher)
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
     }
+
+    /**
+     * Calcula un tamaño mínimo de bloque adaptativo para evitar *throttling* de CDN y exceso de
+     * solicitudes/I/O en archivos grandes (videos largos de varios cientos de MB o GB).
+     */
+    internal fun computeAdaptiveMinChunkSize(contentLength: Long): Long = when {
+        contentLength >= THRESHOLD_1GB -> CHUNK_SIZE_16MB
+        contentLength >= THRESHOLD_250MB -> CHUNK_SIZE_8MB
+        contentLength >= THRESHOLD_50MB -> CHUNK_SIZE_4MB
+        else -> DEFAULT_MIN_CHUNK_SIZE_BYTES
+    }
+
+    /**
+     * Divide [contentLength] usando un tamaño mínimo de bloque adaptativo según el peso del archivo.
+     */
+    internal fun computeAdaptiveChunkRanges(
+        contentLength: Long,
+        maxConnections: Int
+    ): List<ByteRange> = computeByteRanges(
+        contentLength = contentLength,
+        maxConnections = maxConnections,
+        minChunkSizeBytes = computeAdaptiveMinChunkSize(contentLength)
+    )
 
     /**
      * Divide [contentLength] en rangos contiguos sin huecos ni solapamientos que cubren exactamente
@@ -83,8 +131,7 @@ object FastParallelDownloader {
         if (maxConnections <= 1 || contentLength < safeMinChunk) {
             return listOf(ByteRange(0L, contentLength - 1L))
         }
-        val maxBySize = maxOf(1L, contentLength / safeMinChunk).toInt()
-        val chunkCount = minOf(maxConnections, maxBySize)
+        val chunkCount = minOf(maxConnections.toLong(), maxOf(1L, contentLength / safeMinChunk)).toInt()
         if (chunkCount <= 1) {
             return listOf(ByteRange(0L, contentLength - 1L))
         }
@@ -117,16 +164,44 @@ object FastParallelDownloader {
         return totalPart.toLongOrNull()?.takeIf { it > 0L } ?: -1L
     }
 
+    internal suspend fun probe(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        client: OkHttpClient = sharedClient
+    ): ProbeResult = withContext(Dispatchers.IO) {
+        val activeCalls = Collections.newSetFromMap(ConcurrentHashMap<Call, Boolean>())
+        val normalizedHeaders = normalizeHeaders(headers)
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                activeCalls.forEach { call ->
+                    try { call.cancel() } catch (_: Exception) {}
+                }
+                activeCalls.clear()
+            }
+        }
+        try {
+            probeResource(url, normalizedHeaders, client, activeCalls)
+        } finally {
+            cancelHandle?.dispose()
+            activeCalls.clear()
+        }
+    }
+
     suspend fun download(
         url: String,
         destinationFile: File,
         maxConnections: Int = 8,
         headers: Map<String, String> = emptyMap(),
         client: OkHttpClient = sharedClient,
+        knownProbe: ProbeResult? = null,
+        onUrlExpired: (suspend (expiredUrl: String) -> Pair<String, Map<String, String>>?)? = null,
         onProgress: (downloadedBytes: Long, totalBytes: Long, speedBytesPerSec: Long) -> Unit = { _, _, _ -> }
     ) = withContext(Dispatchers.IO) {
         val activeCalls = Collections.newSetFromMap(ConcurrentHashMap<Call, Boolean>())
-        val normalizedHeaders = normalizeHeaders(headers)
+        val currentUrlRef = AtomicReference(url)
+        val currentHeadersRef = AtomicReference(normalizeHeaders(headers))
+        val refreshMutex = Mutex()
+        val refreshGeneration = AtomicInteger(0)
 
         fun cancelAllActiveCalls() {
             activeCalls.forEach { call ->
@@ -135,6 +210,24 @@ object FastParallelDownloader {
                 } catch (_: Exception) {}
             }
             activeCalls.clear()
+        }
+
+        suspend fun tryRefreshExpiredUrl(failedUrl: String, observedGeneration: Int): Boolean {
+            if (onUrlExpired == null) return false
+            return refreshMutex.withLock {
+                if (refreshGeneration.get() != observedGeneration) {
+                    return@withLock true
+                }
+                if (refreshGeneration.get() >= MAX_URL_REFRESHES) {
+                    return@withLock false
+                }
+                val refreshed = onUrlExpired(failedUrl) ?: return@withLock false
+                if (refreshed.first.isBlank()) return@withLock false
+                refreshGeneration.incrementAndGet()
+                currentUrlRef.set(refreshed.first)
+                currentHeadersRef.set(normalizeHeaders(refreshed.second.ifEmpty { headers }))
+                true
+            }
         }
 
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
@@ -147,8 +240,20 @@ object FastParallelDownloader {
             }
 
             coroutineContext.ensureActive()
-            val probe = probeResource(url, normalizedHeaders, client, activeCalls)
+            val probe = knownProbe ?: try {
+                probeResource(currentUrlRef.get(), currentHeadersRef.get(), client, activeCalls)
+            } catch (hse: HttpStatusException) {
+                val gen = refreshGeneration.get()
+                if ((hse.statusCode == 403 || hse.statusCode == 410) &&
+                    tryRefreshExpiredUrl(currentUrlRef.get(), gen)
+                ) {
+                    probeResource(currentUrlRef.get(), currentHeadersRef.get(), client, activeCalls)
+                } else {
+                    throw hse
+                }
+            }
             val totalBytes = probe.contentLength
+
             val downloadedBytes = AtomicLong(0L)
             val startTimeMs = System.currentTimeMillis()
             val lastReportMs = AtomicLong(0L)
@@ -171,7 +276,7 @@ object FastParallelDownloader {
                 maxConnections > 1
 
             if (useParallel) {
-                val ranges = computeByteRanges(totalBytes, maxConnections)
+                val ranges = computeAdaptiveChunkRanges(totalBytes, maxConnections)
                 if (destinationFile.exists()) destinationFile.delete()
                 RandomAccessFile(destinationFile, "rw").use { raf ->
                     raf.setLength(totalBytes)
@@ -182,24 +287,36 @@ object FastParallelDownloader {
                         ranges.forEach { range ->
                             launch(Dispatchers.IO) {
                                 semaphore.withPermit {
-                                    var attempt = 0
+                                    var ioAttempt = 0
+                                    var refreshAttempt = 0
                                     while (true) {
                                         coroutineContext.ensureActive()
                                         var chunkBytesAdded = 0L
-                                        val req = buildRequest(url, normalizedHeaders)
+                                        val observedGen = refreshGeneration.get()
+                                        val attemptUrl = currentUrlRef.get()
+                                        val attemptHeaders = currentHeadersRef.get()
+                                        val req = buildRequest(attemptUrl, attemptHeaders)
                                             .header("Range", "bytes=${range.start}-${range.endInclusive}")
                                             .build()
                                         val call = client.newCall(req)
                                         activeCalls.add(call)
+                                        coroutineContext.ensureActive()
                                         try {
                                             call.execute().use { resp ->
                                                 if (resp.code >= 400) {
-                                                    throw HttpStatusException(resp.code, url)
+                                                    throw HttpStatusException(resp.code, attemptUrl)
                                                 }
                                                 if (resp.code != 206) {
-                                                    throw IOException(
-                                                        "El servidor no respetó Range (HTTP ${resp.code}) para $url"
-                                                    )
+                                                    throw RangeNotSupportedException(resp.code, attemptUrl)
+                                                }
+                                                val contentRange = resp.header("Content-Range")
+                                                if (!contentRange.isNullOrBlank()) {
+                                                    val expectedPrefix = "bytes ${range.start}-${range.endInclusive}/"
+                                                    if (!contentRange.startsWith(expectedPrefix, ignoreCase = true)) {
+                                                        throw IOException(
+                                                            "Content-Range inesperado ($contentRange) para bloque ${range.start}-${range.endInclusive}"
+                                                        )
+                                                    }
                                                 }
                                                 val body = resp.body
                                                 body.byteStream().use { input ->
@@ -234,14 +351,35 @@ object FastParallelDownloader {
                                             break
                                         } catch (ce: CancellationException) {
                                             throw ce
+                                        } catch (rnse: RangeNotSupportedException) {
+                                            throw rnse
                                         } catch (hse: HttpStatusException) {
+                                            if (chunkBytesAdded > 0L) {
+                                                downloadedBytes.addAndGet(-chunkBytesAdded)
+                                            }
+                                            val canRefresh = (hse.statusCode == 403 || hse.statusCode == 410) &&
+                                                refreshAttempt < MAX_URL_REFRESHES &&
+                                                tryRefreshExpiredUrl(attemptUrl, observedGen)
+                                            if (canRefresh) {
+                                                refreshAttempt++
+                                                continue
+                                            }
+                                            if (hse.statusCode in RETRYABLE_HTTP_STATUS_CODES && ioAttempt < MAX_CHUNK_RETRIES) {
+                                                ioAttempt++
+                                                delay(500L * ioAttempt)
+                                                continue
+                                            }
                                             throw hse
                                         } catch (ioe: IOException) {
                                             if (chunkBytesAdded > 0L) {
                                                 downloadedBytes.addAndGet(-chunkBytesAdded)
                                             }
-                                            if (attempt == 0) {
-                                                attempt++
+                                            if (isNoSpaceError(ioe)) {
+                                                throw ioe
+                                            }
+                                            if (ioAttempt < MAX_CHUNK_RETRIES) {
+                                                ioAttempt++
+                                                delay(400L * ioAttempt)
                                                 continue
                                             }
                                             throw ioe
@@ -255,32 +393,69 @@ object FastParallelDownloader {
                     }
                 }
             } else {
-                val req = buildRequest(url, normalizedHeaders).build()
-                val call = client.newCall(req)
-                activeCalls.add(call)
-                try {
-                    call.execute().use { resp ->
-                        if (resp.code >= 400) {
-                            throw HttpStatusException(resp.code, url)
-                        }
-                        val body = resp.body
-                        body.byteStream().use { input ->
-                            BufferedOutputStream(FileOutputStream(destinationFile), STREAM_BUFFER_SIZE_BYTES).use { out ->
-                                val buffer = ByteArray(STREAM_BUFFER_SIZE_BYTES)
-                                while (true) {
-                                    coroutineContext.ensureActive()
-                                    val read = input.read(buffer)
-                                    if (read == -1) break
-                                    out.write(buffer, 0, read)
-                                    downloadedBytes.addAndGet(read.toLong())
-                                    reportProgress(force = false)
+                var ioAttempt = 0
+                var refreshAttempt = 0
+                while (true) {
+                    coroutineContext.ensureActive()
+                    downloadedBytes.set(0L)
+                    val observedGen = refreshGeneration.get()
+                    val attemptUrl = currentUrlRef.get()
+                    val attemptHeaders = currentHeadersRef.get()
+                    val req = buildRequest(attemptUrl, attemptHeaders).build()
+                    val call = client.newCall(req)
+                    activeCalls.add(call)
+                    coroutineContext.ensureActive()
+                    try {
+                        call.execute().use { resp ->
+                            if (resp.code >= 400) {
+                                throw HttpStatusException(resp.code, attemptUrl)
+                            }
+                            val body = resp.body
+                            body.byteStream().use { input ->
+                                BufferedOutputStream(FileOutputStream(destinationFile), STREAM_BUFFER_SIZE_BYTES).use { out ->
+                                    val buffer = ByteArray(STREAM_BUFFER_SIZE_BYTES)
+                                    while (true) {
+                                        coroutineContext.ensureActive()
+                                        val read = input.read(buffer)
+                                        if (read == -1) break
+                                        out.write(buffer, 0, read)
+                                        downloadedBytes.addAndGet(read.toLong())
+                                        reportProgress(force = false)
+                                    }
+                                    out.flush()
                                 }
-                                out.flush()
                             }
                         }
+                        break
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (hse: HttpStatusException) {
+                        val canRefresh = (hse.statusCode == 403 || hse.statusCode == 410) &&
+                            refreshAttempt < MAX_URL_REFRESHES &&
+                            tryRefreshExpiredUrl(attemptUrl, observedGen)
+                        if (canRefresh) {
+                            refreshAttempt++
+                            continue
+                        }
+                        if (hse.statusCode in RETRYABLE_HTTP_STATUS_CODES && ioAttempt < MAX_CHUNK_RETRIES) {
+                            ioAttempt++
+                            delay(500L * ioAttempt)
+                            continue
+                        }
+                        throw hse
+                    } catch (ioe: IOException) {
+                        if (isNoSpaceError(ioe)) {
+                            throw ioe
+                        }
+                        if (ioAttempt < MAX_CHUNK_RETRIES) {
+                            ioAttempt++
+                            delay(400L * ioAttempt)
+                            continue
+                        }
+                        throw ioe
+                    } finally {
+                        activeCalls.remove(call)
                     }
-                } finally {
-                    activeCalls.remove(call)
                 }
             }
 
@@ -380,7 +555,14 @@ object FastParallelDownloader {
     }
 
     private fun normalizeHeaders(headers: Map<String, String>): Map<String, String> {
-        val result = LinkedHashMap<String, String>(headers)
+        val result = LinkedHashMap<String, String>()
+        headers.forEach { (key, value) ->
+            // Omitir Accept-Encoding manual para que OkHttp gestione descompresión transparente
+            // y no rompa Content-Length / rangos de bytes.
+            if (!key.equals("Accept-Encoding", ignoreCase = true)) {
+                result[key] = value
+            }
+        }
         if (result.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
             result["User-Agent"] = DEFAULT_USER_AGENT
         }
@@ -397,9 +579,15 @@ object FastParallelDownloader {
         return builder
     }
 
-    private fun safeDelete(file: File) {
+    internal fun safeDelete(file: File) {
         try {
             if (file.exists()) file.delete()
         } catch (_: Exception) {}
+    }
+
+    private fun isNoSpaceError(error: IOException): Boolean {
+        val msg = error.message ?: return false
+        return msg.contains("ENOSPC", ignoreCase = true) ||
+            msg.contains("No space left", ignoreCase = true)
     }
 }
