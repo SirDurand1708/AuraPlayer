@@ -681,10 +681,18 @@ internal object YouTubeStreamExtractor {
 
         val thumbUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
-        // 1. MOTOR PRIMARIO: InnerTube VISIONOS (1.02 + visitorData, sin requisito de PoToken GVS para 1080p/720p/M4A)
-        // adjuntando también el flujo progresivo oficial (itag 18) de ANDROID (20.10.38) como respaldo libre de límite de 60s.
+        // 1. MOTOR PRIMARIO: InnerTube VISIONOS (1.02 + visitorData, sin requisito de PoToken GVS para 1080p/720p/M4A).
+        // Evitar la llamada secuencial redundante a ANDROID cuando VISIONOS ya entregó un par DASH completo.
         val visionOsInfo = extractYouTubeInnerTube(videoId, requestedFormat, useVisionOs = true)
-        val androidProgInfo = extractYouTubeInnerTube(videoId, requestedFormat, useVisionOs = false, forceProgressiveOnly = true)
+        val needsAndroidFallback = visionOsInfo == null ||
+            requestedFormat.isAudio ||
+            visionOsInfo.directStreamUrl.isBlank() ||
+            visionOsInfo.audioStreamUrl.isNullOrBlank()
+        val androidProgInfo = if (needsAndroidFallback) {
+            extractYouTubeInnerTube(videoId, requestedFormat, useVisionOs = false, forceProgressiveOnly = true)
+        } else {
+            null
+        }
 
         if (visionOsInfo != null) {
             if (androidProgInfo != null) {

@@ -9,13 +9,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Call
+import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.BufferedOutputStream
 import java.io.File
@@ -40,6 +40,7 @@ import kotlin.coroutines.coroutineContext
 object FastParallelDownloader {
 
     internal const val DEFAULT_MIN_CHUNK_SIZE_BYTES = 2L * 1024L * 1024L
+    internal const val DEFAULT_ROLLING_CHUNK_SIZE_BYTES = 9_500_000L
     private const val CHUNK_SIZE_4MB = 4L * 1024L * 1024L
     private const val CHUNK_SIZE_8MB = 8L * 1024L * 1024L
     private const val CHUNK_SIZE_16MB = 16L * 1024L * 1024L
@@ -83,14 +84,89 @@ object FastParallelDownloader {
             maxRequests = 32
             maxRequestsPerHost = 12
         }
+        val downloadPool = ConnectionPool(16, 5, TimeUnit.MINUTES)
         NewPipeDownloader.getClient().newBuilder()
             .dispatcher(downloadDispatcher)
+            .connectionPool(downloadPool)
+            // Forzar HTTP/1.1 para abrir sockets TCP reales independientes en paralelo hacia CDNs
+            // (en HTTP/2 OkHttp multiplexa todas las peticiones Range en un único socket TCP).
+            .protocols(listOf(Protocol.HTTP_1_1))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
+    }
+
+    /**
+     * Rastreador de velocidad instantánea mediante media móvil exponencial (EMA) sobre deltas
+     * recientes, evitando que un inicio rápido oculte caídas o *throttling* en videos largos.
+     */
+    internal class RollingSpeedTracker(
+        private val smoothingAlpha: Double = 0.35
+    ) {
+        private var lastTimestampMs: Long = 0L
+        private var lastBytes: Long = 0L
+        private var emaBytesPerSec: Double = 0.0
+
+        @Synchronized
+        fun update(currentBytes: Long, nowMs: Long): Long {
+            val safeBytes = currentBytes.coerceAtLeast(0L)
+            if (lastTimestampMs == 0L) {
+                lastTimestampMs = nowMs
+                lastBytes = safeBytes
+                return emaBytesPerSec.toLong()
+            }
+            val deltaMs = nowMs - lastTimestampMs
+            if (deltaMs < 150L) {
+                return emaBytesPerSec.toLong()
+            }
+            val deltaBytes = safeBytes - lastBytes
+            lastTimestampMs = nowMs
+            lastBytes = safeBytes
+            if (deltaBytes < 0L) {
+                return emaBytesPerSec.toLong()
+            }
+            val instantRate = (deltaBytes * 1000.0) / deltaMs.toDouble()
+            emaBytesPerSec = if (emaBytesPerSec <= 0.0) {
+                instantRate
+            } else {
+                smoothingAlpha * instantRate + (1.0 - smoothingAlpha) * emaBytesPerSec
+            }
+            return emaBytesPerSec.toLong()
+        }
+    }
+
+    /**
+     * Divide [contentLength] en una cola de bloques rodantes acotados (~9.5 MB por defecto) para
+     * disparar el *burst* inicial de YouTube en cada bloque, evitar *throttling* de rangos largos
+     * y reintentar únicamente el bloque afectado ante un corte de red.
+     */
+    internal fun computeRollingChunkRanges(
+        contentLength: Long,
+        maxConnections: Int,
+        maxChunkSizeBytes: Long = DEFAULT_ROLLING_CHUNK_SIZE_BYTES,
+        minChunkSizeBytes: Long = DEFAULT_MIN_CHUNK_SIZE_BYTES
+    ): List<ByteRange> {
+        if (contentLength <= 0L) return emptyList()
+        val safeMinChunk = minChunkSizeBytes.coerceAtLeast(1L)
+        val safeMaxChunk = maxChunkSizeBytes.coerceAtLeast(safeMinChunk)
+        if (maxConnections <= 1 || contentLength < safeMinChunk) {
+            return listOf(ByteRange(0L, contentLength - 1L))
+        }
+        if (contentLength <= safeMaxChunk * maxConnections.toLong()) {
+            return computeByteRanges(contentLength, maxConnections, safeMinChunk)
+        }
+        val chunkCount = ((contentLength + safeMaxChunk - 1L) / safeMaxChunk).toInt()
+        val ranges = ArrayList<ByteRange>(chunkCount)
+        var offset = 0L
+        while (offset < contentLength) {
+            val end = minOf(contentLength - 1L, offset + safeMaxChunk - 1L)
+            ranges.add(ByteRange(offset, end))
+            offset = end + 1L
+        }
+        return ranges
     }
 
     /**
@@ -255,7 +331,8 @@ object FastParallelDownloader {
             val totalBytes = probe.contentLength
 
             val downloadedBytes = AtomicLong(0L)
-            val startTimeMs = System.currentTimeMillis()
+            val speedTracker = RollingSpeedTracker()
+            speedTracker.update(0L, System.currentTimeMillis())
             val lastReportMs = AtomicLong(0L)
 
             fun reportProgress(force: Boolean) {
@@ -266,8 +343,7 @@ object FastParallelDownloader {
                 if (force) lastReportMs.set(now)
 
                 val done = downloadedBytes.get()
-                val elapsedSec = maxOf(0.15, (now - startTimeMs) / 1000.0)
-                val speed = if (done > 0L) (done / elapsedSec).toLong() else 0L
+                val speed = speedTracker.update(done, now)
                 onProgress(done, totalBytes, speed)
             }
 
@@ -276,17 +352,22 @@ object FastParallelDownloader {
                 maxConnections > 1
 
             if (useParallel) {
-                val ranges = computeAdaptiveChunkRanges(totalBytes, maxConnections)
+                val ranges = computeRollingChunkRanges(totalBytes, maxConnections)
                 if (destinationFile.exists()) destinationFile.delete()
                 RandomAccessFile(destinationFile, "rw").use { raf ->
                     raf.setLength(totalBytes)
                     val channel = raf.channel
-                    val semaphore = Semaphore(maxConnections)
+                    val nextRangeIndex = AtomicInteger(0)
+                    val workerCount = minOf(maxConnections, ranges.size)
 
                     coroutineScope {
-                        ranges.forEach { range ->
+                        repeat(workerCount) {
                             launch(Dispatchers.IO) {
-                                semaphore.withPermit {
+                                while (true) {
+                                    coroutineContext.ensureActive()
+                                    val idx = nextRangeIndex.getAndIncrement()
+                                    if (idx >= ranges.size) break
+                                    val range = ranges[idx]
                                     var ioAttempt = 0
                                     var refreshAttempt = 0
                                     while (true) {
@@ -352,6 +433,7 @@ object FastParallelDownloader {
                                         } catch (ce: CancellationException) {
                                             throw ce
                                         } catch (rnse: RangeNotSupportedException) {
+                                            cancelAllActiveCalls()
                                             throw rnse
                                         } catch (hse: HttpStatusException) {
                                             if (chunkBytesAdded > 0L) {
@@ -369,12 +451,14 @@ object FastParallelDownloader {
                                                 delay(500L * ioAttempt)
                                                 continue
                                             }
+                                            cancelAllActiveCalls()
                                             throw hse
                                         } catch (ioe: IOException) {
                                             if (chunkBytesAdded > 0L) {
                                                 downloadedBytes.addAndGet(-chunkBytesAdded)
                                             }
                                             if (isNoSpaceError(ioe)) {
+                                                cancelAllActiveCalls()
                                                 throw ioe
                                             }
                                             if (ioAttempt < MAX_CHUNK_RETRIES) {
@@ -382,6 +466,7 @@ object FastParallelDownloader {
                                                 delay(400L * ioAttempt)
                                                 continue
                                             }
+                                            cancelAllActiveCalls()
                                             throw ioe
                                         } finally {
                                             activeCalls.remove(call)

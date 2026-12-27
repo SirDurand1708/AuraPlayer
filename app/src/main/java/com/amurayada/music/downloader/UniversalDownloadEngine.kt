@@ -585,9 +585,9 @@ class UniversalDownloadEngine private constructor(context: Context) {
                                     currentState.progress
                                 }
                                 val speedLabel = when {
-                                    speedParsed != null -> speedParsed
-                                    etaInSeconds > 0 -> "ETA ${etaInSeconds}s"
-                                    else -> "Descargando…"
+                                    speedParsed != null -> "yt-dlp · $speedParsed"
+                                    etaInSeconds > 0 -> "yt-dlp · ETA ${etaInSeconds}s"
+                                    else -> "yt-dlp · Descargando…"
                                 }
                                 currentState = currentState.copy(
                                     progress = normalizedProgress,
@@ -996,7 +996,8 @@ class UniversalDownloadEngine private constructor(context: Context) {
                     } else {
                         -1L
                     }
-                    val speedLabel = FastParallelDownloader.formatSpeedText(speedBytesPerSec)
+                    val rawSpeedLabel = FastParallelDownloader.formatSpeedText(speedBytesPerSec)
+                    val speedLabel = if (speedBytesPerSec > 0L) "⚡ $rawSpeedLabel" else rawSpeedLabel
                     onStateUpdate { prev ->
                         prev.copy(
                             progress = if (normalizedProgress > 0f) normalizedProgress else prev.progress,
@@ -1047,8 +1048,9 @@ class UniversalDownloadEngine private constructor(context: Context) {
         val audioDownloaded = AtomicLong(0L)
         val videoTotal = AtomicLong(0L)
         val audioTotal = AtomicLong(0L)
+        val speedTracker = FastParallelDownloader.RollingSpeedTracker()
+        speedTracker.update(0L, System.currentTimeMillis())
         val lastReportMs = AtomicLong(0L)
-        val startMs = System.currentTimeMillis()
 
         fun reportDashProgress(force: Boolean = false) {
             val now = System.currentTimeMillis()
@@ -1063,15 +1065,15 @@ class UniversalDownloadEngine private constructor(context: Context) {
             val aTot = audioTotal.get()
             val combinedDone = vDone + aDone
             val combinedTotal = vTot + aTot
-            val elapsedSec = maxOf(0.15, (now - startMs) / 1000.0)
-            val speed = if (combinedDone > 0L) (combinedDone / elapsedSec).toLong() else 0L
+            val speed = speedTracker.update(combinedDone, now)
             val progress = combineDashProgress(vDone, aDone, vTot, aTot)
-            val etaSec = if (combinedTotal > 0L && speed > 0L) {
+            val etaSec = if (vTot > 0L && aTot > 0L && speed > 0L) {
                 ((combinedTotal - combinedDone).coerceAtLeast(0L) / speed)
             } else {
                 -1L
             }
-            val speedLabel = FastParallelDownloader.formatSpeedText(speed)
+            val rawSpeedLabel = FastParallelDownloader.formatSpeedText(speed)
+            val speedLabel = if (speed > 0L) "⚡ DASH · $rawSpeedLabel" else rawSpeedLabel
             onStateUpdate { state ->
                 state.copy(
                     progress = if (progress > 0f) progress else state.progress,

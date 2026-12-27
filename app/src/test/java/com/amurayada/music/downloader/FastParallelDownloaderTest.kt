@@ -101,6 +101,36 @@ class FastParallelDownloaderTest {
         ranges.forEach { assertTrue(it.length >= 4L * 1024L * 1024L) }
     }
 
+    @Test
+    fun `computeRollingChunkRanges caps chunk size under 10MB for 2_5h video`() {
+        val size = 2_400_000_000L // ~2.4 GB
+        val maxChunk = FastParallelDownloader.DEFAULT_ROLLING_CHUNK_SIZE_BYTES
+        val ranges = FastParallelDownloader.computeRollingChunkRanges(size, maxConnections = 6)
+        assertTrue("Expected rolling queue > 200 chunks, got ${ranges.size}", ranges.size > 200)
+        assertContiguousCoverage(ranges, size)
+        ranges.forEach { assertTrue("Chunk exceeded max size: ${it.length}", it.length <= maxChunk) }
+    }
+
+    @Test
+    fun `computeRollingChunkRanges keeps balanced split for smaller files`() {
+        val size = 24L * 1024L * 1024L // 24 MB <= 6 * 9.5 MB
+        val ranges = FastParallelDownloader.computeRollingChunkRanges(size, maxConnections = 6)
+        assertEquals(6, ranges.size)
+        assertContiguousCoverage(ranges, size)
+    }
+
+    @Test
+    fun `rollingSpeedTracker reflects recent throughput drops`() {
+        val tracker = FastParallelDownloader.RollingSpeedTracker(smoothingAlpha = 0.5)
+        assertEquals(0L, tracker.update(0L, 1000L))
+        // 10 MB/s burst during first second
+        val burst = tracker.update(10_000_000L, 2000L)
+        assertEquals(10_000_000L, burst)
+        // Drop to 1 MB/s during next second
+        val dropped = tracker.update(11_000_000L, 3000L)
+        assertTrue("Expected EMA drop below 6 MB/s, got $dropped", dropped in 5_000_000L..6_000_000L)
+    }
+
     private fun assertContiguousCoverage(ranges: List<FastParallelDownloader.ByteRange>, expectedTotal: Long) {
         assertEquals(0L, ranges.first().start)
         assertEquals(expectedTotal - 1L, ranges.last().endInclusive)

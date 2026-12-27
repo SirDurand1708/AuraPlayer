@@ -1,14 +1,14 @@
 {
-  "version": "3.2.0",
-  "version_code": 520,
-  "release_date": "2026-12-26",
-  "title": "Aura Player v3.2.0 — Motor Paralelo DASH para Videos Largos",
-  "changelog": "🚀 v3.2.0: Motor paralelo DASH nativo para videos largos y máxima calidad (MP4_MAX / 1080p / 720p / 480p). Descarga video y audio simultáneamente con OkHttp (Dispatcher dedicado, chunks adaptativos de 2–16 MB, validación de Content-Range, reintentos ante 429/5xx, fallo rápido en ENOSPC y renovación automática de URL firmada ante 403/410) y une pistas con DashMuxer (MediaMuxer entrelazado sin recodificar + respaldo libffmpeg.so -c copy sin +faststart). Incluye validación de espacio real estimado, limpieza inmediata de temporales y ajuste de aria2c (4M / 8 conexiones) en el fallback yt-dlp.",
+  "version": "3.2.1",
+  "version_code": 521,
+  "release_date": "2026-12-27",
+  "title": "Aura Player v3.2.1 — Paralelismo Real HTTP/1.1 y Bloques Rodantes",
+  "changelog": "⚡ v3.2.1: Corrección de fondo para videos largos (2–3+ horas) en WiFi. FastParallelDownloader ahora fuerza HTTP/1.1 para abrir sockets TCP reales en paralelo (evitando el cuello de botella HTTP/2 heredado de NewPipeDownloader), reemplaza mega-bloques de cientos de MB por una cola rodante de bloques de ~9.5 MB (worker pool fijo de 6–8 corrutinas que dispara el burst inicial de YouTube y reintenta solo el bloque afectado), elimina la llamada secuencial redundante a ANDROID cuando VISIONOS ya entrega un par DASH completo, y añade RollingSpeedTracker (EMA) con indicador visible de motor activo (⚡ DASH / yt-dlp).",
   "android": {
-    "version": "3.2.0",
-    "version_code": 520,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.0/AuraPlayer-v3.2.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.0/AuraPlayer-v3.2.0-universal.apk",
+    "version": "3.2.1",
+    "version_code": 521,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.1/AuraPlayer-v3.2.1-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.1/AuraPlayer-v3.2.1-universal.apk",
     "min_version_code": 201
   }
 }

@@ -1,13 +1,14 @@
 # Elephant Memory — AuraPlayer
 
-- **last_verified_commit:** `315dba4` (`v3.1.0`, `versionCode = 510`)
-- **last_updated:** `2026-12-26`
+- **last_verified_commit:** `307c891` (`v3.2.0`, `versionCode = 520`)
+- **last_updated:** `2026-12-27`
 - **branch:** `main`
-- **latest_release:** `v3.2.0` (`versionCode = 520`) — Motor Paralelo DASH para Videos Largos (video + audio en paralelo + DashMuxer entrelazado sin recodificar + chunks adaptativos 2–16 MB + renovación de URL 403/410)
+- **latest_release:** `v3.2.1` (`versionCode = 521`) — Paralelismo Real HTTP/1.1 + Cola Rodante de Bloques ~9.5 MB + Velocidad EMA + Indicador de Motor
 
 ## Invariantes Arquitectónicos
 - `:domain` permanece Kotlin puro (sin imports `android.*`).
-- `FastParallelDownloader` usa un `Dispatcher` OkHttp dedicado (`maxRequests = 32`, `maxRequestsPerHost = 12`), chunks adaptativos (`2/4/8/16 MB`), omite `Accept-Encoding` manual, valida `Content-Range` en respuestas `206`, falla rápido en `RangeNotSupportedException` / `ENOSPC`, reintenta `429/5xx` y renueva URLs expiradas (`403/410`) con `Mutex` + `refreshGeneration`.
+- `FastParallelDownloader` fuerza `Protocol.HTTP_1_1` en su cliente dedicado (`Dispatcher` con `maxRequests = 32`, `maxRequestsPerHost = 12`) para evitar que OkHttp multiplexe múltiples `Range` sobre un solo socket TCP HTTP/2; divide archivos grandes en una cola rodante de bloques de `~9.5 MB` consumida por un pool fijo de workers (`AtomicInteger`), usa `RollingSpeedTracker` (EMA), omite `Accept-Encoding` manual, valida `Content-Range` en respuestas `206`, falla rápido en `RangeNotSupportedException` / `ENOSPC`, reintenta `429/5xx` y renueva URLs expiradas (`403/410`) con `Mutex` + `refreshGeneration`.
+- `YouTubeStreamExtractor` evita la llamada secuencial redundante a `ANDROID` cuando `VISIONOS` ya entrega un par DASH video+audio completo.
 - `DashMuxer` entrelaza muestras de video y audio por `sampleTime` con `MediaMuxer` sin alterar/clampar PTS de B-frames, exige `videoSamples > 0 && audioSamples > 0`, y respalda con `libffmpeg.so -c copy` (sin `-movflags +faststart` y con cancelación inmediata vía `Job.invokeOnCompletion`).
 - `UniversalDownloadEngine` descarga video y audio DASH en paralelo (incluyendo YouTube `MP4_MAX`), valida espacio libre real estimado (`2 * (video + audio) + 128 MB`), borra pistas temporales antes de exportar y desaloja `extractedInfoCache` si el muxing falla.
 - `YtDlpRequestBuilder` mantiene el fallback `yt-dlp + aria2c` con `-k 4M --min-split-size=4M` y `4` (concurrente) / `8` (individual) conexiones.
