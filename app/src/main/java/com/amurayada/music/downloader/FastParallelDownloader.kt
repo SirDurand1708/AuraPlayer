@@ -40,7 +40,7 @@ import kotlin.coroutines.coroutineContext
 object FastParallelDownloader {
 
     internal const val DEFAULT_MIN_CHUNK_SIZE_BYTES = 2L * 1024L * 1024L
-    internal const val DEFAULT_ROLLING_CHUNK_SIZE_BYTES = 9_500_000L
+    internal const val DEFAULT_ROLLING_CHUNK_SIZE_BYTES = 8L * 1024L * 1024L
     private const val CHUNK_SIZE_4MB = 4L * 1024L * 1024L
     private const val CHUNK_SIZE_8MB = 8L * 1024L * 1024L
     private const val CHUNK_SIZE_16MB = 16L * 1024L * 1024L
@@ -81,10 +81,10 @@ object FastParallelDownloader {
 
     private val sharedClient: OkHttpClient by lazy {
         val downloadDispatcher = Dispatcher().apply {
-            maxRequests = 32
-            maxRequestsPerHost = 12
+            maxRequests = 48
+            maxRequestsPerHost = 16
         }
-        val downloadPool = ConnectionPool(16, 5, TimeUnit.MINUTES)
+        val downloadPool = ConnectionPool(20, 5, TimeUnit.MINUTES)
         NewPipeDownloader.getClient().newBuilder()
             .dispatcher(downloadDispatcher)
             .connectionPool(downloadPool)
@@ -95,7 +95,7 @@ object FastParallelDownloader {
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -139,7 +139,7 @@ object FastParallelDownloader {
     }
 
     /**
-     * Divide [contentLength] en una cola de bloques rodantes acotados (~9.5 MB por defecto) para
+     * Divide [contentLength] en una cola de bloques rodantes acotados (8 MiB por defecto) para
      * disparar el *burst* inicial de YouTube en cada bloque, evitar *throttling* de rangos largos
      * y reintentar únicamente el bloque afectado ante un corte de red.
      */
@@ -167,6 +167,17 @@ object FastParallelDownloader {
             offset = end + 1L
         }
         return ranges
+    }
+
+    /**
+     * Escala la cantidad de conexiones HTTP/1.1 paralelas para la pista de video según el peso real
+     * y si hay otra descarga activa concurrentemente.
+     */
+    internal fun computeRecommendedVideoConnections(videoBytes: Long, activeDownloads: Int): Int = when {
+        activeDownloads > 1 -> 4
+        videoBytes >= 200L * 1024L * 1024L -> 10
+        videoBytes >= 50L * 1024L * 1024L -> 8
+        else -> 6
     }
 
     /**
@@ -391,13 +402,22 @@ object FastParallelDownloader {
                                                     throw RangeNotSupportedException(resp.code, attemptUrl)
                                                 }
                                                 val contentRange = resp.header("Content-Range")
-                                                if (!contentRange.isNullOrBlank()) {
-                                                    val expectedPrefix = "bytes ${range.start}-${range.endInclusive}/"
-                                                    if (!contentRange.startsWith(expectedPrefix, ignoreCase = true)) {
-                                                        throw IOException(
-                                                            "Content-Range inesperado ($contentRange) para bloque ${range.start}-${range.endInclusive}"
-                                                        )
-                                                    }
+                                                if (contentRange.isNullOrBlank()) {
+                                                    throw IOException(
+                                                        "Falta encabezado Content-Range en respuesta HTTP 206 para bloque ${range.start}-${range.endInclusive}"
+                                                    )
+                                                }
+                                                val expectedPrefix = "bytes ${range.start}-${range.endInclusive}/"
+                                                if (!contentRange.startsWith(expectedPrefix, ignoreCase = true)) {
+                                                    throw IOException(
+                                                        "Content-Range inesperado ($contentRange) para bloque ${range.start}-${range.endInclusive}"
+                                                    )
+                                                }
+                                                val rangeTotal = parseTotalLengthFromContentRange(contentRange)
+                                                if (totalBytes > 0L && rangeTotal > 0L && rangeTotal != totalBytes) {
+                                                    throw IOException(
+                                                        "El tamaño total cambió tras Content-Range ($rangeTotal != $totalBytes)"
+                                                    )
                                                 }
                                                 val body = resp.body
                                                 body.byteStream().use { input ->
@@ -454,6 +474,10 @@ object FastParallelDownloader {
                                             cancelAllActiveCalls()
                                             throw hse
                                         } catch (ioe: IOException) {
+                                            coroutineContext.ensureActive()
+                                            if (call.isCanceled()) {
+                                                throw ioe
+                                            }
                                             if (chunkBytesAdded > 0L) {
                                                 downloadedBytes.addAndGet(-chunkBytesAdded)
                                             }

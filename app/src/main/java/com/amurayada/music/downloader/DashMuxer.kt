@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Build
+import androidx.annotation.RequiresApi
 import com.amurayada.music.utils.AuraLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -13,12 +14,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileDescriptor
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 
 /**
  * Une pistas DASH de video y audio mediante *stream-copy* sin recodificar:
- * 1. Vía rápida nativa con [MediaMuxer] entrelazado por timestamp para códecs MP4/M4A compatibles.
+ * 1. Vía rápida nativa con [MediaMuxer] entrelazado por timestamp (a archivo o directo a [FileDescriptor] zero-copy).
  * 2. Respaldo con `libffmpeg.so -c copy` si el códec o los timestamps no son compatibles con [MediaMuxer].
  */
 internal object DashMuxer {
@@ -31,8 +34,8 @@ internal object DashMuxer {
         if (mime.isNullOrBlank()) return false
         return when (mime.lowercase()) {
             MediaFormat.MIMETYPE_VIDEO_AVC,
-            MediaFormat.MIMETYPE_VIDEO_HEVC,
             MediaFormat.MIMETYPE_VIDEO_MPEG4 -> true
+            MediaFormat.MIMETYPE_VIDEO_HEVC -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
                 mime.equals("video/av01", ignoreCase = true)
         }
@@ -43,11 +46,52 @@ internal object DashMuxer {
         return mime.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true)
     }
 
+    internal fun canMuxNatively(videoFile: File, audioFile: File): Boolean {
+        if (!videoFile.exists() || videoFile.length() <= 0L) return false
+        if (!audioFile.exists() || audioFile.length() <= 0L) return false
+
+        val videoExtractor = MediaExtractor()
+        val audioExtractor = MediaExtractor()
+        return try {
+            videoExtractor.setDataSource(videoFile.absolutePath)
+            audioExtractor.setDataSource(audioFile.absolutePath)
+
+            val videoTrackIndex = findTrackIndex(videoExtractor, "video/") ?: return false
+            val audioTrackIndex = findTrackIndex(audioExtractor, "audio/") ?: return false
+
+            val videoMime = videoExtractor.getTrackFormat(videoTrackIndex).getString(MediaFormat.KEY_MIME)
+            val audioMime = audioExtractor.getTrackFormat(audioTrackIndex).getString(MediaFormat.KEY_MIME)
+
+            isNativeMuxerVideoMimeSupported(videoMime) && isNativeMuxerAudioMimeSupported(audioMime)
+        } catch (e: Exception) {
+            AuraLogger.w(TAG, "canMuxNatively probe failed: ${e.javaClass.simpleName}: ${e.message}")
+            false
+        } finally {
+            try { videoExtractor.release() } catch (_: Exception) {}
+            try { audioExtractor.release() } catch (_: Exception) {}
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    suspend fun muxToFileDescriptor(
+        videoFile: File,
+        audioFile: File,
+        outputFd: FileDescriptor
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!videoFile.exists() || videoFile.length() <= 0L) return@withContext false
+        if (!audioFile.exists() || audioFile.length() <= 0L) return@withContext false
+
+        tryMuxWithMediaMuxerInternal(videoFile, audioFile) {
+            MediaMuxer(outputFd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        }
+    }
+
     suspend fun mux(
         appContext: Context,
         videoFile: File,
         audioFile: File,
-        outputFile: File
+        outputFile: File,
+        skipNativeMuxer: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
         if (!videoFile.exists() || videoFile.length() <= 0L) return@withContext false
         if (!audioFile.exists() || audioFile.length() <= 0L) return@withContext false
@@ -59,12 +103,13 @@ internal object DashMuxer {
 
         try {
             // 1. Camino ultrarrápido nativo: Android MediaMuxer entrelazado (stream-copy sin subproceso)
-            val nativeSuccess = tryMuxWithMediaMuxer(videoFile, audioFile, outputFile)
-            if (nativeSuccess && outputFile.exists() && outputFile.length() > 0L) {
-                return@withContext true
+            if (!skipNativeMuxer) {
+                val nativeSuccess = tryMuxWithMediaMuxer(videoFile, audioFile, outputFile)
+                if (nativeSuccess && outputFile.exists() && outputFile.length() > 0L) {
+                    return@withContext true
+                }
+                FastParallelDownloader.safeDelete(outputFile)
             }
-
-            FastParallelDownloader.safeDelete(outputFile)
             coroutineContext.ensureActive()
 
             // 2. Respaldo sin recodificar: libffmpeg.so -c copy
@@ -85,11 +130,18 @@ internal object DashMuxer {
         videoFile: File,
         audioFile: File,
         outputFile: File
+    ): Boolean = tryMuxWithMediaMuxerInternal(videoFile, audioFile) {
+        MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+    }
+
+    private suspend fun tryMuxWithMediaMuxerInternal(
+        videoFile: File,
+        audioFile: File,
+        createMuxer: () -> MediaMuxer
     ): Boolean {
         val videoExtractor = MediaExtractor()
         val audioExtractor = MediaExtractor()
         var muxer: MediaMuxer? = null
-        var muxerStarted = false
 
         return try {
             videoExtractor.setDataSource(videoFile.absolutePath)
@@ -114,11 +166,10 @@ internal object DashMuxer {
             videoExtractor.selectTrack(videoTrackIndex)
             audioExtractor.selectTrack(audioTrackIndex)
 
-            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = createMuxer()
             val muxVideoTrack = muxer.addTrack(videoFormat)
             val muxAudioTrack = muxer.addTrack(audioFormat)
             muxer.start()
-            muxerStarted = true
 
             val bufferCapacity = maxOf(
                 DEFAULT_SAMPLE_BUFFER_BYTES,
@@ -148,17 +199,14 @@ internal object DashMuxer {
             }
 
             muxer.stop()
-            muxerStarted = false
             true
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            AuraLogger.w(TAG, "MediaMuxer failed, falling back to FFmpeg copy: ${e.message}")
+            AuraLogger.w(TAG, "MediaMuxer failed: ${e.javaClass.simpleName}: ${e.message}")
             false
         } finally {
-            try {
-                if (muxerStarted) muxer?.stop()
-            } catch (_: Exception) {}
+            // No invocar muxer.stop() ante cancelación o error: bloquea escribiendo un moov inútil o lanza ISE.
             try {
                 muxer?.release()
             } catch (_: Exception) {}
@@ -264,13 +312,14 @@ internal object DashMuxer {
             outputFile.absolutePath
         )
 
-        var process: Process? = null
+        val processRef = AtomicReference<Process?>(null)
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
             if (cause != null) {
-                try { process?.destroyForcibly() } catch (_: Exception) {}
+                try { processRef.get()?.destroyForcibly() } catch (_: Exception) {}
             }
         }
         return try {
+            coroutineContext.ensureActive()
             val pb = ProcessBuilder(cmd)
             pb.redirectErrorStream(true)
             val env = pb.environment()
@@ -283,9 +332,11 @@ internal object DashMuxer {
                     "${ffmpegLibDir.absolutePath}:$existing"
                 }
             }
-            process = pb.start()
+            val started = pb.start()
+            processRef.set(started)
+            coroutineContext.ensureActive()
             val outputTail = StringBuilder()
-            process.inputStream.bufferedReader().use { reader ->
+            started.inputStream.bufferedReader().use { reader ->
                 val lineBuf = CharArray(512)
                 while (true) {
                     coroutineContext.ensureActive()
@@ -296,7 +347,7 @@ internal object DashMuxer {
                     }
                 }
             }
-            val exitCode = process.waitFor()
+            val exitCode = started.waitFor()
             if (exitCode != 0) {
                 AuraLogger.w(TAG, "FFmpeg copy exited with $exitCode: $outputTail")
                 false
@@ -304,14 +355,14 @@ internal object DashMuxer {
                 true
             }
         } catch (ce: CancellationException) {
-            try { process?.destroyForcibly() } catch (_: Exception) {}
+            try { processRef.get()?.destroyForcibly() } catch (_: Exception) {}
             throw ce
         } catch (e: Exception) {
-            AuraLogger.w(TAG, "FFmpeg copy failed: ${e.message}")
+            AuraLogger.w(TAG, "FFmpeg copy failed: ${e.javaClass.simpleName}: ${e.message}")
             false
         } finally {
             cancelHandle?.dispose()
-            try { process?.destroy() } catch (_: Exception) {}
+            try { processRef.get()?.destroy() } catch (_: Exception) {}
         }
     }
 

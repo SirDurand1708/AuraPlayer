@@ -1,14 +1,14 @@
 {
-  "version": "3.2.1",
-  "version_code": 521,
+  "version": "3.2.2",
+  "version_code": 522,
   "release_date": "2026-12-27",
-  "title": "Aura Player v3.2.1 — Paralelismo Real HTTP/1.1 y Bloques Rodantes",
-  "changelog": "⚡ v3.2.1: Corrección de fondo para videos largos (2–3+ horas) en WiFi. FastParallelDownloader ahora fuerza HTTP/1.1 para abrir sockets TCP reales en paralelo (evitando el cuello de botella HTTP/2 heredado de NewPipeDownloader), reemplaza mega-bloques de cientos de MB por una cola rodante de bloques de ~9.5 MB (worker pool fijo de 6–8 corrutinas que dispara el burst inicial de YouTube y reintenta solo el bloque afectado), elimina la llamada secuencial redundante a ANDROID cuando VISIONOS ya entrega un par DASH completo, y añade RollingSpeedTracker (EMA) con indicador visible de motor activo (⚡ DASH / yt-dlp).",
+  "title": "Aura Player v3.2.2 — Muxing Zero-Copy, FileUtils.copy y Pool HTTP/1.1 10×",
+  "changelog": "🚀 v3.2.2: Eliminada la doble escritura completa de varios GB en videos largos mediante muxing directo zero-copy con MediaMuxer(FileDescriptor) hacia MediaStore (Android 10+, con verificación Os.fstat y cierre ordenado del FD antes de IS_PENDING=0), copia acelerada a nivel de kernel con FileUtils.copy (con fallback buffered ante errores OEM/SAF), ConnectionPool(20, 5m) HTTP/1.1 con bloques rodantes de 8 MiB y hasta 10 workers adaptativos para videos >=200 MB. Incluye endurecimiento completo tras auditoría de los Peces Dorados: salto directo a FFmpeg si falla zero-copy, validación estricta de total en Content-Range, sin downgrade HTTPS→HTTP, AtomicReference<Process?> para cancelación inmediata de FFmpeg y HEVC desde API 26+.",
   "android": {
-    "version": "3.2.1",
-    "version_code": 521,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.1/AuraPlayer-v3.2.1-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.1/AuraPlayer-v3.2.1-universal.apk",
+    "version": "3.2.2",
+    "version_code": 522,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.2/AuraPlayer-v3.2.2-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.2/AuraPlayer-v3.2.2-universal.apk",
     "min_version_code": 201
   }
 }

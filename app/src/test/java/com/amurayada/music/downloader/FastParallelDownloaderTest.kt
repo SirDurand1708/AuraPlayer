@@ -102,18 +102,19 @@ class FastParallelDownloaderTest {
     }
 
     @Test
-    fun `computeRollingChunkRanges caps chunk size under 10MB for 2_5h video`() {
+    fun `computeRollingChunkRanges caps chunk size at 8MiB for 2_5h video`() {
         val size = 2_400_000_000L // ~2.4 GB
         val maxChunk = FastParallelDownloader.DEFAULT_ROLLING_CHUNK_SIZE_BYTES
-        val ranges = FastParallelDownloader.computeRollingChunkRanges(size, maxConnections = 6)
-        assertTrue("Expected rolling queue > 200 chunks, got ${ranges.size}", ranges.size > 200)
+        assertEquals(8L * 1024L * 1024L, maxChunk)
+        val ranges = FastParallelDownloader.computeRollingChunkRanges(size, maxConnections = 10)
+        assertTrue("Expected rolling queue > 250 chunks, got ${ranges.size}", ranges.size > 250)
         assertContiguousCoverage(ranges, size)
         ranges.forEach { assertTrue("Chunk exceeded max size: ${it.length}", it.length <= maxChunk) }
     }
 
     @Test
     fun `computeRollingChunkRanges keeps balanced split for smaller files`() {
-        val size = 24L * 1024L * 1024L // 24 MB <= 6 * 9.5 MB
+        val size = 24L * 1024L * 1024L // 24 MB <= 6 * 8 MiB
         val ranges = FastParallelDownloader.computeRollingChunkRanges(size, maxConnections = 6)
         assertEquals(6, ranges.size)
         assertContiguousCoverage(ranges, size)
@@ -129,6 +130,17 @@ class FastParallelDownloaderTest {
         // Drop to 1 MB/s during next second
         val dropped = tracker.update(11_000_000L, 3000L)
         assertTrue("Expected EMA drop below 6 MB/s, got $dropped", dropped in 5_000_000L..6_000_000L)
+    }
+
+    @Test
+    fun `computeRecommendedVideoConnections scales with file size and concurrency`() {
+        val mb = 1024L * 1024L
+        assertEquals(4, FastParallelDownloader.computeRecommendedVideoConnections(500L * mb, activeDownloads = 2))
+        assertEquals(6, FastParallelDownloader.computeRecommendedVideoConnections(20L * mb, activeDownloads = 1))
+        assertEquals(8, FastParallelDownloader.computeRecommendedVideoConnections(50L * mb, activeDownloads = 1))
+        assertEquals(8, FastParallelDownloader.computeRecommendedVideoConnections(199L * mb, activeDownloads = 1))
+        assertEquals(10, FastParallelDownloader.computeRecommendedVideoConnections(200L * mb, activeDownloads = 1))
+        assertEquals(10, FastParallelDownloader.computeRecommendedVideoConnections(3L * 1024L * mb, activeDownloads = 1))
     }
 
     private fun assertContiguousCoverage(ranges: List<FastParallelDownloader.ByteRange>, expectedTotal: Long) {
