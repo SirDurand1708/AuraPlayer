@@ -1,14 +1,14 @@
 {
-  "version": "3.2.3",
-  "version_code": 523,
-  "release_date": "2026-12-27",
-  "title": "Aura Player v3.2.3 — Muxing Nativo FFmpeg C Ultrarrápido con Progreso en Vivo",
-  "changelog": "⚡ v3.2.3: Aceleración drástica de la fase 'Uniendo video y audio…' en videos largos de varias horas. DashMuxer ahora prioriza libffmpeg.so -c copy en cacheDir (ext4/f2fs en C nativo, sin FUSE ni ~960k llamadas JNI de MediaMuxer), agrega progreso en vivo (-progress pipe:1) entre 92%–96%, completa LD_LIBRARY_PATH con ffmpeg/python/aria2c, elimina el muxing directo sobre FUSE y mantiene MediaMuxer en cacheDir como respaldo automático junto con FileUtils.copy para la exportación final.",
+  "version": "3.3.0",
+  "version_code": 530,
+  "release_date": "2026-12-28",
+  "title": "Aura Player v3.3.0 — Playlists Editorial Ultra-Denso y Rotación de Video sin Reinicio",
+  "changelog": "✨ v3.3.0: Rediseño completo de las pantallas Playlists y Carpeta de Playlists según Stitch Opción 4 (Breadcrumb Editorial Ultra-Denso): subencabezado compacto fijado con divisor de 1px, resumen tabular, botones circulares para Crear/Exportar/Importar/Ordenar (menú Recientes, A-Z, Más canciones), breadcrumb 'Playlists / Carpeta' con botones Reproducir todo y + Subplaylist sin truncamiento, y tarjetas más densas (44dp) que muestran más playlists simultáneas. Además, corrección definitiva del reinicio de video al girar la pantalla: configChanges en MainActivity + persistencia completa con rememberSaveable (activeIndex, savedPositionMs, wasPlaying, resizeMode, playbackSpeed, isLocked) en VideoPlayerScreen.",
   "android": {
-    "version": "3.2.3",
-    "version_code": 523,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.3/AuraPlayer-v3.2.3-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.2.3/AuraPlayer-v3.2.3-universal.apk",
+    "version": "3.3.0",
+    "version_code": 530,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.3.0/AuraPlayer-v3.3.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.3.0/AuraPlayer-v3.3.0-universal.apk",
     "min_version_code": 201
   }
 }

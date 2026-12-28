@@ -1,12 +1,15 @@
 # Elephant Memory — AuraPlayer
 
-- **last_verified_commit:** `d1a858b` (`v3.2.2`, `versionCode = 522`)
-- **last_updated:** `2026-12-27`
+- **last_verified_commit:** `4862964` (`v3.2.3`, `versionCode = 523`)
+- **last_updated:** `2026-12-28`
 - **branch:** `main`
-- **latest_release:** `v3.2.3` (`versionCode = 523`) — Muxing Nativo `libffmpeg.so -c copy` en `cacheDir` + Progreso en Vivo (`92%–96%`) + `MediaMuxer` Fallback
+- **latest_release:** `v3.3.0` (`versionCode = 530`) — Playlists Editorial Ultra-Denso (Stitch Opción 4) + Rotación de Video sin Reinicio
 
 ## Invariantes Arquitectónicos
 - `:domain` permanece Kotlin puro (sin imports `android.*`).
+- `MainActivity` declara `android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"` para evitar recreaciones al rotar durante reproducción de video.
+- `VideoPlayerScreen` persiste `activeIndex`, `savedPositionMs`, `wasPlaying`, `resizeMode`, `playbackSpeed` e `isLocked` con `rememberSaveable`, restaura posición/velocidad/estado al construir `ExoPlayer` y resetea `savedPositionMs` solo al cambiar realmente de video.
+- `LarkPlaylistsContent` usa el diseño **Stitch Opción 4** (Breadcrumb Editorial Ultra-Denso): subencabezado fijado compacto sobre `HorizontalDivider(1.dp)` (resumen + botones circulares Crear/Exportar/Importar/Ordenar en raíz; `← Playlists / Carpeta` + contadores + `▶` + `+` en carpeta) y tarjetas densas (`44.dp`, `padding 12×8dp`).
 - `FastParallelDownloader` fuerza `Protocol.HTTP_1_1`, `followSslRedirects(false)` y `ConnectionPool(20, 5m)` para sockets TCP reales en paralelo; usa cola rodante de bloques de `8 MiB`, workers adaptativos (`computeRecommendedVideoConnections`: `4` concurrente / `6` <50 MB / `8` 50–199 MB / `10` >=200 MB), `RollingSpeedTracker` (EMA), omite `Accept-Encoding` manual, exige y valida `Content-Range` (prefijo + tamaño total), falla rápido en `RangeNotSupportedException` / `ENOSPC`, reintenta `429/5xx`, cancela hermanos ante error fatal y renueva URLs expiradas (`403/410`) con `Mutex` + `refreshGeneration`.
 - `DashMuxer` prioriza `libffmpeg.so -c copy` en `cacheDir` (`ext4`/`f2fs`, sin FUSE ni ~960k llamadas JNI por muestra), con `-progress pipe:1`, `LD_LIBRARY_PATH` completo (`ffmpeg`/`python`/`aria2c`), `-max_muxing_queue_size 4096` y `AtomicReference<Process?>` para cancelación inmediata; usa `MediaMuxer` entrelazado en `cacheDir` únicamente como respaldo (omitiendo `muxer.stop()` ante error/cancelación, `HEVC` desde API 26+, exigiendo `videoSamples > 0 && audioSamples > 0`).
 - `MediaExportHelper` exporta con `FileUtils.copy` a nivel de kernel en API 29+ (con fallback buffered de 1 MiB ante errores OEM/SAF), `finalizePendingTarget` verificando `update() > 0`, limpieza de parciales SAF y propagación de `CancellationException`.
