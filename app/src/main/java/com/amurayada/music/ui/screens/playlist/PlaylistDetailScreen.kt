@@ -1,6 +1,5 @@
 package com.amurayada.music.ui.screens.playlist
 
-import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,16 +28,19 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -93,28 +97,32 @@ fun PlaylistDetailScreen(
     }
 
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val prefsRepo = remember {
-        (context.applicationContext as? com.amurayada.music.MusicApplication)?.appContainer?.preferencesRepository
-            ?: com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl(context)
+        (appContext as? com.amurayada.music.MusicApplication)?.appContainer?.preferencesRepository
+            ?: com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl(appContext)
     }
+    val currentPlaylistId by rememberUpdatedState(playlist.id)
+    val currentOnMoveSong by rememberUpdatedState(onMoveSong)
     var currentSort by remember(playlist.id, isReadOnly) {
         mutableStateOf(
             if (isReadOnly) PlaylistSort.MANUAL
             else PlaylistSort.fromName(prefsRepo.getPlaylistSort(playlist.id, PlaylistSort.RECENTLY_ADDED.name))
         )
     }
+    val currentSortState by rememberUpdatedState(currentSort)
 
-    var showAddSongDialog by remember { mutableStateOf(false) }
-    var showSortMenu by remember { mutableStateOf(false) }
-    var showMoreMenu by remember { mutableStateOf(false) }
-    var showRenameDialog by remember { mutableStateOf(false) }
-    var renameText by remember(playlist.name) { mutableStateOf(playlist.name) }
-    var isSearchActive by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var contextMenuSong by remember { mutableStateOf<Song?>(null) }
-    val selectedIds = remember { mutableStateListOf<Long>() }
+    var showAddSongDialog by remember(playlist.id) { mutableStateOf(false) }
+    var showSortMenu by remember(playlist.id) { mutableStateOf(false) }
+    var showMoreMenu by remember(playlist.id) { mutableStateOf(false) }
+    var showRenameDialog by remember(playlist.id) { mutableStateOf(false) }
+    var renameText by remember(playlist.id, playlist.name) { mutableStateOf(playlist.name) }
+    var isSearchActive by remember(playlist.id) { mutableStateOf(false) }
+    var searchQuery by remember(playlist.id) { mutableStateOf("") }
+    var contextMenuSong by remember(playlist.id) { mutableStateOf<Song?>(null) }
+    var selectedIds by remember(playlist.id) { mutableStateOf(emptySet<Long>()) }
     val inSelectionMode = selectedIds.isNotEmpty()
 
     val artworkPickerLauncher = rememberLauncherForActivityResult(
@@ -126,74 +134,119 @@ fun PlaylistDetailScreen(
     }
 
     BackHandler(enabled = inSelectionMode) {
-        selectedIds.clear()
+        selectedIds = emptySet()
     }
     BackHandler(enabled = isSearchActive && !inSelectionMode) {
         isSearchActive = false
         searchQuery = ""
     }
 
-    val baseOrderedSongs = remember(songs, currentSort, isReadOnly) {
-        if (isReadOnly) songs
-        else when (currentSort) {
-            PlaylistSort.RECENTLY_ADDED -> songs.reversed()
-            PlaylistSort.NAME_ASC -> songs.sortedBy { it.title.lowercase() }
-            PlaylistSort.NAME_DESC -> songs.sortedByDescending { it.title.lowercase() }
-            PlaylistSort.MANUAL -> songs
-        }
-    }
+    val uniqueSongs = remember(songs) { songs.distinctBy { it.id } }
 
-    val displayedSongs = remember(baseOrderedSongs, searchQuery) {
-        if (searchQuery.isBlank()) baseOrderedSongs
-        else {
-            val q = searchQuery.trim().lowercase()
-            baseOrderedSongs.filter {
-                it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+    LaunchedEffect(uniqueSongs) {
+        if (selectedIds.isNotEmpty()) {
+            val validIds = uniqueSongs.mapTo(HashSet()) { it.id }
+            val pruned = selectedIds.filterTo(LinkedHashSet()) { it in validIds }
+            if (pruned.size != selectedIds.size) {
+                selectedIds = pruned
             }
         }
     }
 
-    val totalSeconds = remember(songs) { songs.sumOf { it.duration } / 1000L }
+    val baseOrderedSongs = remember(uniqueSongs, currentSort, isReadOnly) {
+        if (isReadOnly) uniqueSongs
+        else when (currentSort) {
+            PlaylistSort.RECENTLY_ADDED -> uniqueSongs.reversed()
+            PlaylistSort.NAME_ASC -> uniqueSongs.sortedBy { it.title.lowercase() }
+            PlaylistSort.NAME_DESC -> uniqueSongs.sortedByDescending { it.title.lowercase() }
+            PlaylistSort.MANUAL -> uniqueSongs
+        }
+    }
+
+    val displayedSongs = remember(baseOrderedSongs, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) baseOrderedSongs
+        else baseOrderedSongs.filter {
+            it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
+        }
+    }
+
+    val totalSeconds = remember(uniqueSongs) { uniqueSongs.sumOf { it.duration } / 1000L }
     val totalDurationText = remember(totalSeconds) {
         val hours = totalSeconds / 3600
         val mins = (totalSeconds % 3600) / 60
-        if (hours > 0) "${hours}h ${mins}m" else "${mins} min"
+        when {
+            hours > 0 -> "${hours}h ${mins}m"
+            totalSeconds in 1L..59L -> "< 1 min"
+            else -> "${mins} min"
+        }
     }
 
-    val coverArtUri = remember(songs, playlist.artworkUri) {
-        playlist.artworkUri?.let { android.net.Uri.parse(it) }
-            ?: songs.firstOrNull { it.albumArtUri != null }?.albumArtUri
+    val coverArtUri = remember(uniqueSongs, playlist.artworkUri) {
+        playlist.artworkUri
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+            ?: uniqueSongs.firstOrNull { it.albumArtUri != null }?.albumArtUri
     }
+    val palette = com.amurayada.music.ui.theme.LocalAuraPalette.current
+    val themeBg = MaterialTheme.colorScheme.background
+    val scrimBaseColor = when {
+        palette.isDark -> Color.Black
+        themeBg != Color.Transparent -> themeBg
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val hasCoverArt = coverArtUri != null
 
     val listState = rememberLazyListState()
     val hapticFeedback = LocalHapticFeedback.current
     val density = LocalDensity.current
     val itemHeightPx = with(density) { 68.dp.toPx() }
     var actualItemHeightPx by remember { mutableFloatStateOf(itemHeightPx) }
+    var containerHeightPx by remember { mutableFloatStateOf(0f) }
+    var overlayHeightPx by remember { mutableIntStateOf(0) }
     val headerItemCount = 1
+    val fastScrollerLabel = remember { { idx: Int -> "#${idx + 1}" } }
 
-    var draggingIndex by remember { mutableIntStateOf(-1) }
-    var draggingOffsetY by remember { mutableFloatStateOf(0f) }
-    var pointerViewportY by remember { mutableFloatStateOf(0f) }
+    var draggingIndex by remember(playlist.id) { mutableIntStateOf(-1) }
+    var draggingOffsetY by remember(playlist.id) { mutableFloatStateOf(0f) }
+    var pointerViewportY by remember(playlist.id) { mutableFloatStateOf(0f) }
 
-    BoxWithConstraints(
+    val canDragGlobally = !isReadOnly && currentSort == PlaylistSort.MANUAL && searchQuery.isBlank() && !isSearchActive && !inSelectionMode && onMoveSong != null
+    LaunchedEffect(canDragGlobally, playlist.id, displayedSongs.size) {
+        if (!canDragGlobally || draggingIndex >= displayedSongs.size) {
+            draggingIndex = -1
+            draggingOffsetY = 0f
+        }
+    }
+
+    val overlayInnerHeightDp = remember(overlayHeightPx, density) {
+        if (overlayHeightPx > 0) with(density) { overlayHeightPx.toDp() } else 60.dp
+    }
+    val heroTopPaddingDp = maxOf(84.dp, overlayInnerHeightDp + 12.dp)
+    val navBottomPaddingDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listBottomPaddingDp = navBottomPaddingDp + 96.dp
+    val showMoreOptionsMenu = !isReadOnly || (onAddPlaylistToQueue != null && displayedSongs.isNotEmpty())
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
+            .onSizeChanged { containerHeightPx = it.height.toFloat() }
     ) {
-        val containerHeightPx = with(density) { maxHeight.toPx() }
         val currentSongsSize by rememberUpdatedState(displayedSongs.size)
+        val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
 
         LaunchedEffect(draggingIndex >= 0) {
-            if (draggingIndex >= 0 && currentSort == PlaylistSort.MANUAL) {
-                val threshold = with(density) { 84.dp.toPx() }
+            if (draggingIndex >= 0 && currentSortState == PlaylistSort.MANUAL) {
+                val topThreshold = statusBarTopPx + overlayHeightPx.toFloat() + with(density) { 48.dp.toPx() }
+                val bottomThreshold = with(density) { 84.dp.toPx() }
                 val maxSpeed = with(density) { 14.dp.toPx() }
-                while (draggingIndex >= 0) {
+                while (draggingIndex >= 0 && currentSortState == PlaylistSort.MANUAL) {
                     var scrollDelta = 0f
-                    if (pointerViewportY < threshold) {
-                        scrollDelta = -maxSpeed * ((threshold - pointerViewportY) / threshold).coerceIn(0f, 1f)
-                    } else if (pointerViewportY > containerHeightPx - threshold) {
-                        scrollDelta = maxSpeed * ((pointerViewportY - (containerHeightPx - threshold)) / threshold).coerceIn(0f, 1f)
+                    if (pointerViewportY < topThreshold) {
+                        scrollDelta = -maxSpeed * ((topThreshold - pointerViewportY) / topThreshold).coerceIn(0f, 1f)
+                    } else if (containerHeightPx > 0f && pointerViewportY > containerHeightPx - bottomThreshold) {
+                        scrollDelta = maxSpeed * ((pointerViewportY - (containerHeightPx - bottomThreshold)) / bottomThreshold).coerceIn(0f, 1f)
                     }
                     if (scrollDelta != 0f) {
                         val consumed = listState.scrollBy(scrollDelta)
@@ -202,14 +255,14 @@ fun PlaylistDetailScreen(
                             var curIdx = draggingIndex
                             val stepThreshold = actualItemHeightPx * 0.5f
                             while (curIdx >= 0 && draggingOffsetY > stepThreshold && curIdx < currentSongsSize - 1) {
-                                onMoveSong?.invoke(curIdx, curIdx + 1)
+                                currentOnMoveSong?.invoke(curIdx, curIdx + 1)
                                 curIdx += 1
                                 draggingIndex = curIdx
                                 draggingOffsetY -= actualItemHeightPx
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                             while (curIdx > 0 && draggingOffsetY < -stepThreshold) {
-                                onMoveSong?.invoke(curIdx, curIdx - 1)
+                                currentOnMoveSong?.invoke(curIdx, curIdx - 1)
                                 curIdx -= 1
                                 draggingIndex = curIdx
                                 draggingOffsetY += actualItemHeightPx
@@ -222,493 +275,301 @@ fun PlaylistDetailScreen(
             }
         }
 
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-            // Barra superior flotante estilo captura: < a la izquierda, cápsula (Ordenar | ⋮) a la derecha
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    onClick = onBackClick,
-                    shape = CircleShape,
-                    color = com.amurayada.music.ui.theme.LocalAuraPalette.current.cardBg.copy(alpha = 0.9f),
-                    border = BorderStroke(1.dp, com.amurayada.music.ui.theme.LocalAuraPalette.current.border),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Atrás",
-                            tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = com.amurayada.music.ui.theme.LocalAuraPalette.current.cardBg.copy(alpha = 0.9f),
-                    border = BorderStroke(1.dp, com.amurayada.music.ui.theme.LocalAuraPalette.current.border)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                isSearchActive = !isSearchActive
-                                if (!isSearchActive) searchQuery = ""
-                            },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                if (isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
-                                contentDescription = "Buscar en playlist",
-                                tint = if (isSearchActive) com.amurayada.music.ui.theme.LocalAuraPalette.current.accent else com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        if (!isReadOnly) {
-                        Box {
-                            IconButton(
-                                onClick = { showSortMenu = true },
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Sort,
-                                    contentDescription = "Ordenar playlist",
-                                    tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false }
-                            ) {
-                                PlaylistSort.entries.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = option.label,
-                                                fontWeight = if (currentSort == option) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            if (currentSort == option) {
-                                                Icon(Icons.Rounded.Check, contentDescription = null, tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent)
-                                            }
-                                        },
-                                        onClick = {
-                                            currentSort = option
-                                            prefsRepo.setPlaylistSort(playlist.id, option.name)
-                                            showSortMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                        }
-
-                        Box {
-                            IconButton(
-                                onClick = { showMoreMenu = true },
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.MoreVert,
-                                    contentDescription = "Más opciones",
-                                    tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showMoreMenu,
-                                onDismissRequest = { showMoreMenu = false }
-                            ) {
-                                if (!isReadOnly) {
-                                    DropdownMenuItem(
-                                        text = { Text("Agregar canciones") },
-                                        leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            showAddSongDialog = true
-                                        }
-                                    )
-                                }
-                                if (onAddPlaylistToQueue != null && displayedSongs.isNotEmpty()) {
-                                    DropdownMenuItem(
-                                        text = { Text("Añadir playlist a la cola") },
-                                        leadingIcon = { Icon(Icons.Rounded.QueueMusic, contentDescription = null) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            onAddPlaylistToQueue(displayedSongs)
-                                        }
-                                    )
-                                }
-                                if (!isReadOnly && onChangeArtwork != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Cambiar portada") },
-                                        leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            artworkPickerLauncher.launch(arrayOf("image/*"))
-                                        }
-                                    )
-                                    if (!playlist.artworkUri.isNullOrBlank()) {
-                                        DropdownMenuItem(
-                                            text = { Text("Restablecer portada") },
-                                            leadingIcon = { Icon(Icons.Rounded.HideImage, contentDescription = null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                onChangeArtwork(null)
-                                            }
-                                        )
-                                    }
-                                }
-                                if (!isReadOnly && onDuplicatePlaylist != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Duplicar playlist") },
-                                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            onDuplicatePlaylist()
-                                            Toast.makeText(context, "Playlist duplicada", Toast.LENGTH_SHORT).show()
-                                        }
-                                    )
-                                }
-                                if (!isReadOnly && onRenamePlaylist != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Renombrar playlist") },
-                                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            renameText = playlist.name
-                                            showRenameDialog = true
-                                        }
-                                    )
-                                }
-                                if (!isReadOnly && onDeletePlaylist != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Eliminar playlist", color = Color(0xFFFF5252)) },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = Color(0xFFFF5252))
-                                        },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            onDeletePlaylist()
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (isSearchActive) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Buscar en ${playlist.name}...", style = MaterialTheme.typography.bodySmall) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Rounded.Clear, contentDescription = "Limpiar")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-            }
-
-            if (inSelectionMode) {
-                Surface(
-                    color = com.amurayada.music.ui.theme.LocalAuraPalette.current.cardBg,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, com.amurayada.music.ui.theme.LocalAuraPalette.current.accent.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { selectedIds.clear() }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Cancelar", tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary, modifier = Modifier.size(18.dp))
-                        }
-                        Text(
-                            text = "${selectedIds.size}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent
-                        )
-                        Spacer(Modifier.weight(1f))
-                        if (onAddToQueue != null) {
-                            IconButton(
-                                onClick = {
-                                    val batch = displayedSongs.filter { it.id in selectedIds }
-                                    batch.forEach { onAddToQueue(it) }
-                                    selectedIds.clear()
-                                    Toast.makeText(context, "${batch.size} canciones añadidas a la cola", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(Icons.Rounded.QueueMusic, contentDescription = "Añadir a la cola", tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        if (!isReadOnly) {
-                            IconButton(
-                                onClick = {
-                                    val idsToRemove = selectedIds.toList()
-                                    if (onRemoveSongs != null) {
-                                        onRemoveSongs(idsToRemove)
-                                    } else {
-                                        idsToRemove.forEach { onRemoveSong(it) }
-                                    }
-                                    selectedIds.clear()
-                                    Toast.makeText(context, "${idsToRemove.size} canciones quitadas", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Quitar de playlist", tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        IconButton(
-                            onClick = {
-                                if (selectedIds.size == displayedSongs.size) selectedIds.clear()
-                                else {
-                                    selectedIds.clear()
-                                    selectedIds.addAll(displayedSongs.map { it.id })
-                                }
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Rounded.SelectAll, contentDescription = "Seleccionar todo", tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                }
-            }
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp)
+                contentPadding = PaddingValues(bottom = listBottomPaddingDp)
             ) {
-                // Cabecera Hero centrada
-                item(key = "playlist_hero_header") {
-                    Column(
+                // Cabecera Hero Inmersiva — Backdrop Cinemático OLED (Stitch Opción 2)
+                item(key = "playlist_hero_header", contentType = "playlist_hero_header") {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .heightIn(min = 264.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = com.amurayada.music.ui.theme.LocalAuraPalette.current.cardBg,
-                            border = BorderStroke(1.dp, com.amurayada.music.ui.theme.LocalAuraPalette.current.border),
-                            modifier = Modifier
-                                .size(164.dp)
-                                .then(
-                                    if (!isReadOnly && onChangeArtwork != null) {
-                                        Modifier.clickable { artworkPickerLauncher.launch(arrayOf("image/*")) }
-                                    } else Modifier
-                                )
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (coverArtUri != null) {
-                                    AsyncImage(
-                                        model = coverArtUri,
-                                        contentDescription = playlist.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Rounded.MusicNote,
-                                        contentDescription = null,
-                                        tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent,
-                                        modifier = Modifier.size(64.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp)
-                        ) {
-                            Text(
-                                text = playlist.name,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
+                        if (hasCoverArt) {
+                            AsyncImage(
+                                model = coverArtUri,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize()
                             )
-                            if (!isReadOnly && onRenamePlaylist != null) {
-                                Spacer(Modifier.width(6.dp))
-                                IconButton(
-                                    onClick = {
-                                        renameText = playlist.name
-                                        showRenameDialog = true
-                                    },
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Edit,
-                                        contentDescription = "Renombrar playlist",
-                                        tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary.copy(alpha = 0.8f),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                palette.accent.copy(alpha = if (palette.isDark) 0.24f else 0.16f),
+                                                palette.cardBg.copy(alpha = if (palette.isDark) 0.45f else 0.08f),
+                                                scrimBaseColor
+                                            )
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = palette.accent.copy(alpha = 0.18f),
+                                    modifier = Modifier.size(112.dp)
+                                )
                             }
                         }
 
-                        Spacer(Modifier.height(4.dp))
-
-                        Text(
-                            text = if (songs.isNotEmpty()) "${songs.size} Canciones • $totalDurationText" else "0 Canciones",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary.copy(alpha = 0.65f)
-                        )
-
-                        Spacer(Modifier.height(18.dp))
-
-                        // Botones cápsula Reproducir / Aleatorio
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Surface(
-                                onClick = {
-                                    if (displayedSongs.isNotEmpty()) {
-                                        if (onPlayOrderedList != null) {
-                                            onPlayOrderedList(displayedSongs.first(), displayedSongs)
+                        // Gradiente vertical OLED (sin banda gris en modo claro ni oscurecer placeholder sin portada)
+                        if (hasCoverArt) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        if (palette.isDark) {
+                                            Brush.verticalGradient(
+                                                0.00f to Color.Black.copy(alpha = 0.42f),
+                                                0.30f to Color.Black.copy(alpha = 0.42f),
+                                                0.65f to scrimBaseColor.copy(alpha = 0.86f),
+                                                1.00f to scrimBaseColor
+                                            )
                                         } else {
-                                            onPlayAll()
+                                            Brush.verticalGradient(
+                                                0.00f to scrimBaseColor.copy(alpha = 0.10f),
+                                                0.30f to scrimBaseColor.copy(alpha = 0.35f),
+                                                0.62f to scrimBaseColor.copy(alpha = 0.90f),
+                                                1.00f to scrimBaseColor
+                                            )
+                                        }
+                                    )
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomStart)
+                                .statusBarsPadding()
+                                .displayCutoutPadding()
+                                .padding(start = 16.dp, end = 16.dp, top = heroTopPaddingDp, bottom = 14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    if (!isReadOnly && onChangeArtwork != null) {
+                                        Surface(
+                                            onClick = { artworkPickerLauncher.launch(arrayOf("image/*")) },
+                                            shape = RoundedCornerShape(50),
+                                            color = if (hasCoverArt && palette.isDark) {
+                                                Color.Black.copy(alpha = 0.56f)
+                                            } else {
+                                                palette.cardBg.copy(alpha = 0.90f)
+                                            },
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (hasCoverArt && palette.isDark) {
+                                                    Color.White.copy(alpha = 0.24f)
+                                                } else {
+                                                    palette.border
+                                                }
+                                            )
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.PhotoCamera,
+                                                    contentDescription = null,
+                                                    tint = if (hasCoverArt && palette.isDark) {
+                                                        Color.White.copy(alpha = 0.92f)
+                                                    } else {
+                                                        palette.textPrimary.copy(alpha = 0.9f)
+                                                    },
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = "Portada",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (hasCoverArt && palette.isDark) {
+                                                        Color.White.copy(alpha = 0.94f)
+                                                    } else {
+                                                        palette.textPrimary
+                                                    },
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = playlist.name,
+                                            fontSize = 24.sp,
+                                            lineHeight = 28.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = palette.textPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (!isReadOnly && onRenamePlaylist != null) {
+                                            IconButton(
+                                                onClick = {
+                                                    renameText = playlist.name
+                                                    showRenameDialog = true
+                                                },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Edit,
+                                                    contentDescription = "Renombrar playlist",
+                                                    tint = palette.textPrimary.copy(alpha = 0.8f),
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                            }
                                         }
                                     }
-                                },
-                                enabled = displayedSongs.isNotEmpty(),
-                                shape = RoundedCornerShape(50),
-                                color = com.amurayada.music.ui.theme.LocalAuraPalette.current.cardBg,
-                                border = BorderStroke(1.dp, com.amurayada.music.ui.theme.LocalAuraPalette.current.border),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        tint = Color(0xFF00B0FF),
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
+
+                                    Spacer(Modifier.height(3.dp))
+
+                                    val songUnit = if (uniqueSongs.size == 1) "Canción" else "Canciones"
+                                    val metaText = when {
+                                        searchQuery.isNotBlank() -> "${displayedSongs.size} de ${uniqueSongs.size} $songUnit"
+                                        uniqueSongs.isNotEmpty() -> "${uniqueSongs.size} $songUnit · $totalDurationText"
+                                        else -> "0 Canciones"
+                                    }
                                     Text(
-                                        text = "Reproducir",
-                                        color = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
+                                        text = metaText,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = palette.textSecondary,
                                         maxLines = 1,
-                                        softWrap = false
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
 
-                            Surface(
-                                onClick = onShuffle,
-                                enabled = displayedSongs.isNotEmpty(),
-                                shape = RoundedCornerShape(50),
-                                color = com.amurayada.music.ui.theme.LocalAuraPalette.current.cardBg,
-                                border = BorderStroke(1.dp, com.amurayada.music.ui.theme.LocalAuraPalette.current.border),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                            ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Shuffle,
-                                        contentDescription = null,
-                                        tint = Color(0xFF00B0FF),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "Aleatorio",
-                                        color = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-
-                        if (!isReadOnly && currentSort == PlaylistSort.MANUAL && searchQuery.isBlank() && !inSelectionMode && displayedSongs.size > 1) {
-                            Spacer(Modifier.height(12.dp))
-                            Surface(
-                                color = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent.copy(alpha = 0.12f),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, com.amurayada.music.ui.theme.LocalAuraPalette.current.accent.copy(alpha = 0.35f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.DragHandle,
-                                        contentDescription = null,
-                                        tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "Arrastra desde ☰ para ordenar • Mantén en una fila para opciones",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent
-                                    )
+                                    if (!isReadOnly) {
+                                        Surface(
+                                            onClick = { showAddSongDialog = true },
+                                            shape = CircleShape,
+                                            color = palette.cardBg.copy(alpha = 0.9f),
+                                            border = BorderStroke(1.dp, palette.border),
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    Icons.Rounded.Add,
+                                                    contentDescription = "Agregar canciones",
+                                                    tint = palette.textPrimary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    val hasSongs = displayedSongs.isNotEmpty()
+                                    Surface(
+                                        onClick = {
+                                            if (hasSongs) {
+                                                if (searchQuery.isNotBlank() && onPlayOrderedList != null) {
+                                                    val shuffled = displayedSongs.shuffled()
+                                                    onPlayOrderedList(shuffled.first(), shuffled)
+                                                } else {
+                                                    onShuffle()
+                                                }
+                                            }
+                                        },
+                                        enabled = hasSongs,
+                                        shape = CircleShape,
+                                        color = palette.accent.copy(alpha = if (hasSongs) 0.16f else 0.06f),
+                                        border = BorderStroke(1.dp, if (hasSongs) palette.accent.copy(alpha = 0.42f) else palette.border),
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Rounded.Shuffle,
+                                                contentDescription = "Aleatorio",
+                                                tint = if (hasSongs) palette.accent else palette.textSecondary.copy(alpha = 0.45f),
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        onClick = {
+                                            if (hasSongs) {
+                                                if (onPlayOrderedList != null) {
+                                                    onPlayOrderedList(displayedSongs.first(), displayedSongs)
+                                                } else {
+                                                    onPlayAll()
+                                                }
+                                            }
+                                        },
+                                        enabled = hasSongs,
+                                        shape = CircleShape,
+                                        color = if (hasSongs) palette.accent else palette.cardBg,
+                                        border = if (hasSongs) null else BorderStroke(1.dp, palette.border),
+                                        modifier = Modifier.size(46.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Rounded.PlayArrow,
+                                                contentDescription = "Reproducir",
+                                                tint = if (hasSongs) palette.onAccent else palette.textSecondary.copy(alpha = 0.5f),
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        } else if (!isReadOnly && searchQuery.isBlank() && !inSelectionMode && displayedSongs.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = "Mantén presionada una canción para ver opciones",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary.copy(alpha = 0.45f)
-                            )
-                        }
 
-                        Spacer(Modifier.height(12.dp))
+                            if (canDragGlobally && displayedSongs.size > 1) {
+                                Spacer(Modifier.height(10.dp))
+                                Surface(
+                                    color = palette.accent.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.DragHandle,
+                                            contentDescription = null,
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Arrastra desde ☰ para ordenar • Mantén en una fila para opciones",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.accent
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
                 if (displayedSongs.isEmpty()) {
-                    item(key = "playlist_empty") {
+                    item(key = "playlist_empty", contentType = "playlist_empty") {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -718,7 +579,7 @@ fun PlaylistDetailScreen(
                             Text(
                                 text = if (searchQuery.isNotBlank()) "No se encontraron canciones" else "Esta playlist está vacía",
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = Color.Gray
+                                color = palette.textSecondary
                             )
                             if (!isReadOnly && searchQuery.isBlank()) {
                                 Spacer(Modifier.height(14.dp))
@@ -741,11 +602,10 @@ fun PlaylistDetailScreen(
                         val isDragging = index == draggingIndex
                         val isCurrent = currentSong?.id == song.id
                         val isSelected = song.id in selectedIds
-                        val canDrag = !isReadOnly && currentSort == PlaylistSort.MANUAL && searchQuery.isBlank() && !inSelectionMode && onMoveSong != null
-                        val dragHandleModifier = if (canDrag) {
+                        val dragHandleModifier = if (canDragGlobally) {
                             Modifier.pointerInput(song.id) {
                                 detectDragGestures(
-                                    onDragStart = { startOffset ->
+                                    onDragStart = {
                                         val startIdx = currentIndex
                                         draggingIndex = startIdx
                                         draggingOffsetY = 0f
@@ -755,7 +615,8 @@ fun PlaylistDetailScreen(
                                         if (itemInfo != null && itemInfo.size > 0) {
                                             actualItemHeightPx = itemInfo.size.toFloat()
                                         }
-                                        pointerViewportY = (itemInfo?.offset?.toFloat() ?: 0f) + startOffset.y
+                                        val rowCenter = (itemInfo?.size?.toFloat() ?: actualItemHeightPx) * 0.5f
+                                        pointerViewportY = (itemInfo?.offset?.toFloat() ?: 0f) + rowCenter
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                     },
                                     onDrag = { change, dragAmount ->
@@ -765,14 +626,14 @@ fun PlaylistDetailScreen(
                                         var curIdx = draggingIndex
                                         val stepThreshold = actualItemHeightPx * 0.5f
                                         while (curIdx >= 0 && draggingOffsetY > stepThreshold && curIdx < currentLastIndex) {
-                                            onMoveSong?.invoke(curIdx, curIdx + 1)
+                                            currentOnMoveSong?.invoke(curIdx, curIdx + 1)
                                             curIdx += 1
                                             draggingIndex = curIdx
                                             draggingOffsetY -= actualItemHeightPx
                                             hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
                                         while (curIdx > 0 && draggingOffsetY < -stepThreshold) {
-                                            onMoveSong?.invoke(curIdx, curIdx - 1)
+                                            currentOnMoveSong?.invoke(curIdx, curIdx - 1)
                                             curIdx -= 1
                                             draggingIndex = curIdx
                                             draggingOffsetY += actualItemHeightPx
@@ -802,16 +663,23 @@ fun PlaylistDetailScreen(
                                 }
                                 .background(
                                     when {
-                                        isDragging -> com.amurayada.music.ui.theme.LocalAuraPalette.current.cardBgActive
-                                        isSelected -> com.amurayada.music.ui.theme.LocalAuraPalette.current.accent.copy(alpha = 0.20f)
-                                        isCurrent -> com.amurayada.music.ui.theme.LocalAuraPalette.current.accent.copy(alpha = 0.12f)
+                                        isDragging -> palette.cardBgActive
+                                        isSelected -> palette.accent.copy(alpha = 0.20f)
+                                        isCurrent -> palette.accent.copy(alpha = 0.12f)
                                         else -> Color.Transparent
                                     }
                                 )
+                                .semantics {
+                                    if (isCurrent) {
+                                        stateDescription = if (isPlaying) "Reproduciendo ahora" else "Pausada (canción actual)"
+                                    } else if (isSelected) {
+                                        stateDescription = "Seleccionada"
+                                    }
+                                }
                                 .combinedClickable(
                                     onClick = {
                                         if (inSelectionMode) {
-                                            if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                            selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
                                         } else if (onPlayOrderedList != null) {
                                             onPlayOrderedList(song, displayedSongs)
                                         } else {
@@ -831,20 +699,20 @@ fun PlaylistDetailScreen(
                             if (inSelectionMode) {
                                 Checkbox(
                                     checked = isSelected,
-                                    onCheckedChange = {
-                                        if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
-                                    }
+                                    onCheckedChange = null
                                 )
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(8.dp))
                             }
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(com.amurayada.music.ui.theme.LocalAuraPalette.current.cardBg),
+                                    .background(palette.cardBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                val songArt = com.amurayada.music.ui.utils.toArtModel(song)
+                                val songArt = remember(song.id, song.albumArtUri) {
+                                    com.amurayada.music.ui.utils.toArtModel(song)
+                                }
                                 if (songArt != null) {
                                     AsyncImage(
                                         model = songArt,
@@ -856,7 +724,7 @@ fun PlaylistDetailScreen(
                                     Icon(
                                         Icons.Rounded.MusicNote,
                                         contentDescription = null,
-                                        tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent,
+                                        tint = palette.accent,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -868,7 +736,7 @@ fun PlaylistDetailScreen(
                                         Icon(
                                             Icons.Rounded.GraphicEq,
                                             contentDescription = "Reproduciendo",
-                                            tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.accent,
+                                            tint = palette.accent,
                                             modifier = Modifier.size(22.dp)
                                         )
                                     }
@@ -882,7 +750,7 @@ fun PlaylistDetailScreen(
                                     text = song.title,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isCurrent) com.amurayada.music.ui.theme.LocalAuraPalette.current.accent else com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary,
+                                    color = if (isCurrent) palette.accent else palette.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -890,23 +758,23 @@ fun PlaylistDetailScreen(
                                 Text(
                                     text = song.artist,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary.copy(alpha = 0.6f),
+                                    color = palette.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
 
-                            if (canDrag) {
+                            if (canDragGlobally) {
                                 Box(
                                     modifier = Modifier
-                                        .size(42.dp)
+                                        .size(44.dp)
                                         .then(dragHandleModifier),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.Rounded.DragHandle,
                                         contentDescription = "Arrastrar para ordenar",
-                                        tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary.copy(alpha = 0.65f)
+                                        tint = palette.textSecondary
                                     )
                                 }
                             }
@@ -917,10 +785,326 @@ fun PlaylistDetailScreen(
             com.amurayada.music.ui.components.AuraFastScroller(
                 listState = listState,
                 totalItems = displayedSongs.size,
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(top = overlayInnerHeightDp, bottom = listBottomPaddingDp),
                 headerItemCount = headerItemCount,
-                enabled = draggingIndex < 0,
-                labelForIndex = { idx -> "#${idx + 1}" }
+                enabled = draggingIndex < 0 && displayedSongs.isNotEmpty(),
+                labelForIndex = fastScrollerLabel
             )
+
+            // Barra superior flotante sobre el backdrop + barras contextuales opacas
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .onSizeChanged { overlayHeightPx = it.height }
+                    .zIndex(2f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = onBackClick,
+                        shape = CircleShape,
+                        color = palette.cardBg.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Atrás",
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = palette.cardBg.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, palette.border)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    isSearchActive = !isSearchActive
+                                    if (!isSearchActive) searchQuery = ""
+                                    else scope.launch { listState.animateScrollToItem(0) }
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    if (isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
+                                    contentDescription = if (isSearchActive) "Cerrar búsqueda" else "Buscar en playlist",
+                                    tint = if (isSearchActive) palette.accent else palette.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            if (!isReadOnly) {
+                                Box {
+                                    IconButton(
+                                        onClick = { showSortMenu = true },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.Sort,
+                                            contentDescription = "Ordenar playlist",
+                                            tint = palette.textPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showSortMenu,
+                                        onDismissRequest = { showSortMenu = false }
+                                    ) {
+                                        PlaylistSort.entries.forEach { option ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = option.label,
+                                                        fontWeight = if (currentSort == option) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    if (currentSort == option) {
+                                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accent)
+                                                    }
+                                                },
+                                                onClick = {
+                                                    currentSort = option
+                                                    prefsRepo.setPlaylistSort(playlist.id, option.name)
+                                                    showSortMenu = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (showMoreOptionsMenu) {
+                                Box {
+                                    IconButton(
+                                        onClick = { showMoreMenu = true },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.MoreVert,
+                                            contentDescription = "Más opciones",
+                                            tint = palette.textPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showMoreMenu,
+                                        onDismissRequest = { showMoreMenu = false }
+                                    ) {
+                                        if (!isReadOnly) {
+                                            DropdownMenuItem(
+                                                text = { Text("Agregar canciones") },
+                                                leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    showAddSongDialog = true
+                                                }
+                                            )
+                                        }
+                                        if (onAddPlaylistToQueue != null && displayedSongs.isNotEmpty()) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        if (searchQuery.isNotBlank()) "Añadir resultados a la cola"
+                                                        else "Añadir playlist a la cola"
+                                                    )
+                                                },
+                                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    onAddPlaylistToQueue(displayedSongs)
+                                                }
+                                            )
+                                        }
+                                        if (!isReadOnly && onChangeArtwork != null) {
+                                            DropdownMenuItem(
+                                                text = { Text("Cambiar portada") },
+                                                leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    artworkPickerLauncher.launch(arrayOf("image/*"))
+                                                }
+                                            )
+                                            if (!playlist.artworkUri.isNullOrBlank()) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Restablecer portada") },
+                                                    leadingIcon = { Icon(Icons.Rounded.HideImage, contentDescription = null) },
+                                                    onClick = {
+                                                        showMoreMenu = false
+                                                        onChangeArtwork(null)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        if (!isReadOnly && onDuplicatePlaylist != null) {
+                                            DropdownMenuItem(
+                                                text = { Text("Duplicar playlist") },
+                                                leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    onDuplicatePlaylist()
+                                                    Toast.makeText(appContext, "Playlist duplicada", Toast.LENGTH_SHORT).show()
+                                                }
+                                            )
+                                        }
+                                        if (!isReadOnly && onRenamePlaylist != null) {
+                                            DropdownMenuItem(
+                                                text = { Text("Renombrar playlist") },
+                                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    renameText = playlist.name
+                                                    showRenameDialog = true
+                                                }
+                                            )
+                                        }
+                                        if (!isReadOnly && onDeletePlaylist != null) {
+                                            DropdownMenuItem(
+                                                text = { Text("Eliminar playlist", color = palette.danger) },
+                                                leadingIcon = {
+                                                    Icon(Icons.Rounded.Delete, contentDescription = null, tint = palette.danger)
+                                                },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    onDeletePlaylist()
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (isSearchActive) {
+                    Surface(
+                        color = scrimBaseColor.copy(alpha = 0.97f),
+                        shape = RoundedCornerShape(12.dp),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Buscar en ${playlist.name}...", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.accent) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Rounded.Clear, contentDescription = "Limpiar búsqueda", tint = palette.textSecondary)
+                                    }
+                                }
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.border,
+                                focusedTextColor = palette.textPrimary,
+                                unfocusedTextColor = palette.textPrimary,
+                                cursorColor = palette.accent
+                            ),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                if (inSelectionMode) {
+                    val visibleSelectedIds = remember(displayedSongs, selectedIds) {
+                        displayedSongs.mapTo(HashSet()) { it.id }.filter { it in selectedIds }.toSet()
+                    }
+                    Surface(
+                        color = palette.cardBg,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.5f)),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { selectedIds = emptySet() }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Cancelar selección", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
+                            }
+                            val selCount = visibleSelectedIds.size
+                            Text(
+                                text = "$selCount ${if (selCount == 1) "seleccionada" else "seleccionadas"}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accent
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (onAddToQueue != null) {
+                                IconButton(
+                                    onClick = {
+                                        val batch = displayedSongs.filter { it.id in visibleSelectedIds }
+                                        batch.forEach { onAddToQueue(it) }
+                                        selectedIds = emptySet()
+                                        Toast.makeText(appContext, "${batch.size} canciones añadidas a la cola", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "Añadir seleccionadas a la cola", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            if (!isReadOnly) {
+                                IconButton(
+                                    onClick = {
+                                        val idsToRemove = visibleSelectedIds.toList()
+                                        if (onRemoveSongs != null) {
+                                            onRemoveSongs(idsToRemove)
+                                        } else {
+                                            idsToRemove.forEach { onRemoveSong(it) }
+                                        }
+                                        selectedIds = emptySet()
+                                        Toast.makeText(appContext, "${idsToRemove.size} canciones quitadas", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Quitar de playlist", tint = palette.danger, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    val allVisibleIds = displayedSongs.mapTo(HashSet()) { it.id }
+                                    selectedIds = if (visibleSelectedIds.size == allVisibleIds.size && allVisibleIds.isNotEmpty()) {
+                                        emptySet()
+                                    } else {
+                                        allVisibleIds
+                                    }
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Rounded.SelectAll, contentDescription = "Seleccionar todo", tint = palette.accent, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -949,12 +1133,13 @@ fun PlaylistDetailScreen(
                 },
                 confirmButton = {
                     TextButton(
+                        enabled = renameText.trim().isNotEmpty(),
                         onClick = {
                             val trimmed = renameText.trim()
                             if (trimmed.isNotEmpty()) {
                                 onRenamePlaylist(trimmed)
                                 showRenameDialog = false
-                                Toast.makeText(context, "Playlist renombrada", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(appContext, "Playlist renombrada", Toast.LENGTH_SHORT).show()
                             }
                         }
                     ) {
@@ -977,6 +1162,7 @@ fun PlaylistDetailScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .padding(bottom = 24.dp)
                 ) {
@@ -1009,11 +1195,11 @@ fun PlaylistDetailScreen(
                     if (onPlayNext != null) {
                         ListItem(
                             headlineContent = { Text("Reproducir a continuación") },
-                            leadingContent = { Icon(Icons.Rounded.QueueMusic, contentDescription = null) },
+                            leadingContent = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
                             modifier = Modifier.clickable {
                                 contextMenuSong = null
                                 onPlayNext(targetSong)
-                                Toast.makeText(context, "Se reproducirá a continuación", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(appContext, "Se reproducirá a continuación", Toast.LENGTH_SHORT).show()
                             }
                         )
                     }
@@ -1024,7 +1210,7 @@ fun PlaylistDetailScreen(
                             modifier = Modifier.clickable {
                                 contextMenuSong = null
                                 onAddToQueue(targetSong)
-                                Toast.makeText(context, "Añadido a la cola", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(appContext, "Añadido a la cola", Toast.LENGTH_SHORT).show()
                             }
                         )
                     }
@@ -1051,14 +1237,15 @@ fun PlaylistDetailScreen(
                         leadingContent = { Icon(Icons.Rounded.Checklist, contentDescription = null) },
                         modifier = Modifier.clickable {
                             contextMenuSong = null
-                            if (targetSong.id !in selectedIds) selectedIds.add(targetSong.id)
+                            selectedIds = selectedIds + targetSong.id
                         }
                     )
                     if (!isReadOnly) {
                         ListItem(
-                            headlineContent = { Text("Quitar de la playlist", color = Color(0xFFFF5252)) },
-                            leadingContent = { Icon(Icons.Rounded.PlaylistRemove, contentDescription = null, tint = Color(0xFFFF5252)) },
+                            headlineContent = { Text("Quitar de la playlist", color = palette.danger) },
+                            leadingContent = { Icon(Icons.Rounded.PlaylistRemove, contentDescription = null, tint = palette.danger) },
                             modifier = Modifier.clickable {
+                                val undoPlaylistId = playlist.id
                                 contextMenuSong = null
                                 onRemoveSong(targetSong.id)
                                 scope.launch {
@@ -1067,7 +1254,7 @@ fun PlaylistDetailScreen(
                                         actionLabel = "Deshacer",
                                         duration = SnackbarDuration.Short
                                     )
-                                    if (res == SnackbarResult.ActionPerformed) {
+                                    if (res == SnackbarResult.ActionPerformed && currentPlaylistId == undoPlaylistId) {
                                         onAddSong(targetSong)
                                     }
                                 }
@@ -1080,7 +1267,10 @@ fun PlaylistDetailScreen(
 
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 84.dp)
         )
     }
 }

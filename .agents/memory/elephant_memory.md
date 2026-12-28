@@ -1,15 +1,17 @@
 # Elephant Memory — AuraPlayer
 
-- **last_verified_commit:** `4862964` (`v3.2.3`, `versionCode = 523`)
+- **last_verified_commit:** `3f2cffb` (`v3.3.0`, `versionCode = 530`)
 - **last_updated:** `2026-12-28`
 - **branch:** `main`
-- **latest_release:** `v3.3.0` (`versionCode = 530`) — Playlists Editorial Ultra-Denso (Stitch Opción 4) + Rotación de Video sin Reinicio
+- **latest_release:** `v3.4.0` (`versionCode = 540`) — Detalle de Playlist Cinemático OLED (Stitch Opción 2) + Playlists de Videos Ultra-Denso (Stitch Opción 4)
 
 ## Invariantes Arquitectónicos
 - `:domain` permanece Kotlin puro (sin imports `android.*`).
 - `MainActivity` declara `android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"` para evitar recreaciones al rotar durante reproducción de video.
 - `VideoPlayerScreen` persiste `activeIndex`, `savedPositionMs`, `wasPlaying`, `resizeMode`, `playbackSpeed` e `isLocked` con `rememberSaveable`, restaura posición/velocidad/estado al construir `ExoPlayer` y resetea `savedPositionMs` solo al cambiar realmente de video.
 - `LarkPlaylistsContent` usa el diseño **Stitch Opción 4** (Breadcrumb Editorial Ultra-Denso): subencabezado fijado compacto sobre `HorizontalDivider(1.dp)` (resumen + botones circulares Crear/Exportar/Importar/Ordenar en raíz; `← Playlists / Carpeta` + contadores + `▶` + `+` en carpeta) y tarjetas densas (`44.dp`, `padding 12×8dp`).
+- `PlaylistDetailScreen` usa el diseño **Stitch Opción 2** (Backdrop Cinemático OLED): `LazyColumn` full-bleed con **exactamente 1** ítem de cabecera (`playlist_hero_header`, invariante `headerItemCount = 1`), portada con gradiente adaptativo oscuro/claro, barra superior flotante medida dinámicamente (`onSizeChanged` para evitar solapamiento con hero/`AuraFastScroller`/auto-scroll de drag), `selectedIds: Set<Long>` keyed por `playlist.id` y podado ante cambios, `uniqueSongs = distinctBy { it.id }`, `draggingIndex` reseteado si `canDragGlobally` cambia, `palette.danger`/`onAccent`/`textSecondary` y `navigationBarsPadding()`/`displayCutoutPadding()`.
+- `VideosPlaylistsSection` usa el diseño **Stitch Opción 4** (Breadcrumb Editorial Ultra-Denso): subencabezado fijado en raíz (`X playlist(s) · Y video(s)` + `+` circular) y breadcrumb `← Playlists / Nombre` con `▶` (debounce 500ms) + `✎` en carpeta abierta; deduplica `pl.videoIds` con `.distinct()` y usa `ClipData` + mensaje seguro en `shareVideoItem`.
 - `FastParallelDownloader` fuerza `Protocol.HTTP_1_1`, `followSslRedirects(false)` y `ConnectionPool(20, 5m)` para sockets TCP reales en paralelo; usa cola rodante de bloques de `8 MiB`, workers adaptativos (`computeRecommendedVideoConnections`: `4` concurrente / `6` <50 MB / `8` 50–199 MB / `10` >=200 MB), `RollingSpeedTracker` (EMA), omite `Accept-Encoding` manual, exige y valida `Content-Range` (prefijo + tamaño total), falla rápido en `RangeNotSupportedException` / `ENOSPC`, reintenta `429/5xx`, cancela hermanos ante error fatal y renueva URLs expiradas (`403/410`) con `Mutex` + `refreshGeneration`.
 - `DashMuxer` prioriza `libffmpeg.so -c copy` en `cacheDir` (`ext4`/`f2fs`, sin FUSE ni ~960k llamadas JNI por muestra), con `-progress pipe:1`, `LD_LIBRARY_PATH` completo (`ffmpeg`/`python`/`aria2c`), `-max_muxing_queue_size 4096` y `AtomicReference<Process?>` para cancelación inmediata; usa `MediaMuxer` entrelazado en `cacheDir` únicamente como respaldo (omitiendo `muxer.stop()` ante error/cancelación, `HEVC` desde API 26+, exigiendo `videoSamples > 0 && audioSamples > 0`).
 - `MediaExportHelper` exporta con `FileUtils.copy` a nivel de kernel en API 29+ (con fallback buffered de 1 MiB ante errores OEM/SAF), `finalizePendingTarget` verificando `update() > 0`, limpieza de parciales SAF y propagación de `CancellationException`.
