@@ -40,7 +40,7 @@ fun FormatChip(
 ) {
     val palette = com.amurayada.music.ui.theme.LocalAuraPalette.current
     val targetBg = if (selected) {
-        if (palette.isDark) Color(0xFF1F2735) else palette.cardBgActive
+        palette.cardBgActive
     } else {
         if (palette.isDark) MaterialTheme.colorScheme.background.copy(alpha = 0.7f) else palette.chipUnselectedBg
     }
@@ -50,7 +50,7 @@ fun FormatChip(
         palette.border.copy(alpha = 0.65f)
     }
     val targetText = if (selected) {
-        if (palette.isDark) palette.accent else Color(0xFF006978)
+        palette.accent
     } else {
         palette.textSecondary
     }
@@ -337,8 +337,8 @@ fun CompletedDownloadSongCard(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Eliminar", color = Color(0xFFFF5252)) },
-                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = Color(0xFFFF5252)) },
+                        text = { Text("Eliminar", color = palette.danger) },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = palette.danger) },
                         onClick = {
                             menuExpanded = false
                             onDelete()

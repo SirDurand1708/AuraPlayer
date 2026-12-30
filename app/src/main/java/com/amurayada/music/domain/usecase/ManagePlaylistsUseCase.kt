@@ -71,6 +71,10 @@ class ManagePlaylistsUseCase(
         playlistStore.moveSongInPlaylistById(playlistId, fromSongId, toSongId)
     suspend fun moveByIndex(playlistId: Long, fromIndex: Int, toIndex: Int) =
         playlistStore.moveSongInPlaylist(playlistId, fromIndex, toIndex)
+    suspend fun reorderPlaylists(orderedIds: List<Long>) =
+        playlistStore.reorderPlaylists(orderedIds)
+    suspend fun reorderPlaylistSongs(playlistId: Long, orderedSongIds: List<Long>) =
+        playlistStore.reorderPlaylistSongs(playlistId, orderedSongIds)
     suspend fun updateArtworkUri(playlistId: Long, sourceUriString: String?) =
         playlistStore.updatePlaylistArtworkUri(playlistId, sourceUriString)
     fun exportJson(): String = playlistStore.exportPlaylistsJson()

@@ -1,6 +1,7 @@
 package com.amurayada.music.ui.screens.settings
 
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -18,19 +19,24 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.amurayada.music.R
+import com.amurayada.music.ui.theme.LocalAuraPalette
 import com.amurayada.music.ui.viewmodel.SettingsViewModel
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 // Quick preset colors
@@ -51,9 +57,13 @@ fun PersonalizationScreen(
 
     val customPrimaryColor by settingsViewModel.customPrimaryColor.collectAsState()
     val customBgUri by settingsViewModel.customBackgroundImageUri.collectAsState()
+    val bgOpacity by settingsViewModel.backgroundImageOpacity.collectAsState()
+    val bgBlur by settingsViewModel.backgroundImageBlur.collectAsState()
+    val applyBgToPlayer by settingsViewModel.applyBackgroundToPlayer.collectAsState()
     val playerBgType by settingsViewModel.playerBackgroundType.collectAsState()
     val playerBgColor by settingsViewModel.playerBackgroundColor.collectAsState()
     val playerArtScale by settingsViewModel.playerAlbumArtScale.collectAsState()
+    val palette = LocalAuraPalette.current
 
     var showColorDialog by remember { mutableStateOf(false) }
     var showPlayerColorDialog by remember { mutableStateOf(false) }
@@ -74,6 +84,16 @@ fun PersonalizationScreen(
     }
 
     val isGlassy = MaterialTheme.colorScheme.background == Color.Transparent
+    val glassyContainerColor = if (isGlassy) {
+        if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val glassyBorderColor = if (isGlassy) {
+        if (palette.isDark) Color.White.copy(alpha = 0.15f) else palette.border
+    } else {
+        Color.Transparent
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -101,16 +121,23 @@ fun PersonalizationScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // ============ PLAYER PREVIEW ============
+            val showCustomBgInPreview = applyBgToPlayer && customBgUri != null
+            val previewScrimColor = if (palette.isDark) Color.Black else Color.White
+            val previewContentColor = if (showCustomBgInPreview && !palette.isDark) {
+                palette.textPrimary
+            } else {
+                Color.White
+            }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (isGlassy) Modifier.border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(16.dp))
+                        if (isGlassy) Modifier.border(1.dp, glassyBorderColor, RoundedCornerShape(16.dp))
                         else Modifier
                     ),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isGlassy) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = glassyContainerColor
                 )
             ) {
                 Box(
@@ -118,12 +145,11 @@ fun PersonalizationScreen(
                         .fillMaxWidth()
                         .height(200.dp)
                         .let { mod ->
-                            if (playerBgType == "auto") {
-                                // Gradient based on primary color
-                                val baseColor = if (customPrimaryColor != null) 
-                                    Color(customPrimaryColor!!) 
-                                else 
-                                    MaterialTheme.colorScheme.primary
+                            if (showCustomBgInPreview) {
+                                mod
+                            } else if (playerBgType == "auto") {
+                                // Gradient based on accent color
+                                val baseColor = palette.accent
                                 mod.background(
                                     Brush.verticalGradient(
                                         colors = listOf(
@@ -138,11 +164,27 @@ fun PersonalizationScreen(
                             } else {
                                 mod
                             }
-                        }
-                        .padding(16.dp),
+                        },
                     contentAlignment = Alignment.Center
                 ) {
+                    if (showCustomBgInPreview) {
+                        val scrimAlpha = (1f - bgOpacity).coerceIn(0.10f, 0.90f)
+                        AsyncImage(
+                            model = customBgUri,
+                            contentDescription = "Vista previa de fondo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (bgBlur > 0f) Modifier.blur(bgBlur.dp) else Modifier)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(previewScrimColor.copy(alpha = scrimAlpha))
+                        )
+                    }
                     Column(
+                        modifier = Modifier.padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -151,13 +193,13 @@ fun PersonalizationScreen(
                             modifier = Modifier
                                 .size((100 * playerArtScale).dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.2f)),
+                                .background(previewContentColor.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Rounded.MusicNote,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = previewContentColor,
                                 modifier = Modifier.size((40 * playerArtScale).dp)
                             )
                         }
@@ -166,13 +208,13 @@ fun PersonalizationScreen(
                         
                         Text(
                             text = "Título de Canción",
-                            color = Color.White,
+                            color = previewContentColor,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                         Text(
                             text = "Nombre del Artista",
-                            color = Color.White.copy(alpha = 0.7f),
+                            color = previewContentColor.copy(alpha = 0.7f),
                             fontSize = 14.sp
                         )
                         
@@ -185,15 +227,19 @@ fun PersonalizationScreen(
                                 .fillMaxWidth(0.7f)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp)),
-                            color = if (customPrimaryColor != null) Color(customPrimaryColor!!) else MaterialTheme.colorScheme.primary,
-                            trackColor = Color.White.copy(alpha = 0.3f)
+                            color = palette.accent,
+                            trackColor = previewContentColor.copy(alpha = 0.3f)
                         )
                     }
                 }
             }
             
             Text(
-                text = "Vista previa del reproductor",
+                text = if (showCustomBgInPreview) {
+                    "Vista previa del reproductor • ${if (palette.isDark) "Modo oscuro" else "Modo claro"}"
+                } else {
+                    "Vista previa del reproductor"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth(),
@@ -205,9 +251,9 @@ fun PersonalizationScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isGlassy) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = glassyContainerColor
                 ),
-                border = if (isGlassy) BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)) else null
+                border = if (isGlassy) BorderStroke(1.dp, glassyBorderColor) else null
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     SectionHeader(icon = Icons.Rounded.Palette, title = "Tema")
@@ -219,15 +265,13 @@ fun PersonalizationScreen(
                         subtitle = if (customPrimaryColor != null) "Personalizado" else "Por defecto",
                         onClick = { showColorDialog = true },
                         trailing = {
-                            if (customPrimaryColor != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(customPrimaryColor!!))
-                                        .border(2.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                                )
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accent)
+                                    .border(2.dp, palette.border, CircleShape)
+                            )
                         }
                     )
 
@@ -242,9 +286,88 @@ fun PersonalizationScreen(
                     )
 
                     if (customBgUri != null) {
+                        Spacer(Modifier.height(8.dp))
+
+                        // Opacidad de la imagen (10% - 90%)
+                        val opacityPercent = (bgOpacity * 100f).roundToInt().coerceIn(10, 90)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Opacidad de la imagen",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "$opacityPercent%",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.accent
+                            )
+                        }
+                        Slider(
+                            value = bgOpacity,
+                            onValueChange = { settingsViewModel.setBackgroundImageOpacity(it) },
+                            valueRange = 0.10f..0.90f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = palette.accent,
+                                activeTrackColor = palette.accent,
+                                inactiveTrackColor = palette.trackBg
+                            ),
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+
+                        // Desenfoque (0 dp - 25 dp)
+                        val blurDp = bgBlur.roundToInt().coerceIn(0, 25)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Desenfoque (Blur)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "$blurDp dp",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.accent
+                            )
+                        }
+                        Slider(
+                            value = bgBlur,
+                            onValueChange = { settingsViewModel.setBackgroundImageBlur(it) },
+                            valueRange = 0f..25f,
+                            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                            colors = SliderDefaults.colors(
+                                thumbColor = palette.accent,
+                                activeTrackColor = palette.accent,
+                                inactiveTrackColor = palette.trackBg
+                            )
+                        )
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                            Text(
+                                text = "Requiere Android 12+",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+
                         TextButton(
                             onClick = { settingsViewModel.setCustomBackgroundImage(null) },
-                            modifier = Modifier.align(Alignment.End)
+                            modifier = Modifier.align(Alignment.End),
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = palette.accent
+                            )
                         ) {
                             Icon(Icons.Rounded.Delete, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -259,9 +382,9 @@ fun PersonalizationScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isGlassy) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = glassyContainerColor
                 ),
-                border = if (isGlassy) BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)) else null
+                border = if (isGlassy) BorderStroke(1.dp, glassyBorderColor) else null
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     SectionHeader(icon = Icons.Rounded.PlayCircle, title = "Reproductor")
@@ -274,8 +397,6 @@ fun PersonalizationScreen(
                         modifier = Modifier.padding(bottom = 8.dp, top = 4.dp)
                     )
                     
-                    val applyBgToPlayer by settingsViewModel.applyBackgroundToPlayer.collectAsState()
-                    
                     if (customBgUri != null) {
                         SettingRow(
                             icon = Icons.Rounded.Wallpaper,
@@ -285,7 +406,11 @@ fun PersonalizationScreen(
                             trailing = {
                                 Switch(
                                     checked = applyBgToPlayer,
-                                    onCheckedChange = { settingsViewModel.setApplyBackgroundToPlayer(it) }
+                                    onCheckedChange = { settingsViewModel.setApplyBackgroundToPlayer(it) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = palette.onAccent,
+                                        checkedTrackColor = palette.accent
+                                    )
                                 )
                             }
                         )
@@ -304,6 +429,15 @@ fun PersonalizationScreen(
                                 selected = playerBgType == type,
                                 onClick = { settingsViewModel.setPlayerBackgroundType(type) },
                                 label = { Text(label, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = palette.cardBgActive,
+                                    selectedLabelColor = palette.accent
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = playerBgType == type,
+                                    selectedBorderColor = palette.accent
+                                ),
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -335,13 +469,20 @@ fun PersonalizationScreen(
                     // Album Art Scale
                     Text(
                         text = "Tamaño de portada: ${(playerArtScale * 100).toInt()}%",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
                         fontWeight = FontWeight.Medium
                     )
                     Slider(
                         value = playerArtScale,
                         onValueChange = { settingsViewModel.setPlayerAlbumArtScale(it) },
                         valueRange = 0.6f..1.4f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.accent,
+                            activeTrackColor = palette.accent,
+                            inactiveTrackColor = palette.trackBg
+                        ),
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
                 }
@@ -397,6 +538,7 @@ fun PersonalizationScreen(
 
 @Composable
 private fun SectionHeader(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String) {
+    val palette = LocalAuraPalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(bottom = 12.dp)
@@ -404,7 +546,7 @@ private fun SectionHeader(icon: androidx.compose.ui.graphics.vector.ImageVector,
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = palette.accent,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(8.dp))
@@ -412,7 +554,7 @@ private fun SectionHeader(icon: androidx.compose.ui.graphics.vector.ImageVector,
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            color = palette.accent
         )
     }
 }
@@ -459,9 +601,10 @@ private fun ColorPickerDialog(
     onDismiss: () -> Unit,
     showResetOption: Boolean = true
 ) {
-    var selectedHue by remember { mutableFloatStateOf(currentColor?.let { getHue(it) } ?: 0f) }
-    var selectedSaturation by remember { mutableFloatStateOf(currentColor?.let { getSaturation(it) } ?: 1f) }
-    var selectedBrightness by remember { mutableFloatStateOf(currentColor?.let { getBrightness(it) } ?: 1f) }
+    val palette = LocalAuraPalette.current
+    var selectedHue by remember(currentColor) { mutableFloatStateOf(currentColor?.let { getHue(it) } ?: getHue(palette.accent)) }
+    var selectedSaturation by remember(currentColor) { mutableFloatStateOf(currentColor?.let { getSaturation(it) } ?: getSaturation(palette.accent)) }
+    var selectedBrightness by remember(currentColor) { mutableFloatStateOf(currentColor?.let { getBrightness(it) } ?: getBrightness(palette.accent)) }
     
     val currentPickedColor = Color.hsv(selectedHue, selectedSaturation, selectedBrightness)
 
@@ -485,7 +628,7 @@ private fun ColorPickerDialog(
                 
                 // Hue Slider (Rainbow)
                 Text("Tono", style = MaterialTheme.typography.labelSmall)
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(30.dp)
@@ -507,13 +650,13 @@ private fun ColorPickerDialog(
                             }
                         }
                 ) {
-                    // Indicator
+                    val thumbSize = 16.dp
+                    val travelWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
                     Box(
                         modifier = Modifier
-                            .offset(x = ((selectedHue / 360f) * 280).dp - 8.dp)
-                            .size(16.dp)
                             .align(Alignment.CenterStart)
-                            .offset(x = 8.dp)
+                            .offset(x = travelWidth * (selectedHue / 360f))
+                            .size(thumbSize)
                             .clip(CircleShape)
                             .background(Color.White)
                             .border(2.dp, Color.Black.copy(alpha = 0.3f), CircleShape)
@@ -564,18 +707,27 @@ private fun ColorPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onColorSelected(currentPickedColor) }) {
+            TextButton(
+                onClick = { onColorSelected(currentPickedColor) },
+                colors = ButtonDefaults.textButtonColors(contentColor = palette.accent)
+            ) {
                 Text("Aplicar")
             }
         },
         dismissButton = {
             Row {
                 if (showResetOption) {
-                    TextButton(onClick = { onColorSelected(null) }) {
-                        Text("Restablecer")
+                    TextButton(
+                        onClick = { onColorSelected(null) },
+                        colors = ButtonDefaults.textButtonColors(contentColor = palette.textSecondary)
+                    ) {
+                        Text("Por defecto")
                     }
                 }
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.textSecondary)
+                ) {
                     Text("Cancelar")
                 }
             }

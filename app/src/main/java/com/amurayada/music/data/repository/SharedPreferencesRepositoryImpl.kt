@@ -57,6 +57,20 @@ class SharedPreferencesRepositoryImpl(context: Context) : PreferencesRepository 
         }.apply()
     }
 
+    override fun getBackgroundImageOpacity(): Float =
+        musicPrefs.getFloat("custom_bg_opacity", 0.35f).coerceIn(0.10f, 0.90f)
+
+    override fun setBackgroundImageOpacity(opacity: Float) {
+        musicPrefs.edit().putFloat("custom_bg_opacity", opacity.coerceIn(0.10f, 0.90f)).apply()
+    }
+
+    override fun getBackgroundImageBlur(): Float =
+        musicPrefs.getFloat("custom_bg_blur", 0f).coerceIn(0f, 25f)
+
+    override fun setBackgroundImageBlur(blurDp: Float) {
+        musicPrefs.edit().putFloat("custom_bg_blur", blurDp.coerceIn(0f, 25f)).apply()
+    }
+
     override fun getPlayerBackgroundType(): String =
         musicPrefs.getString("player_bg_type", "auto") ?: "auto"
 
@@ -128,6 +142,8 @@ class SharedPreferencesRepositoryImpl(context: Context) : PreferencesRepository 
             remove("amoled_mode")
             remove("custom_primary_color")
             remove("custom_bg_uri")
+            remove("custom_bg_opacity")
+            remove("custom_bg_blur")
             remove("player_bg_type")
             remove("player_bg_color")
             remove("player_art_scale")

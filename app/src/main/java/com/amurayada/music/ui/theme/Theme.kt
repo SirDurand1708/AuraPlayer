@@ -10,6 +10,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -61,36 +62,48 @@ fun MusicTheme(
     // If AMOLED mode is on, we force dark theme base
     val effectiveDarkTheme = darkTheme || amoledMode
     
-    val baseColorScheme = when {
-        customPrimaryColor != null -> {
-            val primary = Color(customPrimaryColor)
-            if (effectiveDarkTheme) {
-                DarkColorScheme.copy(
-                    primary = primary,
-                    onPrimary = if (primary.luminance() > 0.5f) Color.Black else Color.White,
-                    primaryContainer = primary.copy(alpha = 0.3f), // Simple derivation
-                    onPrimaryContainer = Color.White,
-                    secondary = primary, // Reuse for simplicity or derive
-                    tertiary = primary
-                )
-            } else {
-                LightColorScheme.copy(
-                    primary = primary,
-                    onPrimary = if (primary.luminance() > 0.5f) Color.Black else Color.White,
-                    primaryContainer = primary.copy(alpha = 0.3f),
-                    onPrimaryContainer = Color.Black,
-                    secondary = primary,
-                    tertiary = primary
-                )
-            }
-        }
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+    val dynamicOrDefaultScheme = when {
+        customPrimaryColor == null && dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (effectiveDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-
         effectiveDarkTheme -> DarkColorScheme
         else -> LightColorScheme
+    }
+
+    val accentOverride = when {
+        customPrimaryColor != null -> Color(customPrimaryColor)
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicOrDefaultScheme.primary
+        else -> null
+    }
+    val auraPalette = remember(effectiveDarkTheme, accentOverride) {
+        buildAuraPalette(effectiveDarkTheme, accentOverride)
+    }
+
+    val baseColorScheme = if (customPrimaryColor != null) {
+        val primary = auraPalette.accent
+        val onPrimary = auraPalette.onAccent
+        if (effectiveDarkTheme) {
+            DarkColorScheme.copy(
+                primary = primary,
+                onPrimary = onPrimary,
+                primaryContainer = primary.copy(alpha = 0.3f),
+                onPrimaryContainer = Color.White,
+                secondary = primary,
+                tertiary = primary
+            )
+        } else {
+            LightColorScheme.copy(
+                primary = primary,
+                onPrimary = onPrimary,
+                primaryContainer = primary.copy(alpha = 0.3f),
+                onPrimaryContainer = Color.Black,
+                secondary = primary,
+                tertiary = primary
+            )
+        }
+    } else {
+        dynamicOrDefaultScheme
     }
     // Apply AMOLED black if enabled
     var colorScheme = if (amoledMode) {
@@ -130,7 +143,6 @@ fun MusicTheme(
         }
     }
 
-    val auraPalette = if (effectiveDarkTheme) DarkAuraPalette else LightAuraPalette
     androidx.compose.runtime.CompositionLocalProvider(LocalAuraPalette provides auraPalette) {
         MaterialTheme(
             colorScheme = colorScheme,

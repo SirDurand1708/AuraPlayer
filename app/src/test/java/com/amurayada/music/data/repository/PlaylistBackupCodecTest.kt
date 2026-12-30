@@ -4,6 +4,7 @@ import com.amurayada.music.data.model.Playlist
 import com.amurayada.music.data.model.PlaylistSongRef
 import com.amurayada.music.data.model.Song
 import com.amurayada.music.ui.screens.music.playlistRecentActivity
+import com.amurayada.music.ui.screens.music.sortPlaylists
 import com.amurayada.music.ui.screens.playlist.PlaylistSort
 import com.amurayada.music.ui.screens.playlist.sortPlaylistSongs
 import org.junit.Assert.assertEquals
@@ -257,5 +258,145 @@ class PlaylistBackupCodecTest {
         val folder = Playlist(id = 10L, name = "Folder", dateCreated = 500L, isFolder = true)
         val child = Playlist(id = 11L, name = "Sub", dateCreated = 600L, parentId = 10L, songAddedAt = afterD)
         assertEquals(1_003L, playlistRecentActivity(folder, listOf(child)))
+    }
+
+    @Test
+    fun `encodeV2 and decode preserve manualOrder and remain compatible with v1 and v2 without manualOrder`() {
+        val folder = Playlist(id = 10L, name = "Gym", isFolder = true, manualOrder = 2L)
+        val plZero = Playlist(id = 11L, name = "Intro", songIds = listOf(1L), manualOrder = 0L)
+        val plLegacy = Playlist(id = 12L, name = "Old", songIds = listOf(2L), manualOrder = -1L)
+
+        val json = PlaylistBackupCodec.encodeV2(listOf(folder, plZero, plLegacy), updatedAt = 1_735_000_020L)
+        assertTrue(json.contains("\"manualOrder\":2"))
+        assertTrue(json.contains("\"manualOrder\":0"))
+
+        val parsed = PlaylistBackupCodec.decode(json)
+        assertEquals(2L, parsed.playlists[0].manualOrder)
+        assertEquals(0L, parsed.playlists[1].manualOrder)
+        assertEquals(-1L, parsed.playlists[2].manualOrder)
+
+        val v1Json = """[{"id":1,"name":"LegacyV1","dateCreated":100,"songIds":[1,2]}]"""
+        assertEquals(-1L, PlaylistBackupCodec.decode(v1Json).playlists[0].manualOrder)
+
+        val v2WithoutOrder = """{"version":2,"updatedAt":1,"playlists":[{"id":2,"name":"LegacyV2","dateCreated":200,"songIds":[]}]}"""
+        assertEquals(-1L, PlaylistBackupCodec.decode(v2WithoutOrder).playlists[0].manualOrder)
+    }
+
+    @Test
+    fun `new items always append at the end in explicit and legacy scopes`() {
+        val explicitScope = listOf(
+            Playlist(id = 1L, name = "Folder", isFolder = true, dateCreated = 100L, manualOrder = 0L),
+            Playlist(id = 2L, name = "RootPl", dateCreated = 200L, manualOrder = 1L),
+            Playlist(id = 3L, name = "SubInFolder", parentId = 1L, dateCreated = 300L, manualOrder = 5L)
+        )
+        val (sameList, nextRootOrder) = PlaylistRepository.normalizeScopeForAppend(explicitScope, targetParentId = null)
+        assertEquals(2L, nextRootOrder)
+        assertEquals(explicitScope, sameList)
+
+        val (_, nextFolderOrder) = PlaylistRepository.normalizeScopeForAppend(explicitScope, targetParentId = 1L)
+        assertEquals(6L, nextFolderOrder)
+
+        // Legacy scope: normalize existing siblings by dateCreated ascending so new item lands strictly at the end
+        val legacyScope = listOf(
+            Playlist(id = 10L, name = "B", dateCreated = 200L, manualOrder = -1L),
+            Playlist(id = 11L, name = "A", dateCreated = 100L, manualOrder = -1L),
+            Playlist(id = 12L, name = "C", dateCreated = 300L, manualOrder = -1L)
+        )
+        val (normalized, nextLegacyOrder) = PlaylistRepository.normalizeScopeForAppend(legacyScope, targetParentId = null)
+        assertEquals(3L, nextLegacyOrder)
+        assertEquals(1L, normalized.first { it.id == 10L }.manualOrder)
+        assertEquals(0L, normalized.first { it.id == 11L }.manualOrder)
+        assertEquals(2L, normalized.first { it.id == 12L }.manualOrder)
+        val withNew = normalized + Playlist(id = 13L, name = "D", dateCreated = 400L, manualOrder = nextLegacyOrder)
+        val sorted = sortPlaylists(withNew, sortMode = 0, childMap = emptyMap(), validSongIds = emptySet())
+        assertEquals(listOf("A", "B", "C", "D"), sorted.map { it.name })
+    }
+
+    @Test
+    fun `manual root order freely interleaves folders and loose playlists`() {
+        val looseFirst = Playlist(id = 1L, name = "LooseFirst", dateCreated = 300L, manualOrder = 0L)
+        val folderMiddle = Playlist(id = 2L, name = "FolderMiddle", isFolder = true, dateCreated = 100L, manualOrder = 1L)
+        val looseLast = Playlist(id = 3L, name = "LooseLast", dateCreated = 200L, manualOrder = 2L)
+
+        val manualSorted = sortPlaylists(
+            playlists = listOf(looseLast, folderMiddle, looseFirst),
+            sortMode = 0,
+            childMap = emptyMap(),
+            validSongIds = emptySet()
+        )
+        assertEquals(listOf("LooseFirst", "FolderMiddle", "LooseLast"), manualSorted.map { it.name })
+
+        // Recent mode (3) keeps folders prioritized by recent activity
+        val recentSorted = sortPlaylists(
+            playlists = listOf(looseLast, looseFirst, folderMiddle),
+            sortMode = 3,
+            childMap = emptyMap(),
+            validSongIds = emptySet()
+        )
+        assertEquals(listOf("FolderMiddle", "LooseFirst", "LooseLast"), recentSorted.map { it.name })
+    }
+
+    @Test
+    fun `reorderPlaylistSongs logic deduplicates preserves missing IDs and keeps songAddedAt intact`() {
+        val currentSongIds = listOf(10L, 20L, 30L, 40L)
+        val originalAddedAt = mapOf(10L to 1000L, 20L to 2000L, 30L to 3000L, 40L to 4000L)
+        val playlist = Playlist(id = 1L, name = "Mix", songIds = currentSongIds, songAddedAt = originalAddedAt)
+
+        // Incoming order has duplicate 30L, foreign 999L, and omits 20L
+        val reordered = PlaylistRepository.applyManualSongOrder(playlist.songIds, listOf(30L, 999L, 30L, 40L, 10L))
+        assertEquals(listOf(30L, 40L, 10L, 20L), reordered)
+
+        val updatedPlaylist = playlist.copy(songIds = reordered)
+        assertEquals(originalAddedAt, updatedPlaylist.songAddedAt)
+
+        // Default PlaylistSort must be MANUAL
+        assertEquals(PlaylistSort.MANUAL, PlaylistSort.fromName(null))
+        assertEquals(PlaylistSort.MANUAL, PlaylistSort.fromName("UNKNOWN"))
+    }
+
+    @Test
+    fun `deleteFolder with deleteChildren false appends released subplaylists to root end`() {
+        val list = listOf(
+            Playlist(id = 1L, name = "RootA", dateCreated = 100L, manualOrder = 0L),
+            Playlist(id = 2L, name = "Folder", isFolder = true, dateCreated = 200L, manualOrder = 1L),
+            Playlist(id = 3L, name = "RootB", dateCreated = 300L, manualOrder = 2L),
+            Playlist(id = 10L, name = "Child1", parentId = 2L, dateCreated = 50L, manualOrder = 0L),
+            Playlist(id = 11L, name = "Child2", parentId = 2L, dateCreated = 60L, manualOrder = 1L)
+        )
+
+        val result = PlaylistRepository.releaseFolderChildrenToRootEnd(list, folderId = 2L)
+        assertTrue(result.none { it.id == 2L })
+        assertTrue(result.all { it.parentId == null })
+
+        val sorted = sortPlaylists(result, sortMode = 0, childMap = emptyMap(), validSongIds = emptySet())
+        assertEquals(listOf("RootA", "RootB", "Child1", "Child2"), sorted.map { it.name })
+        assertEquals(3L, sorted.first { it.name == "Child1" }.manualOrder)
+        assertEquals(4L, sorted.first { it.name == "Child2" }.manualOrder)
+    }
+
+    @Test
+    fun `appendImportedPlaylistsToRootEnd keeps imported root items strictly after existing ones`() {
+        val existing = listOf(
+            Playlist(id = 1L, name = "ExistA", dateCreated = 100L, manualOrder = 0L),
+            Playlist(id = 2L, name = "ExistB", dateCreated = 200L, manualOrder = 1L)
+        )
+        val imported = listOf(
+            Playlist(id = 100L, name = "ImpFolder", isFolder = true, dateCreated = 10L, manualOrder = 1L),
+            Playlist(id = 101L, name = "ImpRoot", dateCreated = 20L, manualOrder = 0L),
+            Playlist(id = 102L, name = "ImpSub", parentId = 100L, dateCreated = 30L, manualOrder = 0L)
+        )
+
+        val merged = PlaylistRepository.appendImportedPlaylistsToRootEnd(existing, imported)
+        val rootSorted = sortPlaylists(
+            merged.filter { it.isFolder || it.parentId == null },
+            sortMode = 0,
+            childMap = emptyMap(),
+            validSongIds = emptySet()
+        )
+        assertEquals(listOf("ExistA", "ExistB", "ImpRoot", "ImpFolder"), rootSorted.map { it.name })
+        assertEquals(2L, rootSorted.first { it.name == "ImpRoot" }.manualOrder)
+        assertEquals(3L, rootSorted.first { it.name == "ImpFolder" }.manualOrder)
+        // Subplaylist keeps its internal manualOrder relative to its imported folder
+        assertEquals(0L, merged.first { it.id == 102L }.manualOrder)
     }
 }

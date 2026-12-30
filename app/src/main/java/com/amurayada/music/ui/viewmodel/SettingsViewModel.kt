@@ -73,6 +73,12 @@ class SettingsViewModel @Inject constructor(
     private val _customBackgroundImageUri = MutableStateFlow(preferencesRepository.getCustomBackgroundImageUri())
     val customBackgroundImageUri: StateFlow<String?> = _customBackgroundImageUri.asStateFlow()
 
+    private val _backgroundImageOpacity = MutableStateFlow(preferencesRepository.getBackgroundImageOpacity())
+    val backgroundImageOpacity: StateFlow<Float> = _backgroundImageOpacity.asStateFlow()
+
+    private val _backgroundImageBlur = MutableStateFlow(preferencesRepository.getBackgroundImageBlur())
+    val backgroundImageBlur: StateFlow<Float> = _backgroundImageBlur.asStateFlow()
+
     private val _playerBackgroundType = MutableStateFlow(preferencesRepository.getPlayerBackgroundType())
     val playerBackgroundType: StateFlow<String> = _playerBackgroundType.asStateFlow()
 
@@ -257,6 +263,18 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.setCustomBackgroundImageUri(uri)
     }
 
+    fun setBackgroundImageOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(0.10f, 0.90f)
+        _backgroundImageOpacity.value = clamped
+        preferencesRepository.setBackgroundImageOpacity(clamped)
+    }
+
+    fun setBackgroundImageBlur(blurDp: Float) {
+        val clamped = blurDp.coerceIn(0f, 25f)
+        _backgroundImageBlur.value = clamped
+        preferencesRepository.setBackgroundImageBlur(clamped)
+    }
+
     fun setPlayerBackgroundType(type: String) {
         _playerBackgroundType.value = type
         preferencesRepository.setPlayerBackgroundType(type)
@@ -273,19 +291,26 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun copyImageToInternalStorage(context: Context, uri: Uri): String? {
+        val fileName = "custom_bg_${System.currentTimeMillis()}.jpg"
+        val targetFile = File(context.filesDir, fileName)
         return try {
-            context.filesDir.listFiles { _, name -> name.startsWith("custom_bg_") && name.endsWith(".jpg") }
-                ?.forEach { it.delete() }
-            val inputStream = context.contentResolver.openInputStream(uri)
-            val fileName = "custom_bg_${System.currentTimeMillis()}.jpg"
-            val file = File(context.filesDir, fileName)
-            FileOutputStream(file).use { output ->
-                inputStream?.use { input ->
+            val inputStream = context.contentResolver.openInputStream(uri) ?: return null
+            inputStream.use { input ->
+                FileOutputStream(targetFile).use { output ->
                     input.copyTo(output)
+                    output.flush()
                 }
             }
-            file.absolutePath
+            if (!targetFile.exists() || targetFile.length() <= 0L) {
+                targetFile.delete()
+                return null
+            }
+            context.filesDir.listFiles { _, name ->
+                name.startsWith("custom_bg_") && name.endsWith(".jpg") && name != fileName
+            }?.forEach { it.delete() }
+            targetFile.absolutePath
         } catch (e: Exception) {
+            if (targetFile.exists()) targetFile.delete()
             com.amurayada.music.utils.AuraLogger.w("SettingsViewModel", e.message ?: "Error inesperado", e)
             null
         }
@@ -358,6 +383,8 @@ class SettingsViewModel @Inject constructor(
     fun resetPersonalization() {
         _customPrimaryColor.value = null
         _customBackgroundImageUri.value = null
+        _backgroundImageOpacity.value = 0.35f
+        _backgroundImageBlur.value = 0f
         _playerBackgroundType.value = "auto"
         _playerBackgroundColor.value = null
         _playerAlbumArtScale.value = 1.0f
@@ -370,6 +397,8 @@ class SettingsViewModel @Inject constructor(
 
         preferencesRepository.setCustomPrimaryColor(null)
         preferencesRepository.setCustomBackgroundImageUri(null)
+        preferencesRepository.setBackgroundImageOpacity(0.35f)
+        preferencesRepository.setBackgroundImageBlur(0f)
         preferencesRepository.setPlayerBackgroundType("auto")
         preferencesRepository.setPlayerBackgroundColor(null)
         preferencesRepository.setPlayerAlbumArtScale(1.0f)

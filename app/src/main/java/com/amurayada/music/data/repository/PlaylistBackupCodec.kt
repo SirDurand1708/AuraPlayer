@@ -62,6 +62,9 @@ object PlaylistBackupCodec {
             if (!playlist.isFolder && playlist.parentId != null) {
                 obj.addProperty("parentId", playlist.parentId)
             }
+            if (playlist.manualOrder >= 0L) {
+                obj.addProperty("manualOrder", playlist.manualOrder)
+            }
 
             val songIdsArray = JsonArray()
             playlist.songIds.forEach { songIdsArray.add(it) }
@@ -135,6 +138,7 @@ object PlaylistBackupCodec {
             val parentId = if (obj.has("parentId") && !obj.get("parentId").isJsonNull) {
                 obj.optLong("parentId", -1L).takeIf { it >= 0L }
             } else null
+            val manualOrder = obj.optLong("manualOrder", -1L).let { if (it >= 0L) it else -1L }
 
             val songIds = mutableListOf<Long>()
             val songIdsElem = obj.get("songIds")
@@ -187,7 +191,8 @@ object PlaylistBackupCodec {
                     isFolder = isFolder,
                     parentId = if (isFolder) null else parentId,
                     songRefs = if (isFolder) emptyList() else songRefs,
-                    songAddedAt = if (isFolder) emptyMap() else songAddedAt
+                    songAddedAt = if (isFolder) emptyMap() else songAddedAt,
+                    manualOrder = manualOrder
                 )
             )
         }

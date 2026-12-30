@@ -317,6 +317,9 @@ internal fun MainNavGraph(
                                 playlistViewModel.moveSongInPlaylistById(playlistId, fromId, toId)
                             }
                         },
+                        onConfirmReorderSongs = { orderedSongIds ->
+                            playlistViewModel.reorderPlaylistSongs(playlistId, orderedSongIds)
+                        },
                         onPlayOrderedList = { song, ordered ->
                             playbackViewModel.playSong(song, ordered)
                         },

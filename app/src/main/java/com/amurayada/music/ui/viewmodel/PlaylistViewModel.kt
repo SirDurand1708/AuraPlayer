@@ -127,6 +127,18 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
+    fun reorderPlaylists(orderedIds: List<Long>) {
+        viewModelScope.launch {
+            managePlaylistsUseCase.reorderPlaylists(orderedIds)
+        }
+    }
+
+    fun reorderPlaylistSongs(playlistId: Long, orderedSongIds: List<Long>) {
+        viewModelScope.launch {
+            managePlaylistsUseCase.reorderPlaylistSongs(playlistId, orderedSongIds)
+        }
+    }
+
     fun exportPlaylistsJson(): String = managePlaylistsUseCase.exportJson()
 
     fun importPlaylistsJson(jsonText: String, onResult: (Int) -> Unit) {

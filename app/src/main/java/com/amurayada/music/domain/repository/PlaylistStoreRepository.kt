@@ -33,6 +33,8 @@ interface PlaylistStoreRepository {
     suspend fun moveSongToBoundary(playlistId: Long, songId: Long, toTop: Boolean)
     suspend fun moveSongInPlaylistById(playlistId: Long, fromSongId: Long, toSongId: Long)
     suspend fun moveSongInPlaylist(playlistId: Long, fromIndex: Int, toIndex: Int)
+    suspend fun reorderPlaylists(orderedIds: List<Long>)
+    suspend fun reorderPlaylistSongs(playlistId: Long, orderedSongIds: List<Long>)
     suspend fun updatePlaylistArtworkUri(playlistId: Long, sourceUriString: String?)
     fun exportPlaylistsJson(): String
     suspend fun importPlaylistsJson(jsonText: String): Int

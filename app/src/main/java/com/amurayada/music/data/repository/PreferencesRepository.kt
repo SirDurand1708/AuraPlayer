@@ -24,6 +24,12 @@ interface PreferencesRepository {
     fun getCustomBackgroundImageUri(): String?
     fun setCustomBackgroundImageUri(uri: String?)
 
+    fun getBackgroundImageOpacity(): Float
+    fun setBackgroundImageOpacity(opacity: Float)
+
+    fun getBackgroundImageBlur(): Float
+    fun setBackgroundImageBlur(blurDp: Float)
+
     fun getPlayerBackgroundType(): String
     fun setPlayerBackgroundType(type: String)
 

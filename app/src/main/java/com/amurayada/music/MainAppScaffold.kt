@@ -52,6 +52,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithCache
 import com.amurayada.music.ui.components.auraPressFeedback
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import com.amurayada.music.ui.theme.LocalAuraPalette
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
@@ -307,6 +310,8 @@ fun MusicPlayerApp(
     val isAmoledMode by settingsViewModel.isAmoledMode.collectAsState()
     val customPrimaryColor by settingsViewModel.customPrimaryColor.collectAsState()
     val customBgUri by settingsViewModel.customBackgroundImageUri.collectAsState()
+    val bgOpacity by settingsViewModel.backgroundImageOpacity.collectAsState()
+    val bgBlur by settingsViewModel.backgroundImageBlur.collectAsState()
     val playerBgType by settingsViewModel.playerBackgroundType.collectAsState()
     val playerBgColor by settingsViewModel.playerBackgroundColor.collectAsState()
     val playerArtScale by settingsViewModel.playerAlbumArtScale.collectAsState()
@@ -361,27 +366,26 @@ fun MusicPlayerApp(
         }
     }
     
+    val auraPalette = LocalAuraPalette.current
+
     Box(modifier = Modifier.fillMaxSize()) {
         if (customBgUri != null) {
+            val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            val scrimColor = if (isDarkSurface) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
+            val scrimAlpha = (1f - bgOpacity).coerceIn(0.10f, 0.90f)
             AsyncImage(
                  model = customBgUri,
                  contentDescription = null,
                  contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                  modifier = Modifier
                     .fillMaxSize()
-                    .blur(10.dp) // Reducido de 15dp para Iteración 6 (Nítidez extrema)
+                    .then(if (bgBlur > 0f) Modifier.blur(bgBlur.dp) else Modifier)
             )
-            // Capa de Vidrio Esmerilado: Sin tinte blanco para máxima claridad
+            // Overlay de Protección dinámico para contraste
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(androidx.compose.ui.graphics.Color.Transparent)
-            )
-            // Overlay de Protección para contraste
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f))
+                    .background(scrimColor.copy(alpha = scrimAlpha))
             )
         }
 
@@ -457,7 +461,7 @@ fun MusicPlayerApp(
                                                             text = qSong.title,
                                                             maxLines = 1,
                                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                                            color = if (isPlayingNow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                            color = if (isPlayingNow) auraPalette.accent else MaterialTheme.colorScheme.onSurface
                                                         )
                                                     },
                                                     supportingContent = {
@@ -585,16 +589,25 @@ fun MusicPlayerApp(
                                             )
                                         },
                                         colors = if (customBgUri != null) {
+                                            val navAccent = if (auraPalette.accent.luminance() < 0.25f) {
+                                                lerp(auraPalette.accent, androidx.compose.ui.graphics.Color.White, 0.45f)
+                                            } else {
+                                                auraPalette.accent
+                                            }
                                             NavigationBarItemDefaults.colors(
-                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                indicatorColor = navAccent.copy(alpha = 0.24f),
+                                                selectedIconColor = navAccent,
                                                 unselectedIconColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f),
-                                                selectedTextColor = androidx.compose.ui.graphics.Color.White,
+                                                selectedTextColor = navAccent,
                                                 unselectedTextColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f)
                                             )
                                         } else {
                                             NavigationBarItemDefaults.colors(
-                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                                indicatorColor = auraPalette.cardBgActive,
+                                                selectedIconColor = auraPalette.accent,
+                                                selectedTextColor = auraPalette.accent,
+                                                unselectedIconColor = auraPalette.textSecondary,
+                                                unselectedTextColor = auraPalette.textSecondary
                                             )
                                         }
                                     )
@@ -698,6 +711,8 @@ fun MusicPlayerApp(
                 customPrimaryColor = customPrimaryColor,
                 applyBackgroundToPlayer = applyBackgroundToPlayer,
                 customBackgroundImageUri = customBgUri,
+                backgroundImageOpacity = bgOpacity,
+                backgroundImageBlur = bgBlur,
             )
         }
         

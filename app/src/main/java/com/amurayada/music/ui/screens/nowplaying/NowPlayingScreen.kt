@@ -1,5 +1,6 @@
 package com.amurayada.music.ui.screens.nowplaying
 import coil3.request.allowHardware
+import coil3.request.crossfade
 import coil3.toBitmap
 
 import androidx.activity.compose.BackHandler
@@ -114,6 +115,8 @@ fun NowPlayingScreen(
     customPrimaryColor: Int? = null,
     applyBackgroundToPlayer: Boolean = false,
     customBackgroundImageUri: String? = null,
+    backgroundImageOpacity: Float = 0.35f,
+    backgroundImageBlur: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -212,7 +215,8 @@ fun NowPlayingScreen(
         }
     }
     
-    val effectivePrimaryColor = customPrimaryColor?.let { Color(it) } ?: gradientColors.first
+    val auraPalette = com.amurayada.music.ui.theme.LocalAuraPalette.current
+    val effectivePrimaryColor = if (customPrimaryColor != null) auraPalette.accent else gradientColors.first
     
     // Dialog states
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -365,18 +369,47 @@ fun NowPlayingScreen(
         
         // Canvas Layer (Background) - Only show if NOT in Video Mode (exclusive)
         // 1. Background Layer
-        NowPlayingBackground(
-            currentSong = currentSong,
-            youtubeVideoUrl = youtubeVideoUrl,
-            isInVideoMode = isInVideoMode,
-            isCanvasEnabled = isCanvasEnabled,
-            applyBackgroundToPlayer = applyBackgroundToPlayer,
-            customBackgroundImageUri = customBackgroundImageUri,
-            isAmoledMode = isAmoledMode,
-            playerBackgroundType = playerBackgroundType,
-            playerBackgroundColor = playerBackgroundColor,
-            effectivePrimaryColor = effectivePrimaryColor
-        )
+        if (applyBackgroundToPlayer && customBackgroundImageUri != null) {
+            val scrimAlpha = (1f - backgroundImageOpacity).coerceIn(0.10f, 0.90f)
+            Box(modifier = Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(customBackgroundImageUri)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (backgroundImageBlur > 0f) Modifier.blur(backgroundImageBlur.dp) else Modifier)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = scrimAlpha))
+                )
+                if (isCanvasEnabled && !isInVideoMode) {
+                    com.amurayada.music.ui.components.CanvasPlayer(
+                        uri = youtubeVideoUrl,
+                        modifier = Modifier.fillMaxSize(),
+                        onError = { /* Logged in CanvasPlayer */ }
+                    )
+                }
+            }
+        } else {
+            NowPlayingBackground(
+                currentSong = currentSong,
+                youtubeVideoUrl = youtubeVideoUrl,
+                isInVideoMode = isInVideoMode,
+                isCanvasEnabled = isCanvasEnabled,
+                applyBackgroundToPlayer = false,
+                customBackgroundImageUri = customBackgroundImageUri,
+                isAmoledMode = isAmoledMode,
+                playerBackgroundType = playerBackgroundType,
+                playerBackgroundColor = playerBackgroundColor,
+                effectivePrimaryColor = effectivePrimaryColor
+            )
+        }
         
         // Layout Content
         val configuration = LocalConfiguration.current

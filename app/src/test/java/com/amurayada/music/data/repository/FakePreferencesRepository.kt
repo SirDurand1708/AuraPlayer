@@ -7,6 +7,8 @@ class FakePreferencesRepository : PreferencesRepository {
     var storedAutoResumeDownloads: Boolean = false
     var storedCustomPrimaryColor: Int? = null
     var storedCustomBgUri: String? = null
+    var storedBackgroundImageOpacity: Float = 0.35f
+    var storedBackgroundImageBlur: Float = 0f
     var storedPlayerBgType: String = "auto"
     var storedPlayerBgColor: Int? = null
     var storedPlayerArtScale: Float = 1.0f
@@ -51,6 +53,14 @@ class FakePreferencesRepository : PreferencesRepository {
     override fun setCustomPrimaryColor(color: Int?) { storedCustomPrimaryColor = color }
     override fun getCustomBackgroundImageUri() = storedCustomBgUri
     override fun setCustomBackgroundImageUri(uri: String?) { storedCustomBgUri = uri }
+    override fun getBackgroundImageOpacity() = storedBackgroundImageOpacity
+    override fun setBackgroundImageOpacity(opacity: Float) {
+        storedBackgroundImageOpacity = opacity.coerceIn(0.10f, 0.90f)
+    }
+    override fun getBackgroundImageBlur() = storedBackgroundImageBlur
+    override fun setBackgroundImageBlur(blurDp: Float) {
+        storedBackgroundImageBlur = blurDp.coerceIn(0f, 25f)
+    }
     override fun getPlayerBackgroundType() = storedPlayerBgType
     override fun setPlayerBackgroundType(type: String) { storedPlayerBgType = type }
     override fun getPlayerBackgroundColor() = storedPlayerBgColor
@@ -73,6 +83,8 @@ class FakePreferencesRepository : PreferencesRepository {
         storedAmoledMode = false
         storedCustomPrimaryColor = null
         storedCustomBgUri = null
+        storedBackgroundImageOpacity = 0.35f
+        storedBackgroundImageBlur = 0f
     }
     override fun getClipboardMonitorEnabled() = storedClipboardMonitorEnabled
     override fun setClipboardMonitorEnabled(enabled: Boolean) { storedClipboardMonitorEnabled = enabled }

@@ -108,6 +108,7 @@ fun LarkStyleMusicScreen(
     var selectedCategory by rememberSaveable { mutableStateOf(LarkCategory.CANCIONES) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
+    var isPlaylistsManualReorder by remember { mutableStateOf(false) }
     val currentSort = libraryViewModel.songSortOrder
     var showSortDialog by remember { mutableStateOf(false) }
     var songForPlaylist by remember { mutableStateOf<Song?>(null) }
@@ -277,12 +278,13 @@ fun LarkStyleMusicScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = { isSearchActive = true },
+                        enabled = !isPlaylistsManualReorder,
                         modifier = Modifier.auraPressFeedback(pressedScale = 0.88f)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = stringResource(R.string.music_search_desc),
-                            tint = MusicTextPrimary
+                            tint = if (isPlaylistsManualReorder) MusicTextPrimary.copy(alpha = 0.35f) else MusicTextPrimary
                         )
                     }
                     IconButton(
@@ -704,6 +706,16 @@ fun LarkStyleMusicScreen(
                     onExportPlaylistsJson = { playlistViewModel.exportPlaylistsJson() },
                     onImportPlaylistsJson = { jsonText, onDone ->
                         playlistViewModel.importPlaylistsJson(jsonText, onDone)
+                    },
+                    onReorderPlaylists = { orderedIds ->
+                        playlistViewModel.reorderPlaylists(orderedIds)
+                    },
+                    onManualReorderModeChanged = { active ->
+                        isPlaylistsManualReorder = active
+                        if (active && isSearchActive) {
+                            isSearchActive = false
+                            searchQuery = ""
+                        }
                     }
                 )
             }

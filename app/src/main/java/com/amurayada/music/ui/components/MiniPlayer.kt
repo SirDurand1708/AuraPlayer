@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.drawWithCache
 import coil3.compose.AsyncImage
 import com.amurayada.music.data.model.PlaybackState
 import com.amurayada.music.data.model.Song
+import com.amurayada.music.ui.theme.LocalAuraPalette
 
 @Composable
 fun MiniPlayer(
@@ -92,8 +93,8 @@ fun MiniPlayer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    color = LocalAuraPalette.current.accent,
+                    trackColor = LocalAuraPalette.current.trackBg,
                 )
                 
                 Row(

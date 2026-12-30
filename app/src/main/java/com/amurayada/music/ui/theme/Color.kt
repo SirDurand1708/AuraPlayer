@@ -6,6 +6,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 
 // Google Play Music inspired vibrant colors
@@ -76,6 +78,33 @@ val LightAuraPalette = AuraAdaptivePalette(
 )
 
 val LocalAuraPalette = staticCompositionLocalOf { DarkAuraPalette }
+
+private fun wcagContrastRatio(c1: Color, c2: Color): Float {
+    val l1 = c1.luminance()
+    val l2 = c2.luminance()
+    return (maxOf(l1, l2) + 0.05f) / (minOf(l1, l2) + 0.05f)
+}
+
+fun buildAuraPalette(isDark: Boolean, accentOverride: Color?): AuraAdaptivePalette {
+    val base = if (isDark) DarkAuraPalette else LightAuraPalette
+    if (accentOverride == null) return base
+
+    val adjustTarget = if (isDark) Color.White else Color.Black
+    var effectiveAccent: Color = accentOverride
+    var steps = 0
+    while (steps < 10 && wcagContrastRatio(effectiveAccent, base.cardBg) < 4.5f) {
+        effectiveAccent = lerp(effectiveAccent, adjustTarget, 0.10f)
+        steps++
+    }
+    val onAccent = if (effectiveAccent.luminance() > 0.179f) Color.Black else Color.White
+    val cardBgActive = effectiveAccent.copy(alpha = if (isDark) 0.18f else 0.12f).compositeOver(base.cardBg)
+
+    return base.copy(
+        accent = effectiveAccent,
+        onAccent = onAccent,
+        cardBgActive = cardBgActive
+    )
+}
 
 @Composable
 fun rememberAuraPalette(): AuraAdaptivePalette {

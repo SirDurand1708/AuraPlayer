@@ -63,6 +63,23 @@ class ManagePlaylistsUseCaseTest {
         override suspend fun moveSongToBoundary(playlistId: Long, songId: Long, toTop: Boolean) {}
         override suspend fun moveSongInPlaylistById(playlistId: Long, fromSongId: Long, toSongId: Long) {}
         override suspend fun moveSongInPlaylist(playlistId: Long, fromIndex: Int, toIndex: Int) {}
+        override suspend fun reorderPlaylists(orderedIds: List<Long>) {
+            val orderById = orderedIds.withIndex().associate { it.value to it.index.toLong() }
+            flow.value = flow.value.map { pl ->
+                val newOrder = orderById[pl.id]
+                if (newOrder != null) pl.copy(manualOrder = newOrder) else pl
+            }
+        }
+        override suspend fun reorderPlaylistSongs(playlistId: Long, orderedSongIds: List<Long>) {
+            flow.value = flow.value.map { pl ->
+                if (pl.id == playlistId && !pl.isFolder) {
+                    val valid = pl.songIds.toSet()
+                    val ordered = orderedSongIds.distinct().filter { it in valid }
+                    val missing = pl.songIds.filterNot { it in ordered }
+                    pl.copy(songIds = ordered + missing)
+                } else pl
+            }
+        }
         override suspend fun updatePlaylistArtworkUri(playlistId: Long, sourceUriString: String?) {}
         override fun exportPlaylistsJson(): String = "[]"
         override suspend fun importPlaylistsJson(jsonText: String): Int = 0
@@ -123,5 +140,21 @@ class ManagePlaylistsUseCaseTest {
 
         useCase.deleteFolder(rockId, deleteChildren = true)
         assertEquals(listOf("Jazz"), useCase.playlists.value.map { it.name })
+    }
+
+    @Test
+    fun `reorderPlaylists and reorderPlaylistSongs persist manual ordering`() = runTest {
+        val useCase = ManagePlaylistsUseCase(FakePlaylistStore())
+        useCase.create("Carpeta", isFolder = true)
+        useCase.create("Lista", listOf(10L, 20L, 30L))
+        val folderId = useCase.playlists.value.first { it.isFolder }.id
+        val listId = useCase.playlists.value.first { !it.isFolder }.id
+
+        useCase.reorderPlaylists(listOf(listId, folderId))
+        assertEquals(0L, useCase.playlists.value.first { it.id == listId }.manualOrder)
+        assertEquals(1L, useCase.playlists.value.first { it.id == folderId }.manualOrder)
+
+        useCase.reorderPlaylistSongs(listId, listOf(30L, 10L, 20L))
+        assertEquals(listOf(30L, 10L, 20L), useCase.playlists.value.first { it.id == listId }.songIds)
     }
 }

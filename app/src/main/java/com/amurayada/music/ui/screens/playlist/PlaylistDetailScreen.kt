@@ -53,14 +53,14 @@ import com.amurayada.music.data.model.Playlist
 import com.amurayada.music.data.model.Song
 
 enum class PlaylistSort(val label: String) {
-    RECENTLY_ADDED("Más recientes añadidos"),
+    MANUAL("Orden añadido / Manual"),
+    RECENTLY_ADDED("Más recientes primero"),
     NAME_ASC("A - Z"),
-    NAME_DESC("Z - A"),
-    MANUAL("Organizar manualmente");
+    NAME_DESC("Z - A");
 
     companion object {
         fun fromName(raw: String?): PlaylistSort =
-            entries.firstOrNull { it.name == raw } ?: RECENTLY_ADDED
+            entries.firstOrNull { it.name == raw } ?: MANUAL
     }
 }
 
@@ -103,6 +103,7 @@ fun PlaylistDetailScreen(
     onAddSong: (Song) -> Unit = {},
     onAddSongs: ((List<Song>) -> Unit)? = null,
     onMoveSong: ((Int, Int) -> Unit)? = null,
+    onConfirmReorderSongs: ((List<Long>) -> Unit)? = null,
     onPlayOrderedList: ((Song, List<Song>) -> Unit)? = null,
     onRenamePlaylist: ((String) -> Unit)? = null,
     onDeletePlaylist: (() -> Unit)? = null,
@@ -128,26 +129,27 @@ fun PlaylistDetailScreen(
             ?: com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl(appContext)
     }
     val currentPlaylistId by rememberUpdatedState(playlist.id)
-    val currentOnMoveSong by rememberUpdatedState(onMoveSong)
     var currentSort by remember(playlist.id, isReadOnly) {
         mutableStateOf(
             if (isReadOnly) PlaylistSort.MANUAL
-            else PlaylistSort.fromName(prefsRepo.getPlaylistSort(playlist.id, PlaylistSort.RECENTLY_ADDED.name))
+            else PlaylistSort.fromName(prefsRepo.getPlaylistSort(playlist.id, PlaylistSort.MANUAL.name))
         )
     }
-    val currentSortState by rememberUpdatedState(currentSort)
     var isGridView by remember { mutableStateOf(prefsRepo.isPlaylistSongsGridView()) }
 
     var showAddSongDialog by remember(playlist.id) { mutableStateOf(false) }
     var showSortMenu by remember(playlist.id) { mutableStateOf(false) }
     var showMoreMenu by remember(playlist.id) { mutableStateOf(false) }
     var showRenameDialog by remember(playlist.id) { mutableStateOf(false) }
+    var showManualReorderDialog by remember(playlist.id) { mutableStateOf(false) }
+    var isManualReorderMode by remember(playlist.id) { mutableStateOf(false) }
+    var draftSongs by remember(playlist.id) { mutableStateOf<List<Song>>(emptyList()) }
     var renameText by remember(playlist.id, playlist.name) { mutableStateOf(playlist.name) }
     var isSearchActive by remember(playlist.id) { mutableStateOf(false) }
     var searchQuery by remember(playlist.id) { mutableStateOf("") }
     var contextMenuSong by remember(playlist.id) { mutableStateOf<Song?>(null) }
     var selectedIds by remember(playlist.id) { mutableStateOf(emptySet<Long>()) }
-    val inSelectionMode = selectedIds.isNotEmpty()
+    val inSelectionMode = selectedIds.isNotEmpty() && !isManualReorderMode
 
     val artworkPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -157,10 +159,24 @@ fun PlaylistDetailScreen(
         }
     }
 
+    var draggingIndex by remember(playlist.id) { mutableIntStateOf(-1) }
+    var draggingOffsetY by remember(playlist.id) { mutableFloatStateOf(0f) }
+    var pointerViewportY by remember(playlist.id) { mutableFloatStateOf(0f) }
+
+    val exitManualReorder = {
+        isManualReorderMode = false
+        draftSongs = emptyList()
+        draggingIndex = -1
+        draggingOffsetY = 0f
+    }
+
+    BackHandler(enabled = isManualReorderMode) {
+        exitManualReorder()
+    }
     BackHandler(enabled = inSelectionMode) {
         selectedIds = emptySet()
     }
-    BackHandler(enabled = isSearchActive && !inSelectionMode) {
+    BackHandler(enabled = isSearchActive && !inSelectionMode && !isManualReorderMode) {
         isSearchActive = false
         searchQuery = ""
     }
@@ -189,8 +205,10 @@ fun PlaylistDetailScreen(
             it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
         }
     }
-    val songRows = remember(displayedSongs, isGridView) {
-        if (isGridView) displayedSongs.chunked(4) else emptyList()
+    val activeSongs = if (isManualReorderMode) draftSongs else displayedSongs
+    val effectiveGridView = isGridView && !isManualReorderMode
+    val songRows = remember(activeSongs, effectiveGridView) {
+        if (effectiveGridView) activeSongs.chunked(4) else emptyList()
     }
 
     val totalSeconds = remember(uniqueSongs) { uniqueSongs.sumOf { it.duration } / 1000L }
@@ -227,17 +245,13 @@ fun PlaylistDetailScreen(
     var containerHeightPx by remember { mutableFloatStateOf(0f) }
     var overlayHeightPx by remember { mutableIntStateOf(0) }
     val headerItemCount = 1
-    val fastScrollerLabel = remember(isGridView) {
-        { idx: Int -> "#${if (isGridView) idx * 4 + 1 else idx + 1}" }
+    val fastScrollerLabel = remember(effectiveGridView) {
+        { idx: Int -> "#${if (effectiveGridView) idx * 4 + 1 else idx + 1}" }
     }
 
-    var draggingIndex by remember(playlist.id) { mutableIntStateOf(-1) }
-    var draggingOffsetY by remember(playlist.id) { mutableFloatStateOf(0f) }
-    var pointerViewportY by remember(playlist.id) { mutableFloatStateOf(0f) }
-
-    val canDragGlobally = !isReadOnly && !isGridView && currentSort == PlaylistSort.MANUAL && searchQuery.isBlank() && !isSearchActive && !inSelectionMode && onMoveSong != null
-    LaunchedEffect(canDragGlobally, playlist.id, displayedSongs.size) {
-        if (!canDragGlobally || draggingIndex >= displayedSongs.size) {
+    val canDragGlobally = !isReadOnly && isManualReorderMode && draftSongs.size > 1
+    LaunchedEffect(canDragGlobally, playlist.id, draftSongs.size) {
+        if (!canDragGlobally || draggingIndex >= draftSongs.size) {
             draggingIndex = -1
             draggingOffsetY = 0f
         }
@@ -257,15 +271,14 @@ fun PlaylistDetailScreen(
             .background(Color.Transparent)
             .onSizeChanged { containerHeightPx = it.height.toFloat() }
     ) {
-        val currentSongsSize by rememberUpdatedState(displayedSongs.size)
         val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
 
-        LaunchedEffect(draggingIndex >= 0) {
-            if (draggingIndex >= 0 && currentSortState == PlaylistSort.MANUAL) {
+        LaunchedEffect(draggingIndex >= 0, isManualReorderMode) {
+            if (draggingIndex >= 0 && isManualReorderMode) {
                 val topThreshold = statusBarTopPx + overlayHeightPx.toFloat() + with(density) { 48.dp.toPx() }
                 val bottomThreshold = with(density) { 84.dp.toPx() }
                 val maxSpeed = with(density) { 14.dp.toPx() }
-                while (draggingIndex >= 0 && currentSortState == PlaylistSort.MANUAL) {
+                while (draggingIndex >= 0 && isManualReorderMode) {
                     var scrollDelta = 0f
                     if (pointerViewportY < topThreshold) {
                         scrollDelta = -maxSpeed * ((topThreshold - pointerViewportY) / topThreshold).coerceIn(0f, 1f)
@@ -278,15 +291,21 @@ fun PlaylistDetailScreen(
                             draggingOffsetY += consumed
                             var curIdx = draggingIndex
                             val stepThreshold = actualItemHeightPx * 0.5f
-                            while (curIdx >= 0 && draggingOffsetY > stepThreshold && curIdx < currentSongsSize - 1) {
-                                currentOnMoveSong?.invoke(curIdx, curIdx + 1)
+                            while (curIdx >= 0 && draggingOffsetY > stepThreshold && curIdx < draftSongs.lastIndex) {
+                                val mutable = draftSongs.toMutableList()
+                                val moved = mutable.removeAt(curIdx)
+                                mutable.add(curIdx + 1, moved)
+                                draftSongs = mutable
                                 curIdx += 1
                                 draggingIndex = curIdx
                                 draggingOffsetY -= actualItemHeightPx
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                             while (curIdx > 0 && draggingOffsetY < -stepThreshold) {
-                                currentOnMoveSong?.invoke(curIdx, curIdx - 1)
+                                val mutable = draftSongs.toMutableList()
+                                val moved = mutable.removeAt(curIdx)
+                                mutable.add(curIdx - 1, moved)
+                                draftSongs = mutable
                                 curIdx -= 1
                                 draggingIndex = curIdx
                                 draggingOffsetY += actualItemHeightPx
@@ -562,37 +581,21 @@ fun PlaylistDetailScreen(
                                 }
                             }
 
-                            if (canDragGlobally && displayedSongs.size > 1) {
-                                Spacer(Modifier.height(10.dp))
-                                Surface(
-                                    color = palette.accent.copy(alpha = 0.12f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.DragHandle,
-                                            contentDescription = null,
-                                            tint = palette.accent,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "Arrastra desde ☰ para ordenar • Mantén en una fila para opciones",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.accent
-                                        )
-                                    }
-                                }
+                            if (canDragGlobally) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Usa el asa para arrastrar y reordenar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
                 }
 
-                if (displayedSongs.isEmpty()) {
+                if (activeSongs.isEmpty()) {
                     item(key = "playlist_empty", contentType = "playlist_empty") {
                         Column(
                             modifier = Modifier
@@ -615,7 +618,7 @@ fun PlaylistDetailScreen(
                             }
                         }
                     }
-                } else if (isGridView) {
+                } else if (effectiveGridView) {
                     items(
                         items = songRows,
                         key = { row -> "playlist_grid_row_${row.first().id}" },
@@ -628,33 +631,35 @@ fun PlaylistDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             rowSongs.forEach { song ->
-                                val isCurrent = currentSong?.id == song.id
-                                val isSelected = song.id in selectedIds
-                                com.amurayada.music.ui.screens.music.SongGridCell(
-                                    song = song,
-                                    isCurrent = isCurrent,
-                                    isPlaying = isCurrent && isPlaying,
-                                    inSelectionMode = inSelectionMode,
-                                    isSelected = isSelected,
-                                    onClick = {
-                                        if (inSelectionMode) {
-                                            selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
-                                        } else if (onPlayOrderedList != null) {
-                                            onPlayOrderedList(song, displayedSongs)
-                                        } else {
-                                            onSongClick(song)
-                                        }
-                                    },
-                                    onLongClick = {
-                                        if (!inSelectionMode) {
-                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            contextMenuSong = song
-                                        } else {
-                                            selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
+                                key(song.id) {
+                                    val isCurrent = currentSong?.id == song.id
+                                    val isSelected = song.id in selectedIds
+                                    com.amurayada.music.ui.screens.music.SongGridCell(
+                                        song = song,
+                                        isCurrent = isCurrent,
+                                        isPlaying = isCurrent && isPlaying,
+                                        inSelectionMode = inSelectionMode,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            if (inSelectionMode) {
+                                                selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
+                                            } else if (onPlayOrderedList != null) {
+                                                onPlayOrderedList(song, displayedSongs)
+                                            } else {
+                                                onSongClick(song)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (!inSelectionMode) {
+                                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                contextMenuSong = song
+                                            } else {
+                                                selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                             repeat(4 - rowSongs.size) {
                                 Spacer(Modifier.weight(1f))
@@ -663,12 +668,11 @@ fun PlaylistDetailScreen(
                     }
                 } else {
                     itemsIndexed(
-                        items = displayedSongs,
+                        items = activeSongs,
                         key = { _, song -> song.id },
                         contentType = { _, _ -> "playlist_song" }
                     ) { index, song ->
                         val currentIndex by rememberUpdatedState(index)
-                        val currentLastIndex by rememberUpdatedState(displayedSongs.lastIndex)
                         val isDragging = index == draggingIndex
                         val isCurrent = currentSong?.id == song.id
                         val isSelected = song.id in selectedIds
@@ -695,15 +699,21 @@ fun PlaylistDetailScreen(
                                         pointerViewportY += dragAmount.y
                                         var curIdx = draggingIndex
                                         val stepThreshold = actualItemHeightPx * 0.5f
-                                        while (curIdx >= 0 && draggingOffsetY > stepThreshold && curIdx < currentLastIndex) {
-                                            currentOnMoveSong?.invoke(curIdx, curIdx + 1)
+                                        while (curIdx >= 0 && draggingOffsetY > stepThreshold && curIdx < draftSongs.lastIndex) {
+                                            val mutable = draftSongs.toMutableList()
+                                            val moved = mutable.removeAt(curIdx)
+                                            mutable.add(curIdx + 1, moved)
+                                            draftSongs = mutable
                                             curIdx += 1
                                             draggingIndex = curIdx
                                             draggingOffsetY -= actualItemHeightPx
                                             hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
                                         while (curIdx > 0 && draggingOffsetY < -stepThreshold) {
-                                            currentOnMoveSong?.invoke(curIdx, curIdx - 1)
+                                            val mutable = draftSongs.toMutableList()
+                                            val moved = mutable.removeAt(curIdx)
+                                            mutable.add(curIdx - 1, moved)
+                                            draftSongs = mutable
                                             curIdx -= 1
                                             draggingIndex = curIdx
                                             draggingOffsetY += actualItemHeightPx
@@ -747,6 +757,7 @@ fun PlaylistDetailScreen(
                                     }
                                 }
                                 .combinedClickable(
+                                    enabled = !isManualReorderMode,
                                     onClick = {
                                         if (inSelectionMode) {
                                             selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
@@ -854,12 +865,12 @@ fun PlaylistDetailScreen(
             }
             com.amurayada.music.ui.components.AuraFastScroller(
                 listState = listState,
-                totalItems = if (isGridView) songRows.size else displayedSongs.size,
+                totalItems = if (effectiveGridView) songRows.size else activeSongs.size,
                 modifier = Modifier
                     .statusBarsPadding()
                     .padding(top = overlayInnerHeightDp, bottom = listBottomPaddingDp),
                 headerItemCount = headerItemCount,
-                enabled = draggingIndex < 0 && displayedSongs.isNotEmpty(),
+                enabled = !isManualReorderMode && draggingIndex < 0 && activeSongs.isNotEmpty(),
                 labelForIndex = fastScrollerLabel
             )
 
@@ -873,6 +884,71 @@ fun PlaylistDetailScreen(
                     .onSizeChanged { overlayHeightPx = it.height }
                     .zIndex(2f)
             ) {
+                if (isManualReorderMode) {
+                    Surface(
+                        color = palette.cardBg.copy(alpha = 0.96f),
+                        border = BorderStroke(1.dp, palette.border),
+                        shadowElevation = 4.dp,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            TextButton(onClick = { exitManualReorder() }) {
+                                Text(
+                                    text = "Cancelar",
+                                    color = palette.textSecondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            Text(
+                                text = "Arrastra para ordenar",
+                                fontSize = 12.sp,
+                                color = palette.textSecondary,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                            )
+                            Surface(
+                                onClick = {
+                                    val orderedIds = draftSongs.map { it.id }
+                                    onConfirmReorderSongs?.invoke(orderedIds)
+                                    currentSort = PlaylistSort.MANUAL
+                                    prefsRepo.setPlaylistSort(playlist.id, PlaylistSort.MANUAL.name)
+                                    exitManualReorder()
+                                    Toast.makeText(appContext, "Orden guardado", Toast.LENGTH_SHORT).show()
+                                },
+                                shape = CircleShape,
+                                color = palette.accent,
+                                modifier = Modifier.heightIn(min = 40.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "Guardar",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.onAccent,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -955,12 +1031,54 @@ fun PlaylistDetailScreen(
                                         expanded = showSortMenu,
                                         onDismissRequest = { showSortMenu = false }
                                     ) {
-                                        PlaylistSort.entries.forEach { option ->
+                                        val manualSelected = currentSort == PlaylistSort.MANUAL
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = PlaylistSort.MANUAL.label,
+                                                    fontWeight = if (manualSelected) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (manualSelected) palette.accent else palette.textPrimary
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                if (manualSelected) {
+                                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accent)
+                                                }
+                                            },
+                                            onClick = {
+                                                currentSort = PlaylistSort.MANUAL
+                                                prefsRepo.setPlaylistSort(playlist.id, PlaylistSort.MANUAL.name)
+                                                showSortMenu = false
+                                            }
+                                        )
+                                        val canStartManual = displayedSongs.size > 1 && searchQuery.isBlank() && !isSearchActive
+                                        DropdownMenuItem(
+                                            text = { Text("Organizar manualmente") },
+                                            enabled = canStartManual,
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Rounded.DragHandle,
+                                                    contentDescription = null,
+                                                    tint = if (canStartManual) palette.accent else palette.textSecondary.copy(alpha = 0.45f)
+                                                )
+                                            },
+                                            onClick = {
+                                                showSortMenu = false
+                                                showManualReorderDialog = true
+                                            }
+                                        )
+                                        HorizontalDivider()
+                                        listOf(
+                                            PlaylistSort.RECENTLY_ADDED,
+                                            PlaylistSort.NAME_ASC,
+                                            PlaylistSort.NAME_DESC
+                                        ).forEach { option ->
                                             DropdownMenuItem(
                                                 text = {
                                                     Text(
                                                         text = option.label,
-                                                        fontWeight = if (currentSort == option) FontWeight.Bold else FontWeight.Normal
+                                                        fontWeight = if (currentSort == option) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (currentSort == option) palette.accent else palette.textPrimary
                                                     )
                                                 },
                                                 leadingIcon = {
@@ -1082,7 +1200,7 @@ fun PlaylistDetailScreen(
                     }
                 }
 
-                if (isSearchActive) {
+                if (isSearchActive && !isManualReorderMode) {
                     Surface(
                         color = scrimBaseColor.copy(alpha = 0.97f),
                         shape = RoundedCornerShape(12.dp),
@@ -1191,7 +1309,41 @@ fun PlaylistDetailScreen(
                         }
                     }
                 }
+                }
             }
+        }
+
+        if (showManualReorderDialog) {
+            AlertDialog(
+                onDismissRequest = { showManualReorderDialog = false },
+                title = { Text("Organizar manualmente", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        "Vas a ingresar al modo de organización manual. Si estás en cuadrícula, se mostrará en lista temporalmente. Arrastra las canciones para establecer el orden que desees y pulsa Guardar."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showManualReorderDialog = false
+                            isSearchActive = false
+                            searchQuery = ""
+                            selectedIds = emptySet()
+                            draftSongs = displayedSongs.toList()
+                            draggingIndex = -1
+                            draggingOffsetY = 0f
+                            isManualReorderMode = true
+                        }
+                    ) {
+                        Text("Comenzar", color = palette.accent, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showManualReorderDialog = false }) {
+                        Text("Cancelar")
+                    }
+                }
+            )
         }
 
         if (showAddSongDialog) {

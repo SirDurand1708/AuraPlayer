@@ -27,5 +27,7 @@ data class Playlist(
     // Song metadata refs for resilient re-matching after reinstall/rescan
     val songRefs: List<PlaylistSongRef> = emptyList(),
     // Per-song insertion timestamps (songId -> epochMillis) for true "Recently Added" ordering
-    val songAddedAt: Map<Long, Long> = emptyMap()
+    val songAddedAt: Map<Long, Long> = emptyMap(),
+    // Explicit manual ordering within its scope (root or folder). -1L means legacy/unset.
+    val manualOrder: Long = -1L
 )

@@ -1,14 +1,14 @@
 {
-  "version": "3.5.0",
-  "version_code": 550,
+  "version": "3.6.0",
+  "version_code": 560,
   "release_date": "2026-12-29",
-  "title": "Aura Player v3.5.0 — Rediseño Descargas/Videos, Cuadrícula 4× y Orden Reciente Real",
-  "changelog": "✨ v3.5.0: Rediseño de Descargas (Stitch Opción B — Estudio Compacto) eliminando por completo la sección Recientes y mejorando contraste WCAG en modo claro/oscuro. Rediseño de Videos (Stitch Opción A — Cuadrícula Cinemática Ultra-Compacta) sin bordes pesados, cabecera comprimida y chips finos. Nueva vista opcional en Cuadrícula Densa de 4 columnas por fila (persistida) para Canciones, canciones dentro de Playlists y Playlists/Subplaylists dentro de Carpetas. Corrección definitiva del orden 'Más recientes añadidos' mediante timestamps reales songAddedAt independientes del orden manual y actividad reciente en carpetas.",
+  "title": "Aura Player v3.6.0 — Organización Manual, Cuadrícula 3×/4× y Personalización Global",
+  "changelog": "✨ v3.6.0: Nuevo modo explícito de organización manual (diálogo previo, asas de arrastre en modo lista temporal y barra fijada Guardar/Cancelar) en carpetas/playlists raíz, subplaylists dentro de carpetas y canciones dentro de playlists, con mezcla libre de carpetas y playlists sueltas en raíz. Orden por defecto 'Orden añadido / Manual' (nuevos elementos siempre al final) manteniendo 'Más recientes primero', A-Z, Z-A y Más canciones. Cuadrícula de 3 columnas para playlists/subplaylists y 4 columnas para canciones. Color de énfasis global con contraste WCAG AA real (buildAuraPalette) aplicado a toda la app incluyendo barra inferior, descargas, reproductor y MiniPlayer. Personalización mejorada con sliders de Opacidad (10%–90%) y Desenfoque (0–25 dp, Android 12+) y vista previa en vivo.",
   "android": {
-    "version": "3.5.0",
-    "version_code": 550,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.5.0/AuraPlayer-v3.5.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.5.0/AuraPlayer-v3.5.0-universal.apk",
+    "version": "3.6.0",
+    "version_code": 560,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.6.0/AuraPlayer-v3.6.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.6.0/AuraPlayer-v3.6.0-universal.apk",
     "min_version_code": 201
   }
 }

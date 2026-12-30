@@ -161,6 +161,121 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
             }
             return updated
         }
+
+        /**
+         * Normalizes any legacy (`manualOrder < 0L`) siblings within [targetParentId]'s scope
+         * (preserving their `manualOrder`, then `dateCreated` ascending order) and returns
+         * the updated list together with the next `manualOrder` value to append strictly at the end.
+         */
+        internal fun normalizeScopeForAppend(
+            list: List<Playlist>,
+            targetParentId: Long?,
+            excludeId: Long? = null
+        ): Pair<List<Playlist>, Long> {
+            val inScope = list.filter { pl ->
+                pl.id != excludeId && if (targetParentId == null) {
+                    pl.isFolder || pl.parentId == null
+                } else {
+                    !pl.isFolder && pl.parentId == targetParentId
+                }
+            }
+            if (inScope.isEmpty()) return list to 0L
+            val hasLegacy = inScope.any { it.manualOrder < 0L }
+            if (!hasLegacy) {
+                val maxOrder = inScope.maxOf { it.manualOrder }
+                return list to (maxOrder + 1L)
+            }
+            val sortedSiblings = inScope.sortedWith(
+                compareBy<Playlist> { if (it.manualOrder >= 0L) it.manualOrder else Long.MAX_VALUE }
+                    .thenBy { it.dateCreated }
+                    .thenBy { it.id }
+            )
+            val assigned = HashMap<Long, Long>(sortedSiblings.size)
+            sortedSiblings.forEachIndexed { idx, pl ->
+                assigned[pl.id] = idx.toLong()
+            }
+            val updatedList = list.map { pl ->
+                val newOrder = assigned[pl.id]
+                if (newOrder != null && pl.manualOrder != newOrder) pl.copy(manualOrder = newOrder) else pl
+            }
+            return updatedList to sortedSiblings.size.toLong()
+        }
+
+        /**
+         * Applies a confirmed manual song order: deduplicates [orderedSongIds], keeps only IDs
+         * currently in [currentSongIds], and safely appends any IDs missing from [orderedSongIds].
+         */
+        internal fun applyManualSongOrder(
+            currentSongIds: List<Long>,
+            orderedSongIds: List<Long>
+        ): List<Long> {
+            val currentSet = currentSongIds.toHashSet()
+            val result = ArrayList<Long>(currentSongIds.size)
+            val seen = HashSet<Long>(currentSongIds.size)
+            for (sid in orderedSongIds) {
+                if (sid in currentSet && seen.add(sid)) {
+                    result.add(sid)
+                }
+            }
+            for (sid in currentSongIds) {
+                if (seen.add(sid)) {
+                    result.add(sid)
+                }
+            }
+            return result
+        }
+
+        /**
+         * Removes [folderId] and moves its direct subplaylists to root, placing them
+         * strictly at the end of the root scope while preserving their relative order.
+         */
+        internal fun releaseFolderChildrenToRootEnd(
+            list: List<Playlist>,
+            folderId: Long
+        ): List<Playlist> {
+            val released = list
+                .filter { !it.isFolder && it.parentId == folderId }
+                .sortedWith(
+                    compareBy<Playlist> { if (it.manualOrder >= 0L) it.manualOrder else Long.MAX_VALUE }
+                        .thenBy { it.dateCreated }
+                        .thenBy { it.id }
+                )
+            val remaining = list.filterNot { it.id == folderId || (!it.isFolder && it.parentId == folderId) }
+            if (released.isEmpty()) return remaining
+            val (normalizedRemaining, nextRootOrder) = normalizeScopeForAppend(remaining, targetParentId = null)
+            val updatedChildren = released.mapIndexed { idx, pl ->
+                pl.copy(parentId = null, manualOrder = nextRootOrder + idx.toLong())
+            }
+            return normalizedRemaining + updatedChildren
+        }
+
+        /**
+         * Appends [imported] playlists to [existing], reassigning `manualOrder` for imported
+         * root items strictly after the current root scope while preserving their relative order.
+         */
+        internal fun appendImportedPlaylistsToRootEnd(
+            existing: List<Playlist>,
+            imported: List<Playlist>
+        ): List<Playlist> {
+            if (imported.isEmpty()) return existing
+            val (normalizedExisting, nextRootOrder) = normalizeScopeForAppend(existing, targetParentId = null)
+            val importedRootOrdered = imported
+                .filter { it.isFolder || it.parentId == null }
+                .sortedWith(
+                    compareBy<Playlist> { if (it.manualOrder >= 0L) it.manualOrder else Long.MAX_VALUE }
+                        .thenBy { it.dateCreated }
+                        .thenBy { it.id }
+                )
+            val assignedRootOrders = HashMap<Long, Long>(importedRootOrdered.size)
+            importedRootOrdered.forEachIndexed { idx, pl ->
+                assignedRootOrders[pl.id] = nextRootOrder + idx.toLong()
+            }
+            val updatedImported = imported.map { pl ->
+                val newOrder = assignedRootOrders[pl.id]
+                if (newOrder != null) pl.copy(manualOrder = newOrder) else pl
+            }
+            return normalizedExisting + updatedImported
+        }
     }
 
     private fun mergeSongRefs(existing: List<PlaylistSongRef>, addedIds: List<Long>): List<PlaylistSongRef> {
@@ -211,15 +326,17 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
             val distinctSongs = if (isFolder) emptyList() else initialSongIds.distinct()
             val refs = if (isFolder) emptyList() else mergeSongRefs(emptyList(), distinctSongs)
             val addedAt = if (isFolder) emptyMap() else assignAddedTimestamps(emptyMap(), distinctSongs)
+            val (normalizedList, nextOrder) = normalizeScopeForAppend(list, resolvedParentId)
             added = true
-            list + Playlist(
+            normalizedList + Playlist(
                 id = candidate,
                 name = name,
                 songIds = distinctSongs,
                 isFolder = isFolder,
                 parentId = resolvedParentId,
                 songRefs = refs,
-                songAddedAt = addedAt
+                songAddedAt = addedAt,
+                manualOrder = nextOrder
             )
         }
         if (added) savePlaylists(allowEmpty = false)
@@ -239,9 +356,7 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
             if (deleteChildren) {
                 list.filterNot { it.id == folderId || it.parentId == folderId }
             } else {
-                list.filterNot { it.id == folderId }.map { pl ->
-                    if (pl.parentId == folderId) pl.copy(parentId = null) else pl
-                }
+                releaseFolderChildrenToRootEnd(list, folderId)
             }
         }
         savePlaylists(allowEmpty = true)
@@ -252,10 +367,17 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
         _playlists.update { list ->
             val validFolder = folderId == null || list.any { it.id == folderId && it.isFolder }
             if (!validFolder) return@update list
-            list.map { pl ->
-                if (pl.id == playlistId && !pl.isFolder && pl.parentId != folderId) {
-                    changed = true
-                    pl.copy(parentId = folderId)
+            val target = list.find { it.id == playlistId } ?: return@update list
+            if (target.isFolder || target.parentId == folderId) return@update list
+            val (normalizedList, nextOrder) = normalizeScopeForAppend(
+                list = list,
+                targetParentId = folderId,
+                excludeId = playlistId
+            )
+            changed = true
+            normalizedList.map { pl ->
+                if (pl.id == playlistId && !pl.isFolder) {
+                    pl.copy(parentId = folderId, manualOrder = nextOrder)
                 } else {
                     pl
                 }
@@ -398,6 +520,51 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
         scheduleDebouncedSave()
     }
 
+    override suspend fun reorderPlaylists(orderedIds: List<Long>) {
+        if (orderedIds.isEmpty()) return
+        val orderById = HashMap<Long, Long>(orderedIds.size)
+        var next = 0L
+        orderedIds.forEach { id ->
+            if (!orderById.containsKey(id)) {
+                orderById[id] = next++
+            }
+        }
+        var changed = false
+        _playlists.update { list ->
+            list.map { pl ->
+                val targetOrder = orderById[pl.id]
+                if (targetOrder != null && pl.manualOrder != targetOrder) {
+                    changed = true
+                    pl.copy(manualOrder = targetOrder)
+                } else {
+                    pl
+                }
+            }
+        }
+        if (changed) savePlaylists(allowEmpty = false)
+    }
+
+    override suspend fun reorderPlaylistSongs(playlistId: Long, orderedSongIds: List<Long>) {
+        if (orderedSongIds.isEmpty()) return
+        var changed = false
+        _playlists.update { list ->
+            list.map { pl ->
+                if (pl.id == playlistId && !pl.isFolder) {
+                    val newOrder = applyManualSongOrder(pl.songIds, orderedSongIds)
+                    if (newOrder != pl.songIds) {
+                        changed = true
+                        pl.copy(songIds = newOrder)
+                    } else {
+                        pl
+                    }
+                } else {
+                    pl
+                }
+            }
+        }
+        if (changed) savePlaylists(allowEmpty = false)
+    }
+
     override suspend fun removeSongsFromPlaylist(playlistId: Long, songIds: List<Long>) {
         if (songIds.isEmpty()) return
         val toRemove = songIds.toSet()
@@ -448,6 +615,7 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
             var newId = System.currentTimeMillis()
             while (newId in existing) newId++
             val validParent = original.parentId?.takeIf { pid -> list.any { it.id == pid && it.isFolder } }
+            val (normalizedList, nextOrder) = normalizeScopeForAppend(list, validParent)
             val copy = Playlist(
                 id = newId,
                 name = "${original.name} (Copia)",
@@ -457,10 +625,11 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 isFolder = false,
                 parentId = validParent,
                 songRefs = original.songRefs.toList(),
-                songAddedAt = original.songAddedAt.toMap()
+                songAddedAt = original.songAddedAt.toMap(),
+                manualOrder = nextOrder
             )
             duplicated = true
-            list + copy
+            normalizedList + copy
         }
         if (duplicated) savePlaylists(allowEmpty = false)
     }
@@ -580,7 +749,7 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                     )
                 }
                 imported = toAdd.size
-                if (imported > 0) current + toAdd else current
+                if (imported > 0) appendImportedPlaylistsToRootEnd(current, toAdd) else current
             }
             if (imported > 0) {
                 if (cachedCatalog.isNotEmpty()) {

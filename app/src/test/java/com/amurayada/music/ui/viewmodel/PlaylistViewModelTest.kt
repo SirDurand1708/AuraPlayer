@@ -92,6 +92,27 @@ class PlaylistViewModelTest {
         override suspend fun moveSongToBoundary(playlistId: Long, songId: Long, toTop: Boolean) {}
         override suspend fun moveSongInPlaylistById(playlistId: Long, fromSongId: Long, toSongId: Long) {}
         override suspend fun moveSongInPlaylist(playlistId: Long, fromIndex: Int, toIndex: Int) {}
+        override suspend fun reorderPlaylists(orderedIds: List<Long>) {
+            val orderById = orderedIds.withIndex().associate { it.value to it.index.toLong() }
+            _playlists.update { list ->
+                list.map { pl ->
+                    val order = orderById[pl.id]
+                    if (order != null) pl.copy(manualOrder = order) else pl
+                }
+            }
+        }
+        override suspend fun reorderPlaylistSongs(playlistId: Long, orderedSongIds: List<Long>) {
+            _playlists.update { list ->
+                list.map { pl ->
+                    if (pl.id == playlistId && !pl.isFolder) {
+                        val valid = pl.songIds.toSet()
+                        val ordered = orderedSongIds.distinct().filter { it in valid }
+                        val missing = pl.songIds.filterNot { it in ordered }
+                        pl.copy(songIds = ordered + missing)
+                    } else pl
+                }
+            }
+        }
         override suspend fun updatePlaylistArtworkUri(playlistId: Long, sourceUriString: String?) {}
         override fun exportPlaylistsJson(): String = "[]"
         override suspend fun importPlaylistsJson(jsonText: String): Int = 0
@@ -121,5 +142,23 @@ class PlaylistViewModelTest {
 
         vm.deletePlaylist(id)
         assertTrue(vm.playlists.value.isEmpty())
+    }
+
+    @Test
+    fun `reorderPlaylists and reorderPlaylistSongs update order via view model`() = runTest {
+        val repo = FakePlaylistStoreRepository()
+        val vm = PlaylistViewModel(ManagePlaylistsUseCase(repo))
+
+        vm.createPlaylist("Carpeta", isFolder = true)
+        vm.createPlaylist("Mix", listOf(1L, 2L, 3L))
+        val folderId = vm.playlists.value.first { it.isFolder }.id
+        val mixId = vm.playlists.value.first { !it.isFolder }.id
+
+        vm.reorderPlaylists(listOf(mixId, folderId))
+        assertEquals(0L, vm.playlists.value.first { it.id == mixId }.manualOrder)
+        assertEquals(1L, vm.playlists.value.first { it.id == folderId }.manualOrder)
+
+        vm.reorderPlaylistSongs(mixId, listOf(3L, 1L, 2L))
+        assertEquals(listOf(3L, 1L, 2L), vm.playlists.value.first { it.id == mixId }.songIds)
     }
 }

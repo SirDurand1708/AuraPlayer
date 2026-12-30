@@ -1,9 +1,9 @@
 # Elephant Memory — AuraPlayer
 
-- **last_verified_commit:** `be9fcb1` (`v3.4.0`, `versionCode = 540`)
+- **last_verified_commit:** `05aba61` (`v3.5.0`, `versionCode = 550`)
 - **last_updated:** `2026-12-29`
 - **branch:** `main`
-- **latest_release:** `v3.5.0` (`versionCode = 550`) — Rediseño Descargas B (sin Recientes) + Videos A (Cuadrícula Cinemática) + Cuadrícula Densa 4× opcional (Canciones / Playlists / Carpetas) + Fix orden reciente real (`songAddedAt`)
+- **latest_release:** `v3.6.0` (`versionCode = 560`) — Organización manual explícita, nuevos al final (`manualOrder`), cuadrícula 3×/4×, color de énfasis global WCAG (`buildAuraPalette`) y opacidad/desenfoque de imagen de fondo
 
 ## Invariantes Arquitectónicos
 - `:domain` permanece Kotlin puro (sin imports `android.*`).

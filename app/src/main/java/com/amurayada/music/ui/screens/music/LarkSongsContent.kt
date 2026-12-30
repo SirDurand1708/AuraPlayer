@@ -511,26 +511,28 @@ internal fun SongsListContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 rowSongs.forEach { song ->
-                                    val isCurrent = currentSong?.id == song.id
-                                    val isSelected = selectedIds.contains(song.id)
-                                    SongGridCell(
-                                        song = song,
-                                        isCurrent = isCurrent,
-                                        isPlaying = isCurrent && isPlaying,
-                                        inSelectionMode = inSelectionMode,
-                                        isSelected = isSelected,
-                                        onClick = {
-                                            if (inSelectionMode) {
+                                    androidx.compose.runtime.key(song.id) {
+                                        val isCurrent = currentSong?.id == song.id
+                                        val isSelected = selectedIds.contains(song.id)
+                                        SongGridCell(
+                                            song = song,
+                                            isCurrent = isCurrent,
+                                            isPlaying = isCurrent && isPlaying,
+                                            inSelectionMode = inSelectionMode,
+                                            isSelected = isSelected,
+                                            onClick = {
+                                                if (inSelectionMode) {
+                                                    if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                                } else {
+                                                    onSongClick(song)
+                                                }
+                                            },
+                                            onLongClick = {
                                                 if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
-                                            } else {
-                                                onSongClick(song)
-                                            }
-                                        },
-                                        onLongClick = {
-                                            if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                                 repeat(4 - rowSongs.size) {
                                     Spacer(Modifier.weight(1f))
