@@ -3,6 +3,32 @@ package com.amurayada.music.downloader
 import com.amurayada.music.model.DownloadStatus
 import com.amurayada.music.model.MediaFormat
 import java.io.File
+import java.util.Locale
+
+data class VideoClipRange(
+    val startSec: Long,
+    val endSec: Long
+) {
+    fun isValid(totalDurationSec: Long? = null): Boolean =
+        startSec >= 0L && endSec > startSec && (totalDurationSec == null || endSec <= totalDurationSec)
+
+    fun toYtDlpSectionArg(): String = "*$startSec-$endSec"
+
+    fun toFilenameSuffix(): String =
+        "[${formatClipTimestamp(startSec).replace(':', '-')}_${formatClipTimestamp(endSec).replace(':', '-')}]"
+}
+
+fun formatClipTimestamp(totalSeconds: Long): String {
+    val safe = totalSeconds.coerceAtLeast(0L)
+    val hours = safe / 3600L
+    val minutes = (safe % 3600L) / 60L
+    val seconds = safe % 60L
+    return if (hours > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
 
 /**
  * Modelos de estado, eventos y formateadores de errores/etapas
@@ -36,7 +62,8 @@ data class UniversalDownloadState(
     val status: DownloadStatus = DownloadStatus.FETCHING_METADATA,
     val localFilePath: String? = null,
     val fileSizeBytes: Long = 0L,
-    val errorReason: String? = null
+    val errorReason: String? = null,
+    val clipRange: VideoClipRange? = null
 )
 
 data class UniversalDownloadResult(

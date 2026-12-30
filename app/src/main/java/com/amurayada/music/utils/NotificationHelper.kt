@@ -166,7 +166,8 @@ object NotificationHelper {
         progress: Int,
         speed: String,
         indeterminate: Boolean = false,
-        cancelTaskId: String? = null
+        cancelTaskId: String? = null,
+        cancelAll: Boolean = false
     ): NotificationCompat.Builder {
         createNotificationChannels(context)
         val openPendingIntent = openMainActivityPendingIntent(context, 301)
@@ -188,7 +189,18 @@ object NotificationHelper {
             .setSilent(true)
             .setContentIntent(openPendingIntent)
 
-        if (!cancelTaskId.isNullOrBlank()) {
+        if (cancelAll) {
+            val cancelAllIntent = Intent(context, com.amurayada.music.service.DownloadActionReceiver::class.java).apply {
+                action = com.amurayada.music.service.DownloadActionReceiver.ACTION_CANCEL_ALL
+            }
+            val cancelAllPendingIntent = PendingIntent.getBroadcast(
+                context,
+                302,
+                cancelAllIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancelar todas", cancelAllPendingIntent)
+        } else if (!cancelTaskId.isNullOrBlank()) {
             val cancelIntent = Intent(context, MediaDownloadService::class.java).apply {
                 action = MediaDownloadService.ACTION_CANCEL_DOWNLOAD
                 putExtra(MediaDownloadService.EXTRA_TASK_ID, cancelTaskId)
@@ -315,7 +327,7 @@ object NotificationHelper {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 }
                 val playPendingIntent = PendingIntent.getActivity(
-                    context, notifId + 1, playIntent,
+                    context, notifId * 10 + 1, playIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 builder.setContentIntent(playPendingIntent)
@@ -331,14 +343,14 @@ object NotificationHelper {
                     "Compartir ${item.title}"
                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 val sharePendingIntent = PendingIntent.getActivity(
-                    context, notifId + 2, shareIntent,
+                    context, notifId * 10 + 2, shareIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 builder.addAction(android.R.drawable.ic_menu_share, "Compartir", sharePendingIntent)
 
             } catch (_: Exception) {}
         } else {
-            builder.setContentIntent(openMainActivityPendingIntent(context, notifId + 3))
+            builder.setContentIntent(openMainActivityPendingIntent(context, notifId * 10 + 3))
         }
 
         manager.notify(notifId, builder.build())
@@ -395,7 +407,7 @@ object NotificationHelper {
             .setStyle(NotificationCompat.BigTextStyle().bigText(shortReason))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
-            .setContentIntent(openMainActivityPendingIntent(context, notifId + 4))
+            .setContentIntent(openMainActivityPendingIntent(context, notifId * 10 + 4))
 
         if (item.url.isNotBlank()) {
             val retryIntent = Intent(context, MediaDownloadService::class.java).apply {
@@ -406,20 +418,40 @@ object NotificationHelper {
             val retryPendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 PendingIntent.getForegroundService(
                     context,
-                    notifId + 5,
+                    notifId * 10 + 5,
                     retryIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             } else {
                 PendingIntent.getService(
                     context,
-                    notifId + 5,
+                    notifId * 10 + 5,
                     retryIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             }
             builder.addAction(android.R.drawable.ic_popup_sync, "Reintentar", retryPendingIntent)
         }
+
+        val safeErrorReason = (item.errorReason ?: shortReason).take(3000)
+        val errorReport = buildString {
+            appendLine("Aura Player v${com.amurayada.music.BuildConfig.VERSION_NAME}")
+            if (item.title.isNotBlank()) appendLine("Título: ${item.title}")
+            appendLine("URL: ${item.url}")
+            appendLine("Formato: ${item.format.name}")
+            appendLine("Error: $safeErrorReason")
+        }.trim()
+        val copyErrorIntent = Intent(context, com.amurayada.music.service.DownloadActionReceiver::class.java).apply {
+            action = com.amurayada.music.service.DownloadActionReceiver.ACTION_COPY_ERROR
+            putExtra(com.amurayada.music.service.DownloadActionReceiver.EXTRA_ERROR_REPORT, errorReport)
+        }
+        val copyErrorPendingIntent = PendingIntent.getBroadcast(
+            context,
+            notifId * 10 + 6,
+            copyErrorIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        builder.addAction(android.R.drawable.ic_menu_edit, "Copiar error", copyErrorPendingIntent)
 
         manager.notify(notifId, builder.build())
     }
@@ -435,7 +467,7 @@ object NotificationHelper {
         createNotificationChannels(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = Intent(context, com.amurayada.music.QuickDownloadActivity::class.java).apply {
             action = Intent.ACTION_SEND
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, detectedUrl)
@@ -446,20 +478,20 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Acción: MP3
-        val mp3Intent = Intent(context, MediaDownloadService::class.java).apply {
+        // Acción: M4A HQ (audio por defecto)
+        val audioIntent = Intent(context, MediaDownloadService::class.java).apply {
             action = MediaDownloadService.ACTION_START_DOWNLOAD
             putExtra(MediaDownloadService.EXTRA_URL, detectedUrl)
-            putExtra(MediaDownloadService.EXTRA_FORMAT, MediaFormat.MP3_320.name)
+            putExtra(MediaDownloadService.EXTRA_FORMAT, MediaFormat.M4A.name)
         }
-        val mp3PendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val audioPendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PendingIntent.getForegroundService(
-                context, 102, mp3Intent,
+                context, 102, audioIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         } else {
             PendingIntent.getService(
-                context, 102, mp3Intent,
+                context, 102, audioIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
@@ -495,7 +527,7 @@ object NotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openPendingIntent)
-            .addAction(0, "🎵 MP3 320k", mp3PendingIntent)
+            .addAction(0, "🎵 M4A HQ", audioPendingIntent)
             .addAction(0, "🎬 MP4 1080p", mp4PendingIntent)
 
         manager.notify(CLIPBOARD_NOTIFICATION_ID, builder.build())

@@ -65,6 +65,24 @@ class SettingsViewModel @Inject constructor(
     private val _clipboardMonitorEnabled = MutableStateFlow(preferencesRepository.getClipboardMonitorEnabled())
     val clipboardMonitorEnabled: StateFlow<Boolean> = _clipboardMonitorEnabled.asStateFlow()
 
+    private val _allowCellularDownload = MutableStateFlow(preferencesRepository.getAllowCellularDownload())
+    val allowCellularDownload: StateFlow<Boolean> = _allowCellularDownload.asStateFlow()
+
+    private val _preferH264VideoCodec = MutableStateFlow(preferencesRepository.getPreferH264VideoCodec())
+    val preferH264VideoCodec: StateFlow<Boolean> = _preferH264VideoCodec.asStateFlow()
+
+    private val _sponsorBlockEnabled = MutableStateFlow(preferencesRepository.getSponsorBlockEnabled())
+    val sponsorBlockEnabled: StateFlow<Boolean> = _sponsorBlockEnabled.asStateFlow()
+
+    private val _downloadSubtitlesEnabled = MutableStateFlow(preferencesRepository.getDownloadSubtitlesEnabled())
+    val downloadSubtitlesEnabled: StateFlow<Boolean> = _downloadSubtitlesEnabled.asStateFlow()
+
+    private val _subtitleLanguages = MutableStateFlow(preferencesRepository.getSubtitleLanguages())
+    val subtitleLanguages: StateFlow<String> = _subtitleLanguages.asStateFlow()
+
+    private val _embedSubtitles = MutableStateFlow(preferencesRepository.getEmbedSubtitles())
+    val embedSubtitles: StateFlow<Boolean> = _embedSubtitles.asStateFlow()
+
     // --- Personalización Visual ---
 
     private val _customPrimaryColor = MutableStateFlow(preferencesRepository.getCustomPrimaryColor())
@@ -339,6 +357,41 @@ class SettingsViewModel @Inject constructor(
     fun setClipboardMonitorEnabled(enabled: Boolean) {
         _clipboardMonitorEnabled.value = enabled
         preferencesRepository.setClipboardMonitorEnabled(enabled)
+    }
+
+    fun setAllowCellularDownload(enabled: Boolean) {
+        _allowCellularDownload.value = enabled
+        preferencesRepository.setAllowCellularDownload(enabled)
+    }
+
+    fun refreshAllowCellularDownload() {
+        _allowCellularDownload.value = preferencesRepository.getAllowCellularDownload()
+    }
+
+    fun setPreferH264VideoCodec(enabled: Boolean) {
+        _preferH264VideoCodec.value = enabled
+        preferencesRepository.setPreferH264VideoCodec(enabled)
+    }
+
+    fun setSponsorBlockEnabled(enabled: Boolean) {
+        _sponsorBlockEnabled.value = enabled
+        preferencesRepository.setSponsorBlockEnabled(enabled)
+    }
+
+    fun setDownloadSubtitlesEnabled(enabled: Boolean) {
+        _downloadSubtitlesEnabled.value = enabled
+        preferencesRepository.setDownloadSubtitlesEnabled(enabled)
+    }
+
+    fun setSubtitleLanguages(languages: String) {
+        val value = languages.ifBlank { "es.*,en.*,.*-orig" }
+        _subtitleLanguages.value = value
+        preferencesRepository.setSubtitleLanguages(value)
+    }
+
+    fun setEmbedSubtitles(enabled: Boolean) {
+        _embedSubtitles.value = enabled
+        preferencesRepository.setEmbedSubtitles(enabled)
     }
 
     fun findDuplicateVideos(onResult: (List<DownloadItem>) -> Unit) {

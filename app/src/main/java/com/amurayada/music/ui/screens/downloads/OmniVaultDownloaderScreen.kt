@@ -59,6 +59,12 @@ fun OmniVaultDownloaderScreen(
     // Elevados fuera de LazyColumn para sobrevivir al reciclaje durante scroll
     val authManager = remember { com.amurayada.music.data.auth.YouTubeAuthManager.getInstance(context) }
     val isYtLoggedIn by authManager.isLoggedInFlow.collectAsState()
+    val omniPrefs = remember { context.getSharedPreferences("omnivault_prefs", Context.MODE_PRIVATE) }
+    var allowCellularDownload by remember {
+        mutableStateOf(omniPrefs.getBoolean("allow_cellular_download", false))
+    }
+    var pendingMeteredAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var errorReportTarget by remember { mutableStateOf<UniversalDownloadState?>(null) }
     var showYtSessionDialog by remember { mutableStateOf(false) }
     var showYtPlaylistsSheet by remember { mutableStateOf(false) }
     val ytPlaylistsState by downloadViewModel.ytPlaylistsState.collectAsState()
@@ -74,17 +80,30 @@ fun OmniVaultDownloaderScreen(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-                isIgnoringBatteryOptimizations = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+            if (event == Lifecycle.Event.ON_RESUME) {
+                allowCellularDownload = omniPrefs.getBoolean("allow_cellular_download", false)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    isIgnoringBatteryOptimizations = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    val runWithNetworkGuard: (() -> Unit) -> Unit = { action ->
+        val allowed = omniPrefs.getBoolean("allow_cellular_download", allowCellularDownload)
+        if (!allowed && com.amurayada.music.ui.components.isActiveNetworkMetered(context)) {
+            pendingMeteredAction = action
+        } else {
+            action()
+        }
+    }
     val urlInput by downloadViewModel.urlInput.collectAsState()
     val selectedFormat by downloadViewModel.selectedFormat.collectAsState()
     val mediaPreview by downloadViewModel.mediaPreview.collectAsState()
+    val clipRange by downloadViewModel.clipRange.collectAsState()
     val isAnalyzing by downloadViewModel.isAnalyzing.collectAsState()
     val analyzeTimeoutMessage by downloadViewModel.analyzeTimeoutMessage.collectAsState()
     val universalDownloadStates by downloadViewModel.universalDownloadStates.collectAsState()
@@ -303,13 +322,15 @@ fun OmniVaultDownloaderScreen(
                             },
                             onDownloadMissing = { urls ->
                                 val targetFormat = if (selectedFormat.isAudio) selectedFormat else MediaFormat.M4A
-                                downloadViewModel.enqueueBatch(
-                                    urls = urls,
-                                    format = targetFormat,
-                                    skipDuplicates = true
-                                ) {
-                                    showYtPlaylistsSheet = false
-                                    downloadViewModel.clearYtPlaylistTracks()
+                                runWithNetworkGuard {
+                                    downloadViewModel.enqueueBatch(
+                                        urls = urls,
+                                        format = targetFormat,
+                                        skipDuplicates = true
+                                    ) {
+                                        showYtPlaylistsSheet = false
+                                        downloadViewModel.clearYtPlaylistTracks()
+                                    }
                                 }
                             },
                             onDismiss = {
@@ -517,6 +538,9 @@ fun OmniVaultDownloaderScreen(
                         OutlinedTextField(
                             value = urlInput,
                             onValueChange = {
+                                if (downloadViewModel.urlInput.value != it) {
+                                    downloadViewModel.clipRange.value = null
+                                }
                                 downloadViewModel.urlInput.value = it
                                 val multi = com.amurayada.music.utils.UrlUtils.extractAllUrlsFromText(it)
                                 if (multi.size > 1) {
@@ -553,6 +577,7 @@ fun OmniVaultDownloaderScreen(
                                                 downloadViewModel.abortAnalysis()
                                                 downloadViewModel.urlInput.value = ""
                                                 downloadViewModel.mediaPreview.value = null
+                                                downloadViewModel.clipRange.value = null
                                                 downloadViewModel.batchUrls.value = emptyList()
                                             },
                                             modifier = Modifier.size(32.dp)
@@ -571,6 +596,7 @@ fun OmniVaultDownloaderScreen(
                                             if (clipText.isNotBlank()) {
                                                 if (downloadViewModel.urlInput.value != clipText) {
                                                     downloadViewModel.mediaPreview.value = null
+                                                    downloadViewModel.clipRange.value = null
                                                 }
                                                 downloadViewModel.urlInput.value = clipText
                                                 downloadViewModel.analyzeUrl(clipText)
@@ -689,6 +715,7 @@ fun OmniVaultDownloaderScreen(
                                 val freshClip = readClipboardUrl().ifBlank { clipUrl }
                                 if (downloadViewModel.urlInput.value != freshClip) {
                                     downloadViewModel.mediaPreview.value = null
+                                    downloadViewModel.clipRange.value = null
                                 }
                                 downloadViewModel.urlInput.value = freshClip
                                 downloadViewModel.analyzeUrl(freshClip)
@@ -785,6 +812,8 @@ fun OmniVaultDownloaderScreen(
             darkOnAccent = darkOnAccent,
             downloadViewModel = downloadViewModel,
             mediaPreview = mediaPreview,
+            clipRange = clipRange,
+            onClipRangeChange = { downloadViewModel.clipRange.value = it },
             isAudioFormatTab = isAudioFormatTab,
             onAudioFormatTabChange = { isAudioFormatTab = it },
             selectedFormat = selectedFormat,
@@ -793,6 +822,7 @@ fun OmniVaultDownloaderScreen(
             activeDownloadList = activeDownloadList,
             pausedDownloadList = pausedDownloadList,
             failedDownloadList = failedDownloadList,
+            onBeforeStartDownload = runWithNetworkGuard,
             onNavigateToCompletedTab = { selectedDownloadTab = 1 }
         )
         } else {
@@ -812,6 +842,8 @@ fun OmniVaultDownloaderScreen(
             onCompletedFilterChange = { completedFilter = it },
             completedSearchQuery = completedSearchQuery,
             onCompletedSearchQueryChange = { completedSearchQuery = it },
+            onBeforeStartDownload = runWithNetworkGuard,
+            onShowErrorReport = { errorReportTarget = it },
             onPlayMedia = onPlayMedia
         )
         }
@@ -824,6 +856,45 @@ fun OmniVaultDownloaderScreen(
         playlistEntries = playlistEntries,
         selectedFormat = selectedFormat,
         accentColor = accentColor,
+        onBeforeStartDownload = runWithNetworkGuard,
         onDownloadStarted = { selectedDownloadTab = 1 }
     )
+
+    if (pendingMeteredAction != null) {
+        com.amurayada.music.ui.components.MeteredNetworkDialog(
+            onAllowOnce = {
+                val action = pendingMeteredAction
+                pendingMeteredAction = null
+                action?.invoke()
+            },
+            onAllowAlways = {
+                omniPrefs.edit().putBoolean("allow_cellular_download", true).apply()
+                allowCellularDownload = true
+                val action = pendingMeteredAction
+                pendingMeteredAction = null
+                action?.invoke()
+            },
+            onDismiss = {
+                pendingMeteredAction = null
+            }
+        )
+    }
+
+    errorReportTarget?.let { failedState ->
+        DownloadErrorReportDialog(
+            state = failedState,
+            onRetry = {
+                runWithNetworkGuard {
+                    downloadViewModel.cancelOmniDownload(failedState.processId)
+                    downloadViewModel.startUniversalDownload(
+                        url = failedState.url,
+                        format = failedState.format,
+                        useExplicitClipRange = true,
+                        explicitClipRange = failedState.clipRange
+                    )
+                }
+            },
+            onDismiss = { errorReportTarget = null }
+        )
+    }
 }

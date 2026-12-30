@@ -18,6 +18,12 @@ class FakePreferencesRepository : PreferencesRepository {
     var storedIsCanvasEnabled: Boolean = false
     var storedFilterShortAudio: Boolean = true
     var storedClipboardMonitorEnabled: Boolean = true
+    var storedAllowCellularDownload: Boolean = false
+    var storedPreferH264VideoCodec: Boolean = false
+    var storedSponsorBlockEnabled: Boolean = false
+    var storedDownloadSubtitlesEnabled: Boolean = false
+    var storedSubtitleLanguages: String = "es.*,en.*,.*-orig"
+    var storedEmbedSubtitles: Boolean = true
     var storedSearchHistory: List<String> = emptyList()
     val storedPlaylistSorts = mutableMapOf<Long, String>()
     var storedSongsGridView: Boolean = false
@@ -88,6 +94,18 @@ class FakePreferencesRepository : PreferencesRepository {
     }
     override fun getClipboardMonitorEnabled() = storedClipboardMonitorEnabled
     override fun setClipboardMonitorEnabled(enabled: Boolean) { storedClipboardMonitorEnabled = enabled }
+    override fun getAllowCellularDownload() = storedAllowCellularDownload
+    override fun setAllowCellularDownload(enabled: Boolean) { storedAllowCellularDownload = enabled }
+    override fun getPreferH264VideoCodec() = storedPreferH264VideoCodec
+    override fun setPreferH264VideoCodec(enabled: Boolean) { storedPreferH264VideoCodec = enabled }
+    override fun getSponsorBlockEnabled() = storedSponsorBlockEnabled
+    override fun setSponsorBlockEnabled(enabled: Boolean) { storedSponsorBlockEnabled = enabled }
+    override fun getDownloadSubtitlesEnabled() = storedDownloadSubtitlesEnabled
+    override fun setDownloadSubtitlesEnabled(enabled: Boolean) { storedDownloadSubtitlesEnabled = enabled }
+    override fun getSubtitleLanguages() = storedSubtitleLanguages
+    override fun setSubtitleLanguages(languages: String) { storedSubtitleLanguages = languages.ifBlank { "es.*,en.*,.*-orig" } }
+    override fun getEmbedSubtitles() = storedEmbedSubtitles
+    override fun setEmbedSubtitles(enabled: Boolean) { storedEmbedSubtitles = enabled }
     override fun getMusicSearchHistory() = storedSearchHistory
     override fun saveMusicSearchQuery(query: String): List<String> {
         val clean = query.trim()

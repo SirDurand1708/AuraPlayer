@@ -13,6 +13,7 @@ import com.amurayada.music.downloader.MediaPreview
 import com.amurayada.music.downloader.UniversalDownloadEngine
 import com.amurayada.music.downloader.UniversalDownloadState
 import com.amurayada.music.downloader.UniversalMediaMetadata
+import com.amurayada.music.downloader.VideoClipRange
 import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.model.DownloadStatus
 import com.amurayada.music.model.MediaFormat
@@ -174,6 +175,7 @@ class DownloadViewModel @Inject constructor(
     val urlInput = MutableStateFlow("")
     val selectedFormat = MutableStateFlow(MediaFormat.M4A)
     val mediaPreview = MutableStateFlow<MediaPreview?>(null)
+    val clipRange = MutableStateFlow<VideoClipRange?>(null)
     val isAnalyzing = MutableStateFlow(false)
     val analyzeTimeoutMessage = MutableStateFlow<String?>(null)
     val batchUrls = MutableStateFlow<List<String>>(emptyList())
@@ -333,6 +335,7 @@ class DownloadViewModel @Inject constructor(
         activeAnalyzeProcessId = null
         analyzeTimeoutMessage.value = null
         hybridPlaylistPromptUrl.value = null
+        clipRange.value = null
 
         val allExtracted = com.amurayada.music.utils.UrlUtils.extractAllUrlsFromText(trimmed)
         if (allExtracted.size > 1) {
@@ -509,32 +512,50 @@ class DownloadViewModel @Inject constructor(
         url: String,
         format: MediaFormat,
         forceDuplicate: Boolean = false,
+        useExplicitClipRange: Boolean = false,
+        explicitClipRange: VideoClipRange? = null,
         onDispatched: () -> Unit = {}
     ) {
         val trimmed = url.trim()
         if (trimmed.isBlank()) return
+        val activeClipRange = if (useExplicitClipRange) {
+            explicitClipRange?.takeIf { it.isValid() }
+        } else {
+            clipRange.value?.takeIf { it.isValid() }
+        }
 
         viewModelScope.launch {
-            if (!forceDuplicate && withContext(Dispatchers.IO) { universalEngine.isAlreadyDownloaded(trimmed, !format.isAudio) }) {
+            if (!forceDuplicate && withContext(Dispatchers.IO) {
+                    universalEngine.isAlreadyDownloaded(trimmed, !format.isAudio, activeClipRange)
+                }
+            ) {
                 duplicateWarning.value = trimmed to format
                 return@launch
             }
-            dispatchSingleDownload(trimmed, format)
+            dispatchSingleDownload(trimmed, format, activeClipRange, clearDraft = !useExplicitClipRange)
             onDispatched()
         }
     }
 
-    private fun dispatchSingleDownload(trimmed: String, format: MediaFormat) {
+    private fun dispatchSingleDownload(
+        trimmed: String,
+        format: MediaFormat,
+        activeClipRange: VideoClipRange? = null,
+        clearDraft: Boolean = true
+    ) {
         lastQueuedUrl.value = trimmed
         com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
 
-        if (!MediaDownloadService.startDownload(getApplication(), trimmed, format)) {
-            universalEngine.enqueueDownload(trimmed, format)
+        if (!MediaDownloadService.startDownload(getApplication(), trimmed, format, clipRange = activeClipRange)) {
+            universalEngine.enqueueDownload(trimmed, format, clipRange = activeClipRange)
         }
 
-        urlInput.value = ""
-        mediaPreview.value = null
-        batchUrls.value = emptyList()
+        if (clearDraft) {
+            urlInput.value = ""
+            mediaPreview.value = null
+            clipRange.value = null
+            batchUrls.value = emptyList()
+        }
     }
 
     fun enqueueBatch(
@@ -579,6 +600,7 @@ class DownloadViewModel @Inject constructor(
             }
             urlInput.value = ""
             mediaPreview.value = null
+            clipRange.value = null
             batchUrls.value = emptyList()
             playlistEntries.value = emptyList()
             batchFeedbackMessage.value = buildString {
@@ -600,8 +622,8 @@ class DownloadViewModel @Inject constructor(
             com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
             for (item in targets) {
                 withContext(Dispatchers.IO) { universalEngine.removePersistedQueueItem(item.processId) }
-                if (!MediaDownloadService.startDownload(getApplication(), item.url, item.format)) {
-                    universalEngine.enqueueDownload(item.url, item.format)
+                if (!MediaDownloadService.startDownload(getApplication(), item.url, item.format, clipRange = item.clipRange)) {
+                    universalEngine.enqueueDownload(item.url, item.format, clipRange = item.clipRange)
                 }
             }
         }

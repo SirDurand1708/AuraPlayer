@@ -1,6 +1,8 @@
 package com.amurayada.music.downloader
 
 import android.content.Context
+import android.media.MediaCodecList
+import android.os.Build
 import com.amurayada.music.data.auth.YouTubeAuthManager
 import com.amurayada.music.model.MediaFormat
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -12,6 +14,55 @@ import java.io.File
  */
 internal object YtDlpRequestBuilder {
 
+    private const val PREFS_OMNIVAULT = "omnivault_prefs"
+    private const val KEY_AV1_HW_ACCEL_CACHED = "av1_hw_accel_cached"
+    internal const val DEFAULT_SUBTITLE_LANGUAGES = "es.*,en.*,.*-orig"
+
+    fun isAv1HardwareAccelerated(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_OMNIVAULT, Context.MODE_PRIVATE)
+        if (prefs.contains(KEY_AV1_HW_ACCEL_CACHED)) {
+            return prefs.getBoolean(KEY_AV1_HW_ACCEL_CACHED, false)
+        }
+        var succeeded = false
+        val supported = try {
+            val detected = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                !info.isEncoder &&
+                    info.isHardwareAccelerated &&
+                    info.supportedTypes.any { type -> type.equals("video/av01", ignoreCase = true) }
+            }
+            succeeded = true
+            detected
+        } catch (_: Exception) {
+            false
+        }
+        if (succeeded) {
+            prefs.edit().putBoolean(KEY_AV1_HW_ACCEL_CACHED, supported).apply()
+        }
+        return supported
+    }
+
+    internal fun buildVideoFormatSortArg(preferH264: Boolean, hasHwAv1: Boolean): String = when {
+        preferH264 -> "proto,vcodec:h264,ext,res,fps,br"
+        hasHwAv1 -> "res,fps,br,vcodec:av01"
+        else -> "res,fps,br,vcodec:vp9"
+    }
+
+    internal fun isSponsorBlockError(message: String?): Boolean {
+        if (message.isNullOrBlank()) return false
+        return message.contains("Unable to communicate with SponsorBlock API", ignoreCase = true) ||
+            message.contains("SponsorBlock", ignoreCase = true)
+    }
+
+    internal fun sanitizeSubtitleLangs(raw: String): String {
+        val cleaned = raw
+            .replace(Regex("[\\u0000-\\u001F\\u007F\\s]+"), "")
+            .split(',')
+            .filter { it.isNotEmpty() && !it.startsWith("-") }
+            .joinToString(",")
+        return cleaned.ifBlank { DEFAULT_SUBTITLE_LANGUAGES }
+    }
+
     fun buildDownloadRequest(
         appContext: Context,
         cleanUrl: String,
@@ -20,23 +71,57 @@ internal object YtDlpRequestBuilder {
         outTemplate: String,
         useCookies: Boolean,
         playerClient: String,
-        activeProcessCount: Int
+        activeProcessCount: Int,
+        preferH264: Boolean = false,
+        sponsorBlockEnabled: Boolean = false,
+        clipRange: VideoClipRange? = null,
+        downloadSubtitles: Boolean = false,
+        subtitleLanguages: String = DEFAULT_SUBTITLE_LANGUAGES,
+        embedSubtitles: Boolean = true,
+        multiSiteCookiesFile: File? = null,
+        webViewUserAgent: String? = null
     ): YoutubeDLRequest = YoutubeDLRequest(cleanUrl).apply {
+        val hasValidClip = clipRange != null && clipRange.isValid()
+        val shouldDownloadSubs = !format.isAudio && downloadSubtitles
+        val extractorArgs = if (shouldDownloadSubs) {
+            "youtube:player_client=$playerClient;skip=translated_subs"
+        } else {
+            "youtube:player_client=$playerClient"
+        }
+
         addOption("--no-playlist")
         addOption("--no-mtime")
         addOption("--no-update")
         addOption("--concurrent-fragments", 8)
         addOption("--buffer-size", "256K")
         addOption("--http-chunk-size", "10M")
-        addOption("--extractor-args", "youtube:player_client=$playerClient")
+        addOption("--extractor-args", extractorArgs)
         addOption("--retries", 3)
         addOption("--fragment-retries", 3)
         addOption("--socket-timeout", 15)
         addOption("-P", tempCacheDir.absolutePath)
         addOption("-o", outTemplate)
 
+        if (sponsorBlockEnabled) {
+            addOption("--sponsorblock-remove", "default")
+        }
+
+        if (clipRange != null && clipRange.isValid()) {
+            addOption("--download-sections", clipRange.toYtDlpSectionArg())
+        }
+
+        if (shouldDownloadSubs) {
+            addOption("--write-subs")
+            addOption("--write-auto-subs")
+            addOption("--sub-langs", sanitizeSubtitleLangs(subtitleLanguages))
+            if (embedSubtitles) {
+                addOption("--convert-subs", "srt")
+                addOption("--embed-subs")
+            }
+        }
+
         val hasAria2c = File(appContext.applicationInfo.nativeLibraryDir, "libaria2c.so").exists()
-        if (hasAria2c) {
+        if (hasAria2c && !hasValidClip) {
             val connCount = if (activeProcessCount > 1) 4 else 8
             addOption("--downloader", "aria2c")
             addOption(
@@ -45,10 +130,25 @@ internal object YtDlpRequestBuilder {
             )
         }
 
-        if (useCookies) {
+        if (multiSiteCookiesFile != null && multiSiteCookiesFile.exists() && multiSiteCookiesFile.length() > 0L) {
+            addOption("--cookies", multiSiteCookiesFile.absolutePath)
+            val ua = webViewUserAgent?.trim()
+            if (!ua.isNullOrEmpty()) {
+                addOption("--add-header", "User-Agent:$ua")
+            }
+        } else if (useCookies) {
             writeAuthCookiesIfAvailable(appContext, tempCacheDir)?.let { cookieFile ->
                 addOption("--cookies", cookieFile.absolutePath)
             }
+        }
+
+        val sortArg = if (!format.isAudio) {
+            buildVideoFormatSortArg(
+                preferH264 = preferH264,
+                hasHwAv1 = if (preferH264) false else isAv1HardwareAccelerated(appContext)
+            )
+        } else {
+            ""
         }
 
         when (format) {
@@ -66,7 +166,7 @@ internal object YtDlpRequestBuilder {
             }
             MediaFormat.MP4_MAX -> {
                 addOption("-f", "bestvideo+bestaudio[ext=m4a]/bestvideo+bestaudio/best")
-                addOption("-S", "res,fps,br")
+                addOption("-S", sortArg)
                 addOption("--merge-output-format", "mp4")
                 addOption("--add-metadata")
             }
@@ -75,7 +175,7 @@ internal object YtDlpRequestBuilder {
                     "-f",
                     "bestvideo[height<=1080]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
                 )
-                addOption("-S", "res,fps,br")
+                addOption("-S", sortArg)
                 addOption("--merge-output-format", "mp4")
                 addOption("--add-metadata")
             }
@@ -84,7 +184,7 @@ internal object YtDlpRequestBuilder {
                     "-f",
                     "bestvideo[height<=720]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best"
                 )
-                addOption("-S", "res,fps,br")
+                addOption("-S", sortArg)
                 addOption("--merge-output-format", "mp4")
                 addOption("--add-metadata")
             }
@@ -93,7 +193,7 @@ internal object YtDlpRequestBuilder {
                     "-f",
                     "bestvideo[height<=480]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best"
                 )
-                addOption("-S", "res,fps,br")
+                addOption("-S", sortArg)
                 addOption("--merge-output-format", "mp4")
                 addOption("--add-metadata")
             }
@@ -122,11 +222,16 @@ internal object YtDlpRequestBuilder {
             ?.filter { file ->
                 file.isFile &&
                     file.name != "cookies.txt" &&
+                    file.name != "site_cookies.txt" &&
                     !file.name.endsWith(".part", ignoreCase = true) &&
                     !file.name.endsWith(".ytdl", ignoreCase = true) &&
                     !file.name.endsWith(".webp", ignoreCase = true) &&
                     !file.name.endsWith(".jpg", ignoreCase = true) &&
                     !file.name.endsWith(".png", ignoreCase = true) &&
+                    !file.name.endsWith(".vtt", ignoreCase = true) &&
+                    !file.name.endsWith(".srt", ignoreCase = true) &&
+                    !file.name.endsWith(".ass", ignoreCase = true) &&
+                    !file.name.endsWith(".ttml", ignoreCase = true) &&
                     file.length() > 0L
             }
             ?.maxByOrNull { it.length() }

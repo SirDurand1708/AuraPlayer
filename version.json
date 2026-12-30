@@ -1,14 +1,14 @@
 {
-  "version": "3.6.0",
-  "version_code": 560,
-  "release_date": "2026-12-29",
-  "title": "Aura Player v3.6.0 — Organización Manual, Cuadrícula 3×/4× y Personalización Global",
-  "changelog": "✨ v3.6.0: Nuevo modo explícito de organización manual (diálogo previo, asas de arrastre en modo lista temporal y barra fijada Guardar/Cancelar) en carpetas/playlists raíz, subplaylists dentro de carpetas y canciones dentro de playlists, con mezcla libre de carpetas y playlists sueltas en raíz. Orden por defecto 'Orden añadido / Manual' (nuevos elementos siempre al final) manteniendo 'Más recientes primero', A-Z, Z-A y Más canciones. Cuadrícula de 3 columnas para playlists/subplaylists y 4 columnas para canciones. Color de énfasis global con contraste WCAG AA real (buildAuraPalette) aplicado a toda la app incluyendo barra inferior, descargas, reproductor y MiniPlayer. Personalización mejorada con sliders de Opacidad (10%–90%) y Desenfoque (0–25 dp, Android 12+) y vista previa en vivo.",
+  "version": "3.7.0",
+  "version_code": 570,
+  "release_date": "2026-12-30",
+  "title": "Aura Player v3.7.0 — Descargador Pro (Hoja Rápida, Clips, Subtítulos y Cookies)",
+  "changelog": "🚀 v3.7.0 (Seal Etapa 1 + Etapa 2): Hoja rápida flotante al compartir enlaces (QuickDownloadActivity) para descargar desde YouTube, TikTok o Instagram sin salir de la app; recorte cuadrado 1:1 automático de carátulas YouTube; actualizador de yt-dlp en 1 clic (Stable/Nightly); protección de datos móviles (MeteredNetworkDialog); preferencia de códec H.264/AV1/VP9; SponsorBlock opcional tolerante a fallos; reporte de error copiable y 'Cancelar todas' vía BroadcastReceiver seguro en Android 15/16; recorte de tramos MM:SS (--download-sections) con diálogo exacto; subtítulos opcionales descargables o incrustados (--convert-subs srt); y cookies multi-sitio cifradas en WebView (Instagram, TikTok, Facebook, X / Twitter).",
   "android": {
-    "version": "3.6.0",
-    "version_code": 560,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.6.0/AuraPlayer-v3.6.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.6.0/AuraPlayer-v3.6.0-universal.apk",
+    "version": "3.7.0",
+    "version_code": 570,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.7.0/AuraPlayer-v3.7.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.7.0/AuraPlayer-v3.7.0-universal.apk",
     "min_version_code": 201
   }
 }

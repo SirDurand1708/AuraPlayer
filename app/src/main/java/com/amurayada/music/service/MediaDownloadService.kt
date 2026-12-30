@@ -10,6 +10,7 @@ import android.os.PowerManager
 import com.amurayada.music.downloader.DownloadEvent
 import com.amurayada.music.downloader.UniversalDownloadEngine
 import com.amurayada.music.downloader.UniversalDownloadState
+import com.amurayada.music.downloader.VideoClipRange
 import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.model.DownloadStatus
 import com.amurayada.music.model.MediaFormat
@@ -39,6 +40,8 @@ class MediaDownloadService : Service() {
         const val EXTRA_FORMAT = "extra_format"
         const val EXTRA_TASK_ID = "extra_task_id"
         const val EXTRA_PROCESS_ID = "extra_process_id"
+        const val EXTRA_CLIP_START_SEC = "extra_clip_start_sec"
+        const val EXTRA_CLIP_END_SEC = "extra_clip_end_sec"
 
         const val FOREGROUND_SERVICE_NOTIF_ID = 4001
         private const val WAKELOCK_TAG = "OmniVault:MediaDownloadWakeLock"
@@ -51,7 +54,8 @@ class MediaDownloadService : Service() {
             context: Context,
             url: String,
             format: MediaFormat,
-            processId: String? = null
+            processId: String? = null,
+            clipRange: VideoClipRange? = null
         ): Boolean {
             NotificationHelper.createNotificationChannels(context)
             val intent = Intent(context, MediaDownloadService::class.java).apply {
@@ -60,6 +64,10 @@ class MediaDownloadService : Service() {
                 putExtra(EXTRA_FORMAT, format.name)
                 if (processId != null) {
                     putExtra(EXTRA_PROCESS_ID, processId)
+                }
+                if (clipRange != null && clipRange.isValid()) {
+                    putExtra(EXTRA_CLIP_START_SEC, clipRange.startSec)
+                    putExtra(EXTRA_CLIP_END_SEC, clipRange.endSec)
                 }
             }
             return try {
@@ -102,7 +110,10 @@ class MediaDownloadService : Service() {
 
         try {
             val initialNotif = NotificationHelper.buildForegroundServiceNotification(this).build()
-            promoteToForeground(initialNotif)
+            if (!promoteToForeground(initialNotif)) {
+                stopSelf()
+                return
+            }
         } catch (e: Exception) {
             com.amurayada.music.utils.AuraLogger.e("MediaDownloadService", "Error posting initial notification", e)
             stopSelf()
@@ -140,7 +151,8 @@ class MediaDownloadService : Service() {
                         progress = progressInt,
                         speed = current.speedText,
                         indeterminate = isIndeterminate,
-                        cancelTaskId = if (active.size == 1) current.processId else null
+                        cancelTaskId = if (active.size == 1) current.processId else null,
+                        cancelAll = active.size > 1
                     ).build()
                     promoteToForeground(notif)
                 } else if (hasObservedActiveDownload) {
@@ -193,11 +205,19 @@ class MediaDownloadService : Service() {
                 val formatKey = intent.getStringExtra(EXTRA_FORMAT) ?: MediaFormat.M4A.name
                 val format = MediaFormat.fromKey(formatKey)
                 val processId = intent.getStringExtra(EXTRA_PROCESS_ID)
+                val clipRange = if (intent.hasExtra(EXTRA_CLIP_START_SEC) && intent.hasExtra(EXTRA_CLIP_END_SEC)) {
+                    VideoClipRange(
+                        startSec = intent.getLongExtra(EXTRA_CLIP_START_SEC, -1L),
+                        endSec = intent.getLongExtra(EXTRA_CLIP_END_SEC, -1L)
+                    ).takeIf { it.isValid() }
+                } else {
+                    null
+                }
 
                 if (!url.isNullOrBlank()) {
                     acquireWakeLockIfNeeded()
                     hasObservedActiveDownload = true
-                    universalEngine.enqueueDownload(url, format, processId)
+                    universalEngine.enqueueDownload(url, format, processId, clipRange)
                 } else if (universalEngine.downloadsState.value.values.none { universalEngine.isActiveStatus(it.status) }) {
                     stopForegroundAndSelf()
                 }
@@ -219,16 +239,19 @@ class MediaDownloadService : Service() {
 
     private var isInForeground = false
 
-    private fun promoteToForeground(notification: android.app.Notification) {
+    private fun promoteToForeground(notification: android.app.Notification): Boolean {
         NotificationHelper.createNotificationChannels(this)
         if (isInForeground) {
-            try {
+            return try {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
                 nm?.notify(FOREGROUND_SERVICE_NOTIF_ID, notification)
-                return
-            } catch (_: Exception) {}
+                true
+            } catch (e: Exception) {
+                com.amurayada.music.utils.AuraLogger.w("MediaDownloadService", "notify update error", e)
+                false
+            }
         }
-        try {
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     FOREGROUND_SERVICE_NOTIF_ID,
@@ -239,8 +262,10 @@ class MediaDownloadService : Service() {
                 startForeground(FOREGROUND_SERVICE_NOTIF_ID, notification)
             }
             isInForeground = true
+            true
         } catch (e: Exception) {
             com.amurayada.music.utils.AuraLogger.e("MediaDownloadService", "promoteToForeground error", e)
+            false
         }
     }
 

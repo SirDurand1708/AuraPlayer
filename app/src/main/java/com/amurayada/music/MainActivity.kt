@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
     val downloadViewModel: DownloadViewModel by viewModels()
     val videosViewModel: VideosViewModel by viewModels()
     private var pendingSharedDownloadsNav by mutableStateOf(false)
+    private var pendingVideoToPlay by mutableStateOf<Pair<String, String>?>(null)
     
     private var pendingAlbumUpdate: Triple<Long, String, String>? = null
     private var pendingAlbumArt: android.net.Uri? = null
@@ -246,6 +247,11 @@ class MainActivity : ComponentActivity() {
         setupFullScreen()
         if (savedInstanceState != null) {
             pendingSharedDownloadsNav = savedInstanceState.getBoolean("pending_shared_downloads_nav", false)
+            val savedVideoPath = savedInstanceState.getString("pending_video_path")
+            if (!savedVideoPath.isNullOrBlank()) {
+                val savedVideoTitle = savedInstanceState.getString("pending_video_title").orEmpty()
+                pendingVideoToPlay = savedVideoPath to savedVideoTitle
+            }
             val hasAlbumId = savedInstanceState.containsKey("pending_album_id")
             if (hasAlbumId) {
                 val aid = savedInstanceState.getLong("pending_album_id")
@@ -353,6 +359,8 @@ class MainActivity : ComponentActivity() {
                         videosViewModel = videosViewModel,
                         pendingNavigateToDownloads = pendingSharedDownloadsNav,
                         onConsumedNavigateToDownloads = { pendingSharedDownloadsNav = false },
+                        pendingVideoToPlay = pendingVideoToPlay,
+                        onConsumedPendingVideo = { pendingVideoToPlay = null },
                         onRequestPermission = { albumId, title, artist, imageUri, intentSender ->
                             com.amurayada.music.utils.AuraLogger.d("MainActivity", "onRequestPermission: saving pending update for album $albumId")
                             pendingAlbumUpdate = Triple(albumId, title, artist)
@@ -472,6 +480,10 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("pending_shared_downloads_nav", pendingSharedDownloadsNav)
+        pendingVideoToPlay?.let { (vPath, vTitle) ->
+            outState.putString("pending_video_path", vPath)
+            outState.putString("pending_video_title", vTitle)
+        }
         pendingAlbumUpdate?.let { (aid, atitle, aartist) ->
             outState.putLong("pending_album_id", aid)
             outState.putString("pending_album_title", atitle)
@@ -483,7 +495,8 @@ class MainActivity : ComponentActivity() {
     private fun handleSharedIntent(intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_SEND -> {
-                if (intent.type == "text/plain") {
+                val forceOpen = intent.getBooleanExtra(QuickDownloadActivity.EXTRA_FORCE_OPEN_MAIN_DOWNLOADER, false)
+                if (intent.type == "text/plain" || forceOpen) {
                     val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
                     val extracted = com.amurayada.music.utils.UrlUtils.extractUrlFromText(text)?.trim()
                     if (!extracted.isNullOrBlank() &&
@@ -493,6 +506,7 @@ class MainActivity : ComponentActivity() {
                         downloadViewModel.analyzeUrl(extracted)
                         pendingSharedDownloadsNav = true
                         intent.action = null
+                        intent.removeExtra(QuickDownloadActivity.EXTRA_FORCE_OPEN_MAIN_DOWNLOADER)
                     }
                 }
             }
@@ -519,7 +533,7 @@ class MainActivity : ComponentActivity() {
                         )
                         playbackViewModel.playSong(songToPlay)
                     } else {
-                        pendingSharedDownloadsNav = true
+                        pendingVideoToPlay = resolvedPath to title
                     }
                 }
                 intent.action = null

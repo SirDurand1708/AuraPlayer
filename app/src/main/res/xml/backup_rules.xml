@@ -8,4 +8,5 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="youtube_auth.xml"/>
     <exclude domain="sharedpref" path="youtube_auth_fallback.xml"/>
+    <exclude domain="sharedpref" path="site_cookies_auth.xml"/>
 </full-backup-content>

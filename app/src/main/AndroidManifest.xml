@@ -50,6 +50,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- Quick Download Floating Bottom Sheet (Seal-style Share target) -->
+        <activity
+            android:name=".QuickDownloadActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.Aura.TranslucentDialog">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -113,6 +123,11 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- OmniVault Notification Action Receiver -->
+        <receiver
+            android:name="com.amurayada.music.service.DownloadActionReceiver"
+            android:exported="false" />
 
         <!-- FileProvider for sharing audio files -->
         <provider

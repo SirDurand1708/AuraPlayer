@@ -2,6 +2,11 @@ package com.amurayada.music.ui.screens.downloads
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
@@ -14,7 +19,112 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.amurayada.music.ui.viewmodel.DownloadViewModel
 import com.amurayada.music.downloader.PlaylistEntryPreview
+import com.amurayada.music.downloader.UniversalDownloadState
 import com.amurayada.music.model.MediaFormat
+
+@Composable
+internal fun DownloadErrorReportDialog(
+    state: UniversalDownloadState,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val palette = com.amurayada.music.ui.theme.LocalAuraPalette.current
+    val report = androidx.compose.runtime.remember(state) {
+        buildString {
+            appendLine("Aura Player v${com.amurayada.music.BuildConfig.VERSION_NAME}")
+            if (state.title.isNotBlank()) appendLine("Título: ${state.title}")
+            appendLine("URL: ${state.url}")
+            appendLine("Formato: ${state.format.name}")
+            appendLine("Estado: ${state.status.name}")
+            appendLine()
+            append(state.errorReason?.takeIf { it.isNotBlank() } ?: "Error desconocido")
+        }.trim()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.cardBg,
+        titleContentColor = palette.textPrimary,
+        textContentColor = palette.textSecondary,
+        shape = RoundedCornerShape(24.dp),
+        title = { Text("Detalle del error", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Copia este reporte si necesitas ayuda o reintenta la descarga.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                ) {
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = report,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textPrimary,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Error de descarga", report))
+                            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                                android.widget.Toast.makeText(context, "Reporte copiado", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (_: Exception) {}
+                    },
+                    modifier = Modifier.heightIn(min = 40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copiar reporte", maxLines = 1, softWrap = false)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onDismiss()
+                    onRetry()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.accent,
+                    contentColor = palette.onAccent
+                )
+            ) {
+                Text("Reintentar", maxLines = 1, softWrap = false)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = palette.textSecondary, maxLines = 1, softWrap = false)
+            }
+        }
+    )
+}
 
 @Composable
 internal fun DownloadDialogsHost(
@@ -24,6 +134,7 @@ internal fun DownloadDialogsHost(
     playlistEntries: List<PlaylistEntryPreview>,
     selectedFormat: MediaFormat,
     accentColor: Color,
+    onBeforeStartDownload: (() -> Unit) -> Unit = { it() },
     onDownloadStarted: () -> Unit
 ) {
     // Diálogo URL híbrida (video + playlist)
@@ -59,8 +170,10 @@ internal fun DownloadDialogsHost(
                 Button(
                     onClick = {
                         downloadViewModel.duplicateWarning.value = null
-                        downloadViewModel.startUniversalDownload(dupUrl, dupFormat, forceDuplicate = true) {
-                            onDownloadStarted()
+                        onBeforeStartDownload {
+                            downloadViewModel.startUniversalDownload(dupUrl, dupFormat, forceDuplicate = true) {
+                                onDownloadStarted()
+                            }
                         }
                     }
                 ) {
@@ -152,8 +265,10 @@ internal fun DownloadDialogsHost(
                     enabled = selectedIndices.isNotEmpty(),
                     onClick = {
                         val urls = selectedIndices.sorted().map { playlistEntries[it].url }
-                        downloadViewModel.enqueueBatch(urls, selectedFormat) {
-                            onDownloadStarted()
+                        onBeforeStartDownload {
+                            downloadViewModel.enqueueBatch(urls, selectedFormat) {
+                                onDownloadStarted()
+                            }
                         }
                     }
                 ) {

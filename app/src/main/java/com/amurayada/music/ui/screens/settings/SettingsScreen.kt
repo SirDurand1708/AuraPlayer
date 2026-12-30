@@ -44,6 +44,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.amurayada.music.data.auth.SiteCookiesManager
+import com.amurayada.music.data.auth.SupportedCookieSite
 import com.amurayada.music.data.model.Song
 import com.amurayada.music.ui.viewmodel.LibraryViewModel
 import com.amurayada.music.ui.viewmodel.PlaylistViewModel
@@ -60,7 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settingsViewModel: SettingsViewModel,
@@ -90,9 +92,24 @@ fun SettingsScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showRescanDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showSiteCookiesSheet by remember { mutableStateOf(false) }
+    var connectedCookieSites by remember { mutableStateOf<Set<String>>(emptySet()) }
     var dismissedUpdateDialogVersion by remember { mutableStateOf<String?>(null) }
 
     val scope = rememberCoroutineScope()
+    val refreshConnectedCookieSites: () -> Unit = {
+        scope.launch {
+            connectedCookieSites = withContext(Dispatchers.IO) {
+                SiteCookiesManager.getConnectedSiteIds(context)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        connectedCookieSites = withContext(Dispatchers.IO) {
+            SiteCookiesManager.getConnectedSiteIds(context)
+        }
+    }
     var isScanningStandardize by remember { mutableStateOf(false) }
     var standardizeCandidates by remember { mutableStateOf<List<StandardizeCandidate>?>(null) }
     var pendingWriteChunks by remember { mutableStateOf<List<List<StandardizeCandidate>>>(emptyList()) }
@@ -302,9 +319,13 @@ fun SettingsScreen(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-                isIgnoringBatteryOptimizations = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+            if (event == Lifecycle.Event.ON_RESUME) {
+                settingsViewModel.refreshAllowCellularDownload()
+                refreshConnectedCookieSites()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    isIgnoringBatteryOptimizations = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -383,6 +404,33 @@ fun SettingsScreen(
             // Descargas y Cola
             item {
                 val autoResume by settingsViewModel.autoResumeDownloads.collectAsState()
+                val allowCellular by settingsViewModel.allowCellularDownload.collectAsState()
+                val preferH264 by settingsViewModel.preferH264VideoCodec.collectAsState()
+                val sponsorBlockEnabled by settingsViewModel.sponsorBlockEnabled.collectAsState()
+                val downloadSubtitles by settingsViewModel.downloadSubtitlesEnabled.collectAsState()
+                val subtitleLanguages by settingsViewModel.subtitleLanguages.collectAsState()
+                val embedSubtitles by settingsViewModel.embedSubtitles.collectAsState()
+
+                var ytDlpVersion by remember { mutableStateOf("Consultando…") }
+                var ytDlpVersionTick by remember { mutableIntStateOf(0) }
+                var ytDlpChannel by remember {
+                    mutableStateOf(com.amurayada.music.MusicApplication.getInstance()?.getYoutubeDLChannel() ?: "stable")
+                }
+                var isUpdatingYtDlp by remember { mutableStateOf(false) }
+
+                LaunchedEffect(ytDlpVersionTick) {
+                    val ver = withContext(Dispatchers.IO) {
+                        try {
+                            val ytdl = com.yausername.youtubedl_android.YoutubeDL.getInstance()
+                            try { ytdl.init(context.applicationContext) } catch (_: Exception) {}
+                            ytdl.version(context.applicationContext)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    ytDlpVersion = ver?.takeIf { it.isNotBlank() } ?: "No disponible"
+                }
+
                 SettingsSection(title = stringResource(R.string.settings_downloads_section), icon = Icons.Rounded.CloudDownload) {
                     SettingsToggleItem(
                         title = stringResource(R.string.settings_auto_resume),
@@ -391,6 +439,217 @@ fun SettingsScreen(
                         checked = autoResume,
                         onCheckedChange = { settingsViewModel.setAutoResumeDownloads(it) }
                     )
+                    SettingsToggleItem(
+                        title = "Descargar con datos móviles",
+                        subtitle = if (allowCellular) "Permitido sin preguntar con datos móviles" else "Preguntar antes de usar datos móviles",
+                        icon = Icons.Rounded.CellTower,
+                        checked = allowCellular,
+                        onCheckedChange = { settingsViewModel.setAllowCellularDownload(it) }
+                    )
+                    SettingsToggleItem(
+                        title = "Video compatible (H.264)",
+                        subtitle = if (preferH264) "Prioriza H.264/AVC para máxima compatibilidad" else "Automático (AV1 por hardware o VP9)",
+                        icon = Icons.Rounded.HighQuality,
+                        checked = preferH264,
+                        onCheckedChange = { settingsViewModel.setPreferH264VideoCodec(it) }
+                    )
+                    SettingsToggleItem(
+                        title = "SponsorBlock (saltar intros y anuncios)",
+                        subtitle = if (sponsorBlockEnabled) "Activo en YouTube (si falla, descarga normal)" else "Desactivado — usa descarga ultrarrápida directa",
+                        icon = Icons.Rounded.FastForward,
+                        checked = sponsorBlockEnabled,
+                        onCheckedChange = { settingsViewModel.setSponsorBlockEnabled(it) }
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+
+                    // Subtítulos de video
+                    val subtitleLangLabel = when (subtitleLanguages) {
+                        "es.*,en.*,.*-orig" -> "Esp + Ing"
+                        "es.*,.*-orig" -> "Español"
+                        ".*-orig" -> "Original"
+                        else -> subtitleLanguages.ifBlank { "Personalizado" }
+                    }
+                    SettingsToggleItem(
+                        title = "Descargar subtítulos",
+                        subtitle = if (downloadSubtitles) "Idiomas: $subtitleLangLabel" else "No descarga archivos de subtítulos",
+                        icon = Icons.Rounded.Subtitles,
+                        checked = downloadSubtitles,
+                        onCheckedChange = { settingsViewModel.setDownloadSubtitlesEnabled(it) }
+                    )
+
+                    if (downloadSubtitles) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val languagePresets = listOf(
+                                "Esp + Ing" to "es.*,en.*,.*-orig",
+                                "Español" to "es.*,.*-orig",
+                                "Original" to ".*-orig"
+                            )
+                            languagePresets.forEach { (label, value) ->
+                                FilterChip(
+                                    selected = subtitleLanguages == value,
+                                    onClick = { settingsViewModel.setSubtitleLanguages(value) },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        SettingsToggleItem(
+                            title = "Incrustar en el video",
+                            subtitle = if (embedSubtitles) "Incluye los subtítulos dentro del archivo de video" else "Guarda los subtítulos en un archivo aparte",
+                            icon = Icons.Rounded.ClosedCaption,
+                            checked = embedSubtitles,
+                            onCheckedChange = { settingsViewModel.setEmbedSubtitles(it) }
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+
+                    // Sesiones de otros sitios (Cookies)
+                    val connectedSitesSubtitle = remember(connectedCookieSites) {
+                        val names = SupportedCookieSite.entries
+                            .filter { it.id in connectedCookieSites }
+                            .map { it.displayName }
+                        if (names.isNotEmpty()) {
+                            "Conectado: ${names.joinToString(", ")}"
+                        } else {
+                            "Instagram, TikTok, Facebook, X / Twitter (opcional)"
+                        }
+                    }
+                    SettingsItem(
+                        title = "Sesiones de otros sitios (Cookies)",
+                        subtitle = connectedSitesSubtitle,
+                        icon = if (connectedCookieSites.isNotEmpty()) Icons.Rounded.VerifiedUser else Icons.Rounded.Cookie,
+                        onClick = {
+                            refreshConnectedCookieSites()
+                            showSiteCookiesSheet = true
+                        }
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+
+                    // Motor yt-dlp
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Terminal,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(Modifier.width(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Motor yt-dlp",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Versión instalada: $ytDlpVersion",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            FilledTonalButton(
+                                onClick = {
+                                    if (!isUpdatingYtDlp) {
+                                        isUpdatingYtDlp = true
+                                        scope.launch {
+                                            val status = com.amurayada.music.MusicApplication.getInstance()
+                                                ?.updateYoutubeDLIfNeeded(force = true)
+                                            isUpdatingYtDlp = false
+                                            ytDlpVersionTick++
+                                            val msg = when (status) {
+                                                com.yausername.youtubedl_android.YoutubeDL.UpdateStatus.DONE ->
+                                                    "Motor yt-dlp actualizado"
+                                                com.yausername.youtubedl_android.YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE ->
+                                                    "Motor yt-dlp ya está al día"
+                                                else -> "No se pudo actualizar yt-dlp"
+                                            }
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                enabled = !isUpdatingYtDlp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                if (isUpdatingYtDlp) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text(
+                                    text = if (isUpdatingYtDlp) "Actualizando…" else "Actualizar",
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 40.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Canal:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FilterChip(
+                                selected = ytDlpChannel != "nightly",
+                                onClick = {
+                                    ytDlpChannel = "stable"
+                                    com.amurayada.music.MusicApplication.getInstance()?.setYoutubeDLChannel("stable")
+                                    Toast.makeText(context, "Canal Stable guardado. Pulsa Actualizar para aplicarlo.", Toast.LENGTH_SHORT).show()
+                                },
+                                label = { Text("Stable", fontSize = 12.sp, maxLines = 1) }
+                            )
+                            FilterChip(
+                                selected = ytDlpChannel == "nightly",
+                                onClick = {
+                                    ytDlpChannel = "nightly"
+                                    com.amurayada.music.MusicApplication.getInstance()?.setYoutubeDLChannel("nightly")
+                                    Toast.makeText(context, "Canal Nightly guardado. Pulsa Actualizar para aplicarlo.", Toast.LENGTH_SHORT).show()
+                                },
+                                label = { Text("Nightly", fontSize = 12.sp, maxLines = 1) }
+                            )
+                        }
+                    }
                 }
             }
             
@@ -770,4 +1029,15 @@ fun SettingsScreen(
         duplicateSongsToDelete = duplicateSongsToDelete,
         onDismissDuplicateSongs = { duplicateSongsToDelete = null }
     )
+
+    if (showSiteCookiesSheet) {
+        SiteCookiesManagerSheet(
+            connectedSiteIds = connectedCookieSites,
+            onSitesChanged = refreshConnectedCookieSites,
+            onDismiss = {
+                showSiteCookiesSheet = false
+                refreshConnectedCookieSites()
+            }
+        )
+    }
 }

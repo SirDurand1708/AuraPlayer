@@ -60,6 +60,24 @@ interface PreferencesRepository {
     fun getClipboardMonitorEnabled(): Boolean
     fun setClipboardMonitorEnabled(enabled: Boolean)
 
+    fun getAllowCellularDownload(): Boolean
+    fun setAllowCellularDownload(enabled: Boolean)
+
+    fun getPreferH264VideoCodec(): Boolean
+    fun setPreferH264VideoCodec(enabled: Boolean)
+
+    fun getSponsorBlockEnabled(): Boolean
+    fun setSponsorBlockEnabled(enabled: Boolean)
+
+    fun getDownloadSubtitlesEnabled(): Boolean
+    fun setDownloadSubtitlesEnabled(enabled: Boolean)
+
+    fun getSubtitleLanguages(): String
+    fun setSubtitleLanguages(languages: String)
+
+    fun getEmbedSubtitles(): Boolean
+    fun setEmbedSubtitles(enabled: Boolean)
+
     fun getMusicSearchHistory(): List<String>
     fun saveMusicSearchQuery(query: String): List<String>
 

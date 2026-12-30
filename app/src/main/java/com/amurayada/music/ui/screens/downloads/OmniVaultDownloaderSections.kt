@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,6 +72,10 @@ import com.amurayada.music.ui.theme.AuraAdaptivePalette
 import com.amurayada.music.ui.viewmodel.DownloadViewModel
 import com.amurayada.music.downloader.MediaPreview
 import com.amurayada.music.downloader.UniversalDownloadState
+import com.amurayada.music.downloader.VideoClipRange
+import com.amurayada.music.downloader.formatClipTimestamp
+import com.amurayada.music.ui.components.VideoClipSelector
+import com.amurayada.music.ui.components.parseDurationTextToMs
 import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.model.DownloadStatus
 import com.amurayada.music.model.MediaFormat
@@ -86,6 +91,8 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
     darkOnAccent: Color,
     downloadViewModel: DownloadViewModel,
     mediaPreview: MediaPreview?,
+    clipRange: VideoClipRange? = null,
+    onClipRangeChange: (VideoClipRange?) -> Unit = {},
     isAudioFormatTab: Boolean,
     onAudioFormatTabChange: (Boolean) -> Unit,
     selectedFormat: MediaFormat,
@@ -94,6 +101,7 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
     activeDownloadList: List<UniversalDownloadState>,
     pausedDownloadList: List<UniversalDownloadState>,
     failedDownloadList: List<UniversalDownloadState>,
+    onBeforeStartDownload: (() -> Unit) -> Unit = { it() },
     onNavigateToCompletedTab: () -> Unit
 ) {
     item {
@@ -166,6 +174,18 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val previewDurationMs = remember(preview.durationText) {
+                                parseDurationTextToMs(preview.durationText)
+                            }
+                            if (previewDurationMs >= 10_000L) {
+                                Spacer(Modifier.height(10.dp))
+                                VideoClipSelector(
+                                    durationMs = previewDurationMs,
+                                    clipRange = clipRange,
+                                    onClipRangeChange = onClipRangeChange,
+                                    resetKey = preview.originalUrl
+                                )
+                            }
                         }
                     }
                 }
@@ -364,8 +384,11 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
             }
 
             // Botón principal CTA + fila discreta de plataformas compatibles
+            val activeClip = clipRange?.takeIf { it.isValid() }
             val btnLabel = if (batchUrls.size > 1) {
                 "Descargar lote (${batchUrls.size} enlaces)"
+            } else if (activeClip != null) {
+                "Descargar (${formatClipTimestamp(activeClip.startSec)}–${formatClipTimestamp(activeClip.endSec)})"
             } else {
                 when (selectedFormat) {
                     MediaFormat.MP3_320 -> "Iniciar descarga (MP3 320)"
@@ -388,8 +411,10 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
             Button(
                 onClick = {
                     if (batchUrls.size > 1) {
-                        downloadViewModel.enqueueBatch(batchUrls, selectedFormat) {
-                            onNavigateToCompletedTab()
+                        onBeforeStartDownload {
+                            downloadViewModel.enqueueBatch(batchUrls, selectedFormat) {
+                                onNavigateToCompletedTab()
+                            }
                         }
                     } else {
                         val targetUrl = mediaPreview?.originalUrl?.takeIf { it.isNotBlank() } ?: urlInput
@@ -398,8 +423,10 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                         } else if (UrlUtils.isDirectPlaylistUrl(targetUrl)) {
                             downloadViewModel.analyzeUrl(targetUrl, forcePlaylist = true)
                         } else {
-                            downloadViewModel.startUniversalDownload(targetUrl, selectedFormat) {
-                                onNavigateToCompletedTab()
+                            onBeforeStartDownload {
+                                downloadViewModel.startUniversalDownload(targetUrl, selectedFormat) {
+                                    onNavigateToCompletedTab()
+                                }
                             }
                         }
                     }
@@ -413,6 +440,7 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                         scaleY = ctaScale
                     },
                 shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accentColor,
                     contentColor = darkOnAccent
@@ -542,6 +570,8 @@ internal fun LazyListScope.completedDownloadsTab(
     onCompletedFilterChange: (Int) -> Unit,
     completedSearchQuery: String,
     onCompletedSearchQueryChange: (String) -> Unit,
+    onBeforeStartDownload: (() -> Unit) -> Unit = { it() },
+    onShowErrorReport: (UniversalDownloadState) -> Unit = {},
     onPlayMedia: (DownloadItem) -> Unit
 ) {
     if (activeDownloadList.isNotEmpty() || pausedDownloadList.isNotEmpty() || failedDownloadList.isNotEmpty()) {
@@ -552,7 +582,7 @@ internal fun LazyListScope.completedDownloadsTab(
             ) {
                 if (pausedDownloadList.isNotEmpty() || failedDownloadList.isNotEmpty()) {
                     OutlinedButton(
-                        onClick = { downloadViewModel.retryFailedAndPaused() },
+                        onClick = { onBeforeStartDownload { downloadViewModel.retryFailedAndPaused() } },
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = accentColor)
@@ -630,11 +660,20 @@ internal fun LazyListScope.completedDownloadsTab(
                     }
                     TextButton(
                         onClick = {
-                            downloadViewModel.cancelOmniDownload(state.processId)
-                            downloadViewModel.startUniversalDownload(state.url, state.format, forceDuplicate = true)
-                        }
+                            onBeforeStartDownload {
+                                downloadViewModel.cancelOmniDownload(state.processId)
+                                downloadViewModel.startUniversalDownload(
+                                    url = state.url,
+                                    format = state.format,
+                                    forceDuplicate = true,
+                                    useExplicitClipRange = true,
+                                    explicitClipRange = state.clipRange
+                                )
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = 40.dp)
                     ) {
-                        Text("Reanudar", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Reanudar", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -658,42 +697,70 @@ internal fun LazyListScope.completedDownloadsTab(
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.45f))
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = state.title,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = state.errorReason ?: "Error de red o enlace",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (palette.isDark) Color(0xFFFF8A80) else palette.danger,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            downloadViewModel.cancelOmniDownload(state.processId)
-                            downloadViewModel.startUniversalDownload(state.url, state.format)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = state.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = state.errorReason ?: "Error de red o enlace",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (palette.isDark) Color(0xFFFF8A80) else palette.danger,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    ) {
-                        Text("Reintentar", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        IconButton(
+                            onClick = { downloadViewModel.cancelOmniDownload(state.processId) },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Descartar", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                        }
                     }
-                    IconButton(
-                        onClick = { downloadViewModel.cancelOmniDownload(state.processId) },
-                        modifier = Modifier.size(28.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Descartar", tint = Color.Gray, modifier = Modifier.size(16.dp))
+                        TextButton(
+                            onClick = { onShowErrorReport(state) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 40.dp)
+                        ) {
+                            Text("Ver error", color = palette.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        TextButton(
+                            onClick = {
+                                onBeforeStartDownload {
+                                    downloadViewModel.cancelOmniDownload(state.processId)
+                                    downloadViewModel.startUniversalDownload(
+                                        url = state.url,
+                                        format = state.format,
+                                        useExplicitClipRange = true,
+                                        explicitClipRange = state.clipRange
+                                    )
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 40.dp)
+                        ) {
+                            Text("Reintentar", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }

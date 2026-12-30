@@ -163,6 +163,50 @@ class SharedPreferencesRepositoryImpl(context: Context) : PreferencesRepository 
         omniPrefs.edit().putBoolean("clipboard_monitor_enabled", enabled).apply()
     }
 
+    override fun getAllowCellularDownload(): Boolean =
+        omniPrefs.getBoolean("allow_cellular_download", false)
+
+    override fun setAllowCellularDownload(enabled: Boolean) {
+        omniPrefs.edit().putBoolean("allow_cellular_download", enabled).apply()
+    }
+
+    override fun getPreferH264VideoCodec(): Boolean =
+        omniPrefs.getBoolean("prefer_h264_codec", false)
+
+    override fun setPreferH264VideoCodec(enabled: Boolean) {
+        omniPrefs.edit().putBoolean("prefer_h264_codec", enabled).apply()
+    }
+
+    override fun getSponsorBlockEnabled(): Boolean =
+        omniPrefs.getBoolean("sponsorblock_enabled", false)
+
+    override fun setSponsorBlockEnabled(enabled: Boolean) {
+        omniPrefs.edit().putBoolean("sponsorblock_enabled", enabled).apply()
+    }
+
+    override fun getDownloadSubtitlesEnabled(): Boolean =
+        omniPrefs.getBoolean("download_subtitles_enabled", false)
+
+    override fun setDownloadSubtitlesEnabled(enabled: Boolean) {
+        omniPrefs.edit().putBoolean("download_subtitles_enabled", enabled).apply()
+    }
+
+    override fun getSubtitleLanguages(): String =
+        omniPrefs.getString("subtitle_languages", "es.*,en.*,.*-orig")
+            ?.takeIf { it.isNotBlank() }
+            ?: "es.*,en.*,.*-orig"
+
+    override fun setSubtitleLanguages(languages: String) {
+        omniPrefs.edit().putString("subtitle_languages", languages.ifBlank { "es.*,en.*,.*-orig" }).apply()
+    }
+
+    override fun getEmbedSubtitles(): Boolean =
+        omniPrefs.getBoolean("embed_subtitles", true)
+
+    override fun setEmbedSubtitles(enabled: Boolean) {
+        omniPrefs.edit().putBoolean("embed_subtitles", enabled).apply()
+    }
+
     override fun getMusicSearchHistory(): List<String> =
         omniPrefs.getString("music_search_history", "")
             ?.split("|")

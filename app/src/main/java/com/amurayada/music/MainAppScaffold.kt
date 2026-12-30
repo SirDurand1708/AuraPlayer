@@ -113,6 +113,8 @@ fun MusicPlayerApp(
     videosViewModel: VideosViewModel,
     pendingNavigateToDownloads: Boolean = false,
     onConsumedNavigateToDownloads: () -> Unit = {},
+    pendingVideoToPlay: Pair<String, String>? = null,
+    onConsumedPendingVideo: () -> Unit = {},
     onRequestPermission: (Long, String, String, android.net.Uri?, android.content.IntentSender) -> Unit
 ) {
     val navController = rememberNavController()
@@ -347,6 +349,20 @@ fun MusicPlayerApp(
                 restoreState = true
             }
             onConsumedNavigateToDownloads()
+        }
+    }
+
+    // Abrir VideoPlayerScreen directamente cuando se toca la notificación de un video descargado
+    LaunchedEffect(pendingVideoToPlay) {
+        val target = pendingVideoToPlay
+        if (target != null) {
+            val (videoPath, videoTitle) = target
+            isPlayerExpanded = false
+            handsFreeViewModel.setManualMode(false)
+            navController.navigate(Screen.VideoPlayer.createRoute(videoPath, videoTitle)) {
+                launchSingleTop = true
+            }
+            onConsumedPendingVideo()
         }
     }
     

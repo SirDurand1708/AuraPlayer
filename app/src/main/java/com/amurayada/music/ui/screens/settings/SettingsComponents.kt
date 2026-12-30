@@ -209,6 +209,7 @@ internal fun SettingsToggleItem(
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
+        Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,

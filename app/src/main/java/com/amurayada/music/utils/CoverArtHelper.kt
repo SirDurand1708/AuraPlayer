@@ -27,7 +27,32 @@ object CoverArtHelper {
      * Descarga los bytes binarios de la imagen de carátula desde la URL proporcionada
      * y los normaliza a JPEG/PNG para compatibilidad con ID3 APIC y QuickTime 'covr'.
      */
-    fun downloadCoverBytes(coverUrl: String?): ByteArray? {
+    internal data class CropRect(
+        val left: Int,
+        val top: Int,
+        val width: Int,
+        val height: Int
+    )
+
+    internal fun computeSquareCropRect(
+        width: Int,
+        height: Int,
+        trimTop: Int = 0,
+        trimBottom: Int = 0
+    ): CropRect {
+        if (width <= 0 || height <= 0) {
+            return CropRect(0, 0, maxOf(width, 0), maxOf(height, 0))
+        }
+        val safeTop = trimTop.coerceIn(0, height - 1)
+        val safeBottom = trimBottom.coerceIn(0, height - safeTop - 1)
+        val trimmedHeight = height - safeTop - safeBottom
+        val side = minOf(width, trimmedHeight).coerceAtLeast(1)
+        val left = (width - side) / 2
+        val top = safeTop + (trimmedHeight - side) / 2
+        return CropRect(left = left, top = top, width = side, height = side)
+    }
+
+    fun downloadCoverBytes(coverUrl: String?, cropToSquare: Boolean = false): ByteArray? {
         if (coverUrl.isNullOrBlank()) return null
         val candidates = mutableListOf(coverUrl)
         if (coverUrl.contains("i.ytimg.com") && !coverUrl.contains("hqdefault.jpg")) {
@@ -47,7 +72,11 @@ object CoverArtHelper {
                     if (resp.isSuccessful) resp.body?.bytes() else null
                 }
                 if (rawBytes != null && rawBytes.isNotEmpty()) {
-                    return normalizeCoverToJpegOrPng(rawBytes)
+                    return if (cropToSquare) {
+                        cropCoverBytesToSquare(rawBytes)
+                    } else {
+                        normalizeCoverToJpegOrPng(rawBytes)
+                    }
                 }
             } catch (e: Exception) {
                 AuraLogger.w(TAG, "No se pudo descargar la carátula desde $url: ${e.message}")
@@ -56,23 +85,149 @@ object CoverArtHelper {
         return null
     }
 
-    private fun normalizeCoverToJpegOrPng(bytes: ByteArray): ByteArray {
-        val isJpeg = bytes.size > 3 &&
+    private fun decodeBoundedBitmap(bytes: ByteArray, maxDimensionPx: Int = 1280): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val outW = bounds.outWidth
+        val outH = bounds.outHeight
+        if (outW <= 0 || outH <= 0) return null
+        var sampleSize = 1
+        while (outW / sampleSize > maxDimensionPx || outH / sampleSize > maxDimensionPx) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    private fun cropCoverBytesToSquare(bytes: ByteArray): ByteArray {
+        var source: Bitmap? = null
+        var cropped: Bitmap? = null
+        return try {
+            source = decodeBoundedBitmap(bytes) ?: return normalizeCoverToJpegOrPng(bytes)
+            val w = source.width
+            val h = source.height
+            if (w <= 0 || h <= 0) return normalizeCoverToJpegOrPng(bytes)
+
+            val aspect = w.toFloat() / h.toFloat()
+            var trimTop = 0
+            var trimBottom = 0
+            if (aspect > 1.25f) {
+                val minKeptHeight = (h * 0.55f).toInt().coerceAtLeast(1)
+                val maxTotalTrim = (h - minKeptHeight).coerceAtLeast(0)
+                val maxBar = maxTotalTrim / 2
+                val rawTop = detectBlackBarRows(source, fromTop = true, maxRows = maxBar)
+                val rawBottom = detectBlackBarRows(source, fromTop = false, maxRows = maxBar)
+                // Exigir franjas superior e inferior para no descentrar fotos con cielo oscuro arriba.
+                if (rawTop > 0 && rawBottom > 0) {
+                    trimTop = rawTop
+                    trimBottom = rawBottom
+                }
+            }
+
+            if (w == h && trimTop == 0 && trimBottom == 0) {
+                if (isJpegBytes(bytes) || isPngBytes(bytes)) return bytes
+                val out = ByteArrayOutputStream()
+                source.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                val converted = out.toByteArray()
+                return if (converted.isNotEmpty()) converted else bytes
+            }
+
+            val rect = computeSquareCropRect(w, h, trimTop, trimBottom)
+            if (rect.width <= 0 || rect.height <= 0 ||
+                rect.left < 0 || rect.top < 0 ||
+                rect.left + rect.width > w || rect.top + rect.height > h
+            ) {
+                return normalizeCoverToJpegOrPng(bytes)
+            }
+
+            cropped = Bitmap.createBitmap(source, rect.left, rect.top, rect.width, rect.height)
+            val out = ByteArrayOutputStream()
+            cropped.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            val result = out.toByteArray()
+            if (result.isNotEmpty()) result else normalizeCoverToJpegOrPng(bytes)
+        } catch (oom: OutOfMemoryError) {
+            AuraLogger.w(TAG, "OOM al recortar carátula a 1:1: ${oom.message}")
+            bytes
+        } catch (e: Exception) {
+            AuraLogger.w(TAG, "Error al recortar carátula a 1:1: ${e.message}")
+            bytes
+        } finally {
+            if (cropped != null && cropped !== source && !cropped.isRecycled) {
+                cropped.recycle()
+            }
+            if (source != null && !source.isRecycled) {
+                source.recycle()
+            }
+        }
+    }
+
+    private fun detectBlackBarRows(bitmap: Bitmap, fromTop: Boolean, maxRows: Int): Int {
+        if (maxRows <= 0) return 0
+        val width = bitmap.width
+        val height = bitmap.height
+        val rowPixels = IntArray(width)
+        val stepX = maxOf(1, width / 64)
+        var detected = 0
+        for (offset in 0 until maxRows) {
+            val y = if (fromTop) offset else height - 1 - offset
+            bitmap.getPixels(rowPixels, 0, width, 0, y, width, 1)
+            var sumBrightness = 0
+            var maxBrightness = 0
+            var samples = 0
+            var x = 0
+            while (x < width) {
+                val pixel = rowPixels[x]
+                val r = (pixel shr 16) and 0xFF
+                val g = (pixel shr 8) and 0xFF
+                val b = pixel and 0xFF
+                val lum = (r * 299 + g * 587 + b * 114) / 1000
+                sumBrightness += lum
+                if (lum > maxBrightness) maxBrightness = lum
+                samples++
+                x += stepX
+            }
+            if (samples == 0) break
+            val avgBrightness = sumBrightness / samples
+            if (avgBrightness < 14 && maxBrightness < 40) {
+                detected++
+            } else {
+                break
+            }
+        }
+        return detected
+    }
+
+    private fun isJpegBytes(bytes: ByteArray): Boolean =
+        bytes.size > 3 &&
             bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
-        val isPng = bytes.size > 8 &&
+
+    private fun isPngBytes(bytes: ByteArray): Boolean =
+        bytes.size > 8 &&
             bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
             bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
-        if (isJpeg || isPng) return bytes
 
+    private fun normalizeCoverToJpegOrPng(bytes: ByteArray): ByteArray {
+        if (isJpegBytes(bytes) || isPngBytes(bytes)) return bytes
+
+        var bmp: Bitmap? = null
         return try {
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return bytes
+            bmp = decodeBoundedBitmap(bytes) ?: return bytes
             val out = ByteArrayOutputStream()
             bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
-            bmp.recycle()
             val converted = out.toByteArray()
             if (converted.isNotEmpty()) converted else bytes
+        } catch (oom: OutOfMemoryError) {
+            AuraLogger.w(TAG, "OOM al normalizar carátula: ${oom.message}")
+            bytes
         } catch (_: Exception) {
             bytes
+        } finally {
+            if (bmp != null && !bmp.isRecycled) {
+                bmp.recycle()
+            }
         }
     }
 
