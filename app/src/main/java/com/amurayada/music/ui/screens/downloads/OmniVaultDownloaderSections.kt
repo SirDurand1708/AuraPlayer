@@ -20,6 +20,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -74,6 +76,7 @@ import com.amurayada.music.model.DownloadStatus
 import com.amurayada.music.model.MediaFormat
 import com.amurayada.music.utils.UrlUtils
 
+@OptIn(ExperimentalLayoutApi::class)
 internal fun LazyListScope.newDownloadPreviewAndControls(
     context: Context,
     palette: AuraAdaptivePalette,
@@ -91,8 +94,6 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
     activeDownloadList: List<UniversalDownloadState>,
     pausedDownloadList: List<UniversalDownloadState>,
     failedDownloadList: List<UniversalDownloadState>,
-    downloadedSongs: List<Song>,
-    onPlayMedia: (DownloadItem) -> Unit,
     onNavigateToCompletedTab: () -> Unit
 ) {
     item {
@@ -170,37 +171,43 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                 }
             }
 
-            // Tarjeta Hero unificada: Audio/Video tonal + Chips compactos sin truncar + CTA sólido único
+            // Tarjeta Estudio Compacto: Tipo de archivo + Calidad y códec
             Surface(
                 color = cardBg,
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, borderCol),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, borderCol.copy(alpha = 0.65f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val activeOptionBg = if (palette.isDark) Color(0xFF1F2735) else palette.cardBgActive
+                val inactiveOptionBg = if (palette.isDark) {
+                    MaterialTheme.colorScheme.background.copy(alpha = 0.7f)
+                } else {
+                    palette.chipUnselectedBg
+                }
+
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Surface(
-                        color = if (palette.isDark) Color(0xFF0B1117).copy(alpha = 0.72f) else palette.trackBg.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, borderCol.copy(alpha = 0.7f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    // Tipo de archivo
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Tipo de archivo",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary
+                        )
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val audioBg by animateColorAsState(
-                                if (isAudioFormatTab) accentColor.copy(alpha = if (palette.isDark) 0.18f else 0.14f) else Color.Transparent,
-                                tween(160),
+                                if (isAudioFormatTab) activeOptionBg else inactiveOptionBg,
+                                tween(150),
                                 label = "audio_tab_bg"
                             )
                             val audioBorder by animateColorAsState(
-                                if (isAudioFormatTab) accentColor.copy(alpha = 0.55f) else Color.Transparent,
-                                tween(160),
+                                if (isAudioFormatTab) accentColor else borderCol.copy(alpha = 0.65f),
+                                tween(150),
                                 label = "audio_tab_border"
                             )
                             Surface(
@@ -210,7 +217,7 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                                         downloadViewModel.selectedFormat.value = MediaFormat.M4A
                                     }
                                 },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = audioBg,
                                 border = BorderStroke(1.dp, audioBorder),
                                 modifier = Modifier.weight(1f)
@@ -223,28 +230,28 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                                     Icon(
                                         Icons.Rounded.MusicNote,
                                         contentDescription = null,
-                                        tint = if (isAudioFormatTab) accentColor else palette.textPrimary.copy(alpha = 0.72f),
+                                        tint = if (isAudioFormatTab) accentColor else palette.textSecondary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = "Audio",
-                                        fontSize = 14.sp,
-                                        fontWeight = if (isAudioFormatTab) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isAudioFormatTab) accentColor else palette.textPrimary.copy(alpha = 0.72f),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (isAudioFormatTab) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isAudioFormatTab) palette.textPrimary else palette.textSecondary,
                                         maxLines = 1
                                     )
                                 }
                             }
 
                             val videoBg by animateColorAsState(
-                                if (!isAudioFormatTab) accentColor.copy(alpha = if (palette.isDark) 0.18f else 0.14f) else Color.Transparent,
-                                tween(160),
+                                if (!isAudioFormatTab) activeOptionBg else inactiveOptionBg,
+                                tween(150),
                                 label = "video_tab_bg"
                             )
                             val videoBorder by animateColorAsState(
-                                if (!isAudioFormatTab) accentColor.copy(alpha = 0.55f) else Color.Transparent,
-                                tween(160),
+                                if (!isAudioFormatTab) accentColor else borderCol.copy(alpha = 0.65f),
+                                tween(150),
                                 label = "video_tab_border"
                             )
                             Surface(
@@ -254,7 +261,7 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                                         downloadViewModel.selectedFormat.value = MediaFormat.MP4_MAX
                                     }
                                 },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = videoBg,
                                 border = BorderStroke(1.dp, videoBorder),
                                 modifier = Modifier.weight(1f)
@@ -267,15 +274,15 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                                     Icon(
                                         Icons.Rounded.Videocam,
                                         contentDescription = null,
-                                        tint = if (!isAudioFormatTab) accentColor else palette.textPrimary.copy(alpha = 0.72f),
+                                        tint = if (!isAudioFormatTab) accentColor else palette.textSecondary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = "Video",
-                                        fontSize = 14.sp,
-                                        fontWeight = if (!isAudioFormatTab) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (!isAudioFormatTab) accentColor else palette.textPrimary.copy(alpha = 0.72f),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (!isAudioFormatTab) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (!isAudioFormatTab) palette.textPrimary else palette.textSecondary,
                                         maxLines = 1
                                     )
                                 }
@@ -283,127 +290,171 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                         }
                     }
 
-                    AnimatedContent(
-                        targetState = isAudioFormatTab,
-                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                        label = "format_chips_anim"
-                    ) { isAudio ->
-                        if (isAudio) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FormatChip(
-                                    label = "MP3 • 320",
-                                    selected = selectedFormat == MediaFormat.MP3_320,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { downloadViewModel.selectedFormat.value = MediaFormat.MP3_320 }
-                                )
-                                FormatChip(
-                                    label = "M4A • HQ",
-                                    selected = selectedFormat == MediaFormat.M4A,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { downloadViewModel.selectedFormat.value = MediaFormat.M4A }
-                                )
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FormatChip(
-                                    label = "4K / Máx",
-                                    selected = selectedFormat == MediaFormat.MP4_MAX,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { downloadViewModel.selectedFormat.value = MediaFormat.MP4_MAX }
-                                )
-                                FormatChip(
-                                    label = "1080p",
-                                    selected = selectedFormat == MediaFormat.MP4_1080,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { downloadViewModel.selectedFormat.value = MediaFormat.MP4_1080 }
-                                )
-                                FormatChip(
-                                    label = "720p",
-                                    selected = selectedFormat == MediaFormat.MP4_720,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { downloadViewModel.selectedFormat.value = MediaFormat.MP4_720 }
-                                )
-                            }
-                        }
-                    }
-
-                    val btnLabel = if (batchUrls.size > 1) {
-                        "Descargar lote (${batchUrls.size} enlaces)"
-                    } else {
-                        when (selectedFormat) {
-                            MediaFormat.MP3_320 -> "Iniciar descarga (MP3 320)"
-                            MediaFormat.M4A -> "Iniciar descarga (M4A HQ)"
-                            MediaFormat.MP4_MAX -> "Iniciar descarga (4K / Máx)"
-                            MediaFormat.MP4_1080 -> "Iniciar descarga (1080p)"
-                            MediaFormat.MP4_720 -> "Iniciar descarga (720p)"
-                            MediaFormat.MP4_480 -> "Iniciar descarga (480p)"
-                        }
-                    }
-
-                    val ctaInteraction = remember { MutableInteractionSource() }
-                    val ctaPressed by ctaInteraction.collectIsPressedAsState()
-                    val ctaScale by animateFloatAsState(
-                        targetValue = if (ctaPressed) 0.975f else 1f,
-                        animationSpec = tween(100),
-                        label = "cta_scale"
-                    )
-
-                    Button(
-                        onClick = {
-                            if (batchUrls.size > 1) {
-                                downloadViewModel.enqueueBatch(batchUrls, selectedFormat) {
-                                    onNavigateToCompletedTab()
+                    // Calidad y códec
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Calidad y códec",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary
+                        )
+                        AnimatedContent(
+                            targetState = isAudioFormatTab,
+                            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                            label = "format_chips_anim"
+                        ) { isAudio ->
+                            if (isAudio) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FormatChip(
+                                        label = "M4A · HQ",
+                                        selected = selectedFormat == MediaFormat.M4A,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { downloadViewModel.selectedFormat.value = MediaFormat.M4A }
+                                    )
+                                    FormatChip(
+                                        label = "MP3 · 320",
+                                        selected = selectedFormat == MediaFormat.MP3_320,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { downloadViewModel.selectedFormat.value = MediaFormat.MP3_320 }
+                                    )
                                 }
                             } else {
-                                val targetUrl = mediaPreview?.originalUrl?.takeIf { it.isNotBlank() } ?: urlInput
-                                if (targetUrl.isBlank()) {
-                                    Toast.makeText(context, "Por favor pega un enlace multimedia", Toast.LENGTH_SHORT).show()
-                                } else if (UrlUtils.isDirectPlaylistUrl(targetUrl)) {
-                                    downloadViewModel.analyzeUrl(targetUrl, forcePlaylist = true)
-                                } else {
-                                    downloadViewModel.startUniversalDownload(targetUrl, selectedFormat) {
-                                        onNavigateToCompletedTab()
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FormatChip(
+                                            label = "Máxima",
+                                            selected = selectedFormat == MediaFormat.MP4_MAX,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { downloadViewModel.selectedFormat.value = MediaFormat.MP4_MAX }
+                                        )
+                                        FormatChip(
+                                            label = "1080p",
+                                            selected = selectedFormat == MediaFormat.MP4_1080,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { downloadViewModel.selectedFormat.value = MediaFormat.MP4_1080 }
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FormatChip(
+                                            label = "720p",
+                                            selected = selectedFormat == MediaFormat.MP4_720,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { downloadViewModel.selectedFormat.value = MediaFormat.MP4_720 }
+                                        )
+                                        FormatChip(
+                                            label = "480p",
+                                            selected = selectedFormat == MediaFormat.MP4_480,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { downloadViewModel.selectedFormat.value = MediaFormat.MP4_480 }
+                                        )
                                     }
                                 }
                             }
-                        },
-                        interactionSource = ctaInteraction,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .graphicsLayer {
-                                scaleX = ctaScale
-                                scaleY = ctaScale
-                            },
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentColor,
-                            contentColor = darkOnAccent
-                        )
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        AnimatedContent(
-                            targetState = btnLabel,
-                            transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
-                            label = "cta_label_anim"
-                        ) { label ->
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
+                    }
+                }
+            }
+
+            // Botón principal CTA + fila discreta de plataformas compatibles
+            val btnLabel = if (batchUrls.size > 1) {
+                "Descargar lote (${batchUrls.size} enlaces)"
+            } else {
+                when (selectedFormat) {
+                    MediaFormat.MP3_320 -> "Iniciar descarga (MP3 320)"
+                    MediaFormat.M4A -> "Iniciar descarga (M4A HQ)"
+                    MediaFormat.MP4_MAX -> "Iniciar descarga (Máxima)"
+                    MediaFormat.MP4_1080 -> "Iniciar descarga (1080p)"
+                    MediaFormat.MP4_720 -> "Iniciar descarga (720p)"
+                    MediaFormat.MP4_480 -> "Iniciar descarga (480p)"
+                }
+            }
+
+            val ctaInteraction = remember { MutableInteractionSource() }
+            val ctaPressed by ctaInteraction.collectIsPressedAsState()
+            val ctaScale by animateFloatAsState(
+                targetValue = if (ctaPressed) 0.975f else 1f,
+                animationSpec = tween(100),
+                label = "cta_scale"
+            )
+
+            Button(
+                onClick = {
+                    if (batchUrls.size > 1) {
+                        downloadViewModel.enqueueBatch(batchUrls, selectedFormat) {
+                            onNavigateToCompletedTab()
+                        }
+                    } else {
+                        val targetUrl = mediaPreview?.originalUrl?.takeIf { it.isNotBlank() } ?: urlInput
+                        if (targetUrl.isBlank()) {
+                            Toast.makeText(context, "Por favor pega un enlace multimedia", Toast.LENGTH_SHORT).show()
+                        } else if (UrlUtils.isDirectPlaylistUrl(targetUrl)) {
+                            downloadViewModel.analyzeUrl(targetUrl, forcePlaylist = true)
+                        } else {
+                            downloadViewModel.startUniversalDownload(targetUrl, selectedFormat) {
+                                onNavigateToCompletedTab()
+                            }
+                        }
+                    }
+                },
+                interactionSource = ctaInteraction,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .graphicsLayer {
+                        scaleX = ctaScale
+                        scaleY = ctaScale
+                    },
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentColor,
+                    contentColor = darkOnAccent
+                )
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(8.dp))
+                AnimatedContent(
+                    targetState = btnLabel,
+                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
+                    label = "cta_label_anim"
+                ) { label ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (mediaPreview == null && batchUrls.isEmpty()) {
+                val platforms = listOf("YouTube", "YT Music", "TikTok", "Instagram", "Facebook")
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    platforms.forEach { name ->
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.5.sp,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -447,114 +498,6 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = accentColor
-                    )
-                }
-            }
-        }
-    }
-
-    // Contenido útil cuando no hay vista previa ni lote activo (evita sensación de pantalla vacía)
-    if (mediaPreview == null && batchUrls.isEmpty()) {
-        item(key = "supported_platforms_row") {
-            val platforms = listOf("YouTube", "YT Music", "TikTok", "Instagram", "Facebook", "SoundCloud", "X")
-            androidx.compose.foundation.layout.Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Plataformas compatibles",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textSecondary
-                )
-                androidx.compose.foundation.lazy.LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(platforms, key = { it }) { name ->
-                        Surface(
-                            color = cardBg,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, borderCol.copy(alpha = 0.7f))
-                        ) {
-                            Text(
-                                text = name,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = palette.textPrimary.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (downloadedSongs.isNotEmpty()) {
-            item(key = "recent_downloads_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Recientes",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.textPrimary
-                    )
-                    TextButton(
-                        onClick = onNavigateToCompletedTab,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier.height(28.dp)
-                    ) {
-                        Text(
-                            text = "Ver todas →",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accentColor
-                        )
-                    }
-                }
-            }
-
-            items(downloadedSongs.take(3), key = { "recent_${it.id}" }) { song ->
-                val isVideoSong = song.isVideoDownload()
-                CompletedDownloadSongCard(
-                    song = song,
-                    isVideo = isVideoSong,
-                    onPlay = { onPlayMedia(song.toCompletedDownloadItem(isVideoSong)) },
-                    onDelete = {
-                        downloadViewModel.deleteDownload(song.id)
-                        Toast.makeText(context, "Descarga eliminada", Toast.LENGTH_SHORT).show()
-                    }
-                )
-            }
-        }
-
-        item(key = "share_tip_card") {
-            Surface(
-                color = cardBg.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, borderCol.copy(alpha = 0.55f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.LibraryMusic,
-                        contentDescription = null,
-                        tint = accentColor.copy(alpha = 0.85f),
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Tip: comparte cualquier enlace desde otra app directo a Aura Player.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textSecondary,
-                        maxLines = 2
                     )
                 }
             }
@@ -620,8 +563,8 @@ internal fun LazyListScope.completedDownloadsTab(
                 OutlinedButton(
                     onClick = { downloadViewModel.cancelAllDownloads() },
                     modifier = Modifier.weight(1f),
-                    border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.5f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF8A80))
+                    border = BorderStroke(1.dp, palette.danger.copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.danger)
                 ) {
                     Text("Cancelar todas", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
@@ -654,7 +597,7 @@ internal fun LazyListScope.completedDownloadsTab(
                 text = "EN PAUSA (${pausedDownloadList.size})",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFFFB300),
+                color = if (palette.isDark) Color(0xFFFFB300) else Color(0xFFB45309),
                 letterSpacing = 1.sp
             )
         }
@@ -704,7 +647,7 @@ internal fun LazyListScope.completedDownloadsTab(
                 text = "DESCARGAS CON ERROR (${failedDownloadList.size})",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFFF5252),
+                color = palette.danger,
                 letterSpacing = 1.sp
             )
         }
@@ -782,7 +725,7 @@ internal fun LazyListScope.completedDownloadsTab(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier.height(28.dp)
                     ) {
-                        Text("Limpiar", fontSize = 11.sp, color = Color.Gray)
+                        Text("Limpiar", fontSize = 11.sp, color = palette.textSecondary)
                     }
                 }
             }

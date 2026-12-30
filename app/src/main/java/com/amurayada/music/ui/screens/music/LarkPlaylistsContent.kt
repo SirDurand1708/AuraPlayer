@@ -8,8 +8,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PlaylistsContent(
     playlists: List<Playlist>,
@@ -53,6 +58,8 @@ internal fun PlaylistsContent(
     searchQuery: String = "",
     currentSongId: Long? = null,
     isPlaying: Boolean = false,
+    isGridView: Boolean = false,
+    onToggleGridView: () -> Unit = {},
     onCreatePlaylist: (parentFolderId: Long?) -> Unit,
     onPlaylistClick: (Playlist) -> Unit,
     onPlaylistPlay: (Playlist) -> Unit = {},
@@ -195,8 +202,16 @@ internal fun PlaylistsContent(
                     }
                 }
             )
-            else -> filtered.sortedWith(compareByDescending<Playlist> { it.isFolder }.thenByDescending { it.dateCreated })
+            else -> filtered.sortedWith(
+                compareByDescending<Playlist> { it.isFolder }
+                    .thenByDescending { pl ->
+                        playlistRecentActivity(pl, childMap[pl.id].orEmpty())
+                    }
+            )
         }
+    }
+    val playlistRows = remember(visiblePlaylists, isGridView) {
+        if (isGridView) visiblePlaylists.chunked(4) else emptyList()
     }
 
     val rootFoldersCount = remember(playlists) { playlists.count { it.isFolder } }
@@ -215,9 +230,11 @@ internal fun PlaylistsContent(
             rootFoldersCount == 0 ->
                 "$rootPlaylistsCount ${if (rootPlaylistsCount == 1) "playlist" else "playlists"} · $totalUniqueSongs $songsUnit"
             else ->
-                "$rootFoldersCount ${if (rootFoldersCount == 1) "carpeta" else "carpetas"} · $rootPlaylistsCount ${if (rootPlaylistsCount == 1) "playlist" else "playlists"} · $totalUniqueSongs $songsUnit"
+                "$rootFoldersCount carp. · $rootPlaylistsCount listas · $totalUniqueSongs"
         }
     }
+
+    val auraPalette = LocalAuraPalette.current
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Subencabezado Editorial Ultra-Denso (Stitch Opción 4) — fijado sobre la lista
@@ -251,7 +268,7 @@ internal fun PlaylistsContent(
                             Text(
                                 text = "Playlists",
                                 fontSize = 12.sp,
-                                color = Color.Gray,
+                                color = auraPalette.textSecondary,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.clickable { openedFolderId = null }
@@ -259,7 +276,7 @@ internal fun PlaylistsContent(
                             Text(
                                 text = " / ",
                                 fontSize = 12.sp,
-                                color = Color.Gray,
+                                color = auraPalette.textSecondary,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -277,7 +294,7 @@ internal fun PlaylistsContent(
                         Text(
                             text = "$subCount ${if (subCount == 1) "subplaylist" else "subplaylists"} · ${folderAllSongIds.size} $folderSongsLabel",
                             fontSize = 12.sp,
-                            color = Color.Gray,
+                            color = auraPalette.textSecondary,
                             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -301,7 +318,7 @@ internal fun PlaylistsContent(
                             Icon(
                                 Icons.Rounded.PlayArrow,
                                 contentDescription = "Reproducir todo",
-                                tint = Color(0xFF060A10),
+                                tint = auraPalette.onAccent,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -322,6 +339,22 @@ internal fun PlaylistsContent(
                             )
                         }
                     }
+                    Surface(
+                        onClick = onToggleGridView,
+                        shape = CircleShape,
+                        color = if (isGridView) MusicAccent.copy(alpha = 0.16f) else MusicCardBg,
+                        border = BorderStroke(1.dp, if (isGridView) MusicAccent else MusicBorder),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                                contentDescription = if (isGridView) "Vista lista" else "Vista cuadrícula",
+                                tint = if (isGridView) MusicAccent else MusicTextPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
         } else {
@@ -335,7 +368,7 @@ internal fun PlaylistsContent(
                 Text(
                     text = rootSummaryText,
                     fontSize = 12.sp,
-                    color = Color.Gray,
+                    color = auraPalette.textSecondary,
                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -357,7 +390,7 @@ internal fun PlaylistsContent(
                             Icon(
                                 Icons.Rounded.Add,
                                 contentDescription = "Crear nueva playlist",
-                                tint = Color(0xFF060A10),
+                                tint = auraPalette.onAccent,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -375,7 +408,7 @@ internal fun PlaylistsContent(
                             Icon(
                                 Icons.Rounded.Upload,
                                 contentDescription = "Exportar JSON",
-                                tint = if (canExport) MusicTextPrimary else Color.Gray.copy(alpha = 0.5f),
+                                tint = if (canExport) MusicTextPrimary else auraPalette.textSecondary.copy(alpha = 0.5f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -392,6 +425,22 @@ internal fun PlaylistsContent(
                                 Icons.Rounded.Download,
                                 contentDescription = "Importar JSON",
                                 tint = MusicTextPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onToggleGridView,
+                        shape = CircleShape,
+                        color = if (isGridView) MusicAccent.copy(alpha = 0.16f) else MusicCardBg,
+                        border = BorderStroke(1.dp, if (isGridView) MusicAccent else MusicBorder),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                                contentDescription = if (isGridView) "Vista lista" else "Vista cuadrícula",
+                                tint = if (isGridView) MusicAccent else MusicTextPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -461,8 +510,8 @@ internal fun PlaylistsContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(horizontal = if (isGridView) 12.dp else 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isGridView) 10.dp else 8.dp)
         ) {
 
         if (visiblePlaylists.isEmpty()) {
@@ -478,7 +527,7 @@ internal fun PlaylistsContent(
                             imageVector = if (openedFolder != null) Icons.Rounded.FolderOpen else Icons.AutoMirrored.Rounded.QueueMusic,
                             contentDescription = null,
                             modifier = Modifier.size(56.dp),
-                            tint = Color.Gray.copy(alpha = 0.4f)
+                            tint = auraPalette.textSecondary.copy(alpha = 0.45f)
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
@@ -488,13 +537,268 @@ internal fun PlaylistsContent(
                                 else -> "No tienes playlists todavía"
                             },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.Gray
+                            color = auraPalette.textSecondary
                         )
                     }
                 }
             }
         }
 
+        if (isGridView) {
+            items(
+                items = playlistRows,
+                key = { row -> "playlist_grid_row_${row.first().id}" },
+                contentType = { "playlist_grid_row" }
+            ) { rowPlaylists ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowPlaylists.forEach { playlist ->
+                        key(playlist.id) {
+                        var itemMenuExpanded by remember(playlist.id) { mutableStateOf(false) }
+                        val folderChildren = remember(playlist, childMap) {
+                            if (playlist.isFolder) childMap[playlist.id].orEmpty() else emptyList()
+                        }
+                        val folderSongIds = remember(playlist, folderChildren, validSongIds) {
+                            if (!playlist.isFolder) emptyList()
+                            else folderChildren.flatMap { it.songIds }.filter { it in validSongIds }.distinct()
+                        }
+                        val validCount = remember(playlist, folderSongIds, validSongIds) {
+                            if (playlist.isFolder) {
+                                folderSongIds.size
+                            } else if (playlist.songIds.isNotEmpty()) {
+                                playlist.songIds.count { it in validSongIds }
+                            } else {
+                                playlist.songCount
+                            }
+                        }
+                        val firstArt = remember(playlist, songMap) {
+                            playlist.artworkUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+                                ?: if (playlist.isFolder) {
+                                    null
+                                } else {
+                                    playlist.songIds.firstNotNullOfOrNull { songMap[it]?.albumArtUri }
+                                }
+                        }
+                        val hasActiveSong = currentSongId != null && (
+                            if (playlist.isFolder) currentSongId in folderSongIds else currentSongId in playlist.songIds
+                        )
+                        val palette = LocalAuraPalette.current
+
+                        Box(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (playlist.isFolder) {
+                                                openedFolderId = playlist.id
+                                            } else {
+                                                onPlaylistClick(playlist)
+                                            }
+                                        },
+                                        onLongClick = { itemMenuExpanded = true }
+                                    )
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            when {
+                                                playlist.isFolder -> palette.accent.copy(alpha = 0.14f)
+                                                palette.isDark -> Color(0xFF1E2838)
+                                                else -> Color(0xFFE2E8F0)
+                                            }
+                                        )
+                                        .border(
+                                            width = if (hasActiveSong) 1.5.dp else if (playlist.isFolder) 1.dp else 0.5.dp,
+                                            color = when {
+                                                hasActiveSong -> palette.accent
+                                                playlist.isFolder -> palette.accent.copy(alpha = 0.35f)
+                                                else -> palette.border
+                                            },
+                                            shape = RoundedCornerShape(8.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (firstArt != null) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(LocalContext.current)
+                                                .data(firstArt)
+                                                .size(240)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (playlist.isFolder) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.QueueMusic,
+                                            contentDescription = null,
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+
+                                    if (playlist.isFolder && firstArt != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(4.dp)
+                                                .size(18.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color.Black.copy(alpha = 0.68f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Folder,
+                                                contentDescription = null,
+                                                tint = palette.accent,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (hasActiveSong) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(4.dp)
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.72f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.Pause,
+                                                contentDescription = null,
+                                                tint = palette.accent,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color.Black.copy(alpha = 0.72f))
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = if (playlist.isFolder) "${folderChildren.size}" else "$validCount",
+                                            fontSize = 9.sp,
+                                            lineHeight = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = playlist.name,
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (hasActiveSong) palette.accent else palette.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = itemMenuExpanded,
+                                onDismissRequest = { itemMenuExpanded = false }
+                            ) {
+                                val canPlayItem = if (playlist.isFolder) folderSongIds.isNotEmpty() else validCount > 0
+                                DropdownMenuItem(
+                                    text = { Text(if (playlist.isFolder) "Reproducir todo" else "Reproducir") },
+                                    enabled = canPlayItem,
+                                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
+                                    onClick = {
+                                        itemMenuExpanded = false
+                                        if (playlist.isFolder) {
+                                            onPlayFolderSongs(playlist, folderSongIds)
+                                        } else {
+                                            onPlayPlaylist(playlist)
+                                        }
+                                    }
+                                )
+                                if (!playlist.isFolder) {
+                                    DropdownMenuItem(
+                                        text = { Text("Mover a carpeta…") },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null) },
+                                        onClick = {
+                                            itemMenuExpanded = false
+                                            onMovePlaylistToFolder(playlist)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Duplicar") },
+                                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+                                        onClick = {
+                                            itemMenuExpanded = false
+                                            onDuplicatePlaylist(playlist)
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Cambiar portada") },
+                                    leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
+                                    onClick = {
+                                        itemMenuExpanded = false
+                                        artworkTargetPlaylistId = playlist.id
+                                        artworkPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                )
+                                if (!playlist.artworkUri.isNullOrBlank()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Quitar portada") },
+                                        leadingIcon = { Icon(Icons.Rounded.HideImage, contentDescription = null) },
+                                        onClick = {
+                                            itemMenuExpanded = false
+                                            onUpdatePlaylistArtwork(playlist, null)
+                                            Toast.makeText(context, "Portada restaurada", Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Renombrar") },
+                                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                    onClick = {
+                                        itemMenuExpanded = false
+                                        onRenamePlaylist(playlist)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (playlist.isFolder) "Eliminar carpeta" else "Eliminar playlist", color = Color(0xFFFF5252)) },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = Color(0xFFFF5252)) },
+                                    onClick = {
+                                        itemMenuExpanded = false
+                                        onDeletePlaylist(playlist)
+                                    }
+                                )
+                            }
+                        }
+                        }
+                    }
+                    repeat(4 - rowPlaylists.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        } else {
         items(visiblePlaylists, key = { it.id }, contentType = { if (it.isFolder) "playlist_folder" else "user_playlist" }) { playlist ->
             var itemMenuExpanded by remember { mutableStateOf(false) }
             val folderChildren = remember(playlist, childMap) {
@@ -648,7 +952,7 @@ internal fun PlaylistsContent(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.Gray,
+                            color = auraPalette.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -744,5 +1048,15 @@ internal fun PlaylistsContent(
             }
         }
         }
+        }
     }
+}
+
+internal fun playlistRecentActivity(playlist: Playlist, children: List<Playlist>): Long {
+    val ownRecent = maxOf(playlist.dateCreated, playlist.songAddedAt.values.maxOrNull() ?: 0L)
+    if (!playlist.isFolder) return ownRecent
+    val childRecent = children.maxOfOrNull { child ->
+        maxOf(child.dateCreated, child.songAddedAt.values.maxOrNull() ?: 0L)
+    } ?: 0L
+    return maxOf(ownRecent, childRecent)
 }

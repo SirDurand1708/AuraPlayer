@@ -1,14 +1,14 @@
 {
-  "version": "3.4.0",
-  "version_code": 540,
-  "release_date": "2026-12-28",
-  "title": "Aura Player v3.4.0 — Detalle de Playlist Cinemático OLED y Playlists de Videos Ultra-Denso",
-  "changelog": "✨ v3.4.0: Rediseño de Detalle de Playlist (PHONK) según Stitch Opción 2 (Backdrop Cinemático OLED): cabecera hero full-bleed con portada y gradiente adaptativo oscuro/claro, barra superior flotante (Atrás + cápsula Buscar/Ordenar/Más), pill compacta 'Portada', título editorial + editar, metadatos tabulares (tnum) con conteo filtrado y botones circulares (+, Aleatorio, Reproducir). Se elimina el texto de ayuda 'Mantén presionada una canción para ver opciones' y se añade soporte dinámico de altura para búsqueda/selección, fast scroller sin solapamiento, deduplicación de IDs, contraste WCAG (palette.danger/onAccent/textSecondary) y drag-to-reorder blindado. Además, rediseño de Playlists de Videos (VideosPlaylistsSection) según Stitch Opción 4 (Breadcrumb Editorial Ultra-Denso): subencabezado compacto fijado con conteo tabular y botón circular +, tarjetas densas de 44dp, breadcrumb 'Playlists / Nombre' con Reproducir todo (con debounce) y Renombrar, deduplicación de videoIds, compartir seguro con ClipData y estados vacíos consistentes.",
+  "version": "3.5.0",
+  "version_code": 550,
+  "release_date": "2026-12-29",
+  "title": "Aura Player v3.5.0 — Rediseño Descargas/Videos, Cuadrícula 4× y Orden Reciente Real",
+  "changelog": "✨ v3.5.0: Rediseño de Descargas (Stitch Opción B — Estudio Compacto) eliminando por completo la sección Recientes y mejorando contraste WCAG en modo claro/oscuro. Rediseño de Videos (Stitch Opción A — Cuadrícula Cinemática Ultra-Compacta) sin bordes pesados, cabecera comprimida y chips finos. Nueva vista opcional en Cuadrícula Densa de 4 columnas por fila (persistida) para Canciones, canciones dentro de Playlists y Playlists/Subplaylists dentro de Carpetas. Corrección definitiva del orden 'Más recientes añadidos' mediante timestamps reales songAddedAt independientes del orden manual y actividad reciente en carpetas.",
   "android": {
-    "version": "3.4.0",
-    "version_code": 540,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.4.0/AuraPlayer-v3.4.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.4.0/AuraPlayer-v3.4.0-universal.apk",
+    "version": "3.5.0",
+    "version_code": 550,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.5.0/AuraPlayer-v3.5.0-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.5.0/AuraPlayer-v3.5.0-universal.apk",
     "min_version_code": 201
   }
 }

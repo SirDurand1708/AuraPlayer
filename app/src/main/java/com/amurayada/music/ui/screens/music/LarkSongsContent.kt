@@ -10,17 +10,22 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,16 +33,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.amurayada.music.ui.components.AuraFastScroller
+import com.amurayada.music.ui.components.EqualizerIndicator
+import com.amurayada.music.ui.theme.LocalAuraPalette
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Deselect
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -68,19 +80,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.amurayada.music.data.model.Song
 import com.amurayada.music.data.model.SongSort
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun SongsListContent(
     songs: List<Song>,
     currentSong: Song?,
     isPlaying: Boolean,
     currentSort: SongSort = SongSort.RECENT,
+    isGridView: Boolean = false,
+    onToggleGridView: () -> Unit = {},
     lrcKeys: Set<String> = emptySet(),
     hiddenSongsCount: Int = 0,
     isInitialLoading: Boolean = false,
@@ -213,7 +235,10 @@ internal fun SongsListContent(
     val allSelected = songs.isNotEmpty() && selectedIds.size == songs.size
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val showScrollToTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 12 } }
+    val songRows = remember(songs, isGridView) { if (isGridView) songs.chunked(4) else emptyList() }
+    val showScrollToTop by remember(isGridView) {
+        derivedStateOf { listState.firstVisibleItemIndex > if (isGridView) 4 else 12 }
+    }
     val showAlphabetIndex = (currentSort == SongSort.NAME_ASC || currentSort == SongSort.NAME_DESC) && songs.size > 30
     val currentSongIndex = remember(songs, currentSong?.id) {
         if (currentSong == null) -1 else songs.indexOfFirst { it.id == currentSong.id }
@@ -340,13 +365,21 @@ internal fun SongsListContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
                                 Text(
                                     text = "${songs.size} canciones",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 13.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MusicTextPrimary.copy(alpha = 0.7f),
-                                    maxLines = 1
+                                    color = LocalAuraPalette.current.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (hiddenSongsCount > 0) {
                                     Text(
@@ -358,20 +391,29 @@ internal fun SongsListContent(
                                 }
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (currentSongIndex >= 0) {
                                     Surface(
-                                        onClick = { scope.launch { listState.animateScrollToItem(currentSongIndex + 1) } },
+                                        onClick = {
+                                            val targetIndex = if (isGridView) (currentSongIndex / 4) + 1 else currentSongIndex + 1
+                                            scope.launch { listState.animateScrollToItem(targetIndex) }
+                                        },
                                         color = MusicCardBg,
                                         shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, MusicBorder)
+                                        border = BorderStroke(1.dp, MusicBorder),
+                                        modifier = Modifier.heightIn(min = 34.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MyLocation,
-                                            contentDescription = "Ir a canción actual",
-                                            tint = MusicAccent,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp).size(16.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MyLocation,
+                                                contentDescription = "Ir a canción actual",
+                                                tint = MusicAccent,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
 
@@ -379,19 +421,20 @@ internal fun SongsListContent(
                                     onClick = onPlayAll,
                                     color = MusicCardBg,
                                     shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, MusicBorder)
+                                    border = BorderStroke(1.dp, MusicBorder),
+                                    modifier = Modifier.heightIn(min = 34.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.PlayArrow,
                                             contentDescription = null,
                                             tint = MusicAccent,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(15.dp)
                                         )
-                                        Spacer(Modifier.width(4.dp))
+                                        Spacer(Modifier.width(3.dp))
                                         Text(
                                             text = "Todo",
                                             style = MaterialTheme.typography.labelSmall,
@@ -407,19 +450,20 @@ internal fun SongsListContent(
                                     onClick = onShuffle,
                                     color = MusicCardBg,
                                     shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, MusicBorder)
+                                    border = BorderStroke(1.dp, MusicBorder),
+                                    modifier = Modifier.heightIn(min = 34.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Shuffle,
                                             contentDescription = null,
                                             tint = MusicAccent,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(15.dp)
                                         )
-                                        Spacer(Modifier.width(4.dp))
+                                        Spacer(Modifier.width(3.dp))
                                         Text(
                                             text = "Aleatorio",
                                             style = MaterialTheme.typography.labelSmall,
@@ -430,57 +474,119 @@ internal fun SongsListContent(
                                         )
                                     }
                                 }
+
+                                Surface(
+                                    onClick = onToggleGridView,
+                                    color = if (isGridView) MusicAccent.copy(alpha = 0.16f) else MusicCardBg,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, if (isGridView) MusicAccent else MusicBorder),
+                                    modifier = Modifier.heightIn(min = 34.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                                            contentDescription = if (isGridView) "Vista lista" else "Vista cuadrícula",
+                                            tint = if (isGridView) MusicAccent else MusicTextPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
-                    items(songs, key = { it.id }, contentType = { "song_item" }) { song ->
-                        val isCurrent = currentSong?.id == song.id
-                        val isSelected = selectedIds.contains(song.id)
-                        LarkSongRow(
-                            song = song,
-                            isCurrent = isCurrent,
-                            isPlaying = isCurrent && isPlaying,
-                            inSelectionMode = inSelectionMode,
-                            isSelected = isSelected,
-                            lrcKeys = lrcKeys,
-                            showAlphabetPadding = false,
-                            onClick = {
-                                if (inSelectionMode) {
-                                    if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
-                                } else {
-                                    onSongClick(song)
+                    if (isGridView) {
+                        items(
+                            items = songRows,
+                            key = { row -> "song_grid_row_${row.first().id}" },
+                            contentType = { "song_grid_row" }
+                        ) { rowSongs ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowSongs.forEach { song ->
+                                    val isCurrent = currentSong?.id == song.id
+                                    val isSelected = selectedIds.contains(song.id)
+                                    SongGridCell(
+                                        song = song,
+                                        isCurrent = isCurrent,
+                                        isPlaying = isCurrent && isPlaying,
+                                        inSelectionMode = inSelectionMode,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            if (inSelectionMode) {
+                                                if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                            } else {
+                                                onSongClick(song)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
-                            },
-                            onLongClick = {
-                                if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
-                            },
-                            onPlayNext = { onPlayNext(song) },
-                            onAddToQueue = { onAddToQueue(song) },
-                            onAddToPlaylist = { onAddToPlaylist(song) },
-                            onEditTags = { onEditTags(song) },
-                            onShowDetails = { onShowDetails(song) },
-                            onStandardize = { onStandardize(song) },
-                            onShare = { onShare(song) },
-                            onHide = { onHide(song) },
-                            onDelete = { onDelete(song) }
-                        )
+                                repeat(4 - rowSongs.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        items(songs, key = { it.id }, contentType = { "song_item" }) { song ->
+                            val isCurrent = currentSong?.id == song.id
+                            val isSelected = selectedIds.contains(song.id)
+                            LarkSongRow(
+                                song = song,
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlaying,
+                                inSelectionMode = inSelectionMode,
+                                isSelected = isSelected,
+                                lrcKeys = lrcKeys,
+                                showAlphabetPadding = false,
+                                onClick = {
+                                    if (inSelectionMode) {
+                                        if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                    } else {
+                                        onSongClick(song)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                },
+                                onPlayNext = { onPlayNext(song) },
+                                onAddToQueue = { onAddToQueue(song) },
+                                onAddToPlaylist = { onAddToPlaylist(song) },
+                                onEditTags = { onEditTags(song) },
+                                onShowDetails = { onShowDetails(song) },
+                                onStandardize = { onStandardize(song) },
+                                onShare = { onShare(song) },
+                                onHide = { onHide(song) },
+                                onDelete = { onDelete(song) }
+                            )
+                        }
                     }
                 }
 
                 AuraFastScroller(
                     listState = listState,
-                    totalItems = songs.size,
+                    totalItems = if (isGridView) songRows.size else songs.size,
                     headerItemCount = 1,
                     labelForIndex = { idx ->
-                        val song = songs.getOrNull(idx)
+                        val songIdx = if (isGridView) idx * 4 else idx
+                        val song = songs.getOrNull(songIdx)
                         if (song == null) {
                             null
                         } else if (showAlphabetIndex) {
                             val first = song.title.trimStart().firstOrNull()?.uppercaseChar()
                             if (first != null && first in 'A'..'Z') first.toString() else "#"
                         } else {
-                            "#${idx + 1}"
+                            "#${songIdx + 1}"
                         }
                     }
                 )
@@ -491,7 +597,7 @@ internal fun SongsListContent(
                     exit = fadeOut() + scaleOut(),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = if (songs.size >= 15) 44.dp else 16.dp, bottom = 16.dp)
+                        .padding(end = if ((if (isGridView) songRows.size else songs.size) >= 15) 44.dp else 16.dp, bottom = 16.dp)
                 ) {
                     SmallFloatingActionButton(
                         onClick = { scope.launch { listState.animateScrollToItem(0) } },
@@ -503,5 +609,148 @@ internal fun SongsListContent(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SongGridCell(
+    song: Song,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    inSelectionMode: Boolean,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val palette = LocalAuraPalette.current
+    val artModel = remember(song.id, song.path, song.albumArtUri) {
+        com.amurayada.music.ui.utils.toArtModel(song)
+    }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(palette.cardBg)
+                .border(
+                    width = if (isCurrent || isSelected) 1.5.dp else 0.5.dp,
+                    color = when {
+                        isSelected -> palette.accent
+                        isCurrent -> palette.accent
+                        else -> palette.border
+                    },
+                    shape = RoundedCornerShape(8.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (artModel != null) {
+                val artRequest = remember(song.id, song.path, song.albumArtUri) {
+                    ImageRequest.Builder(context)
+                        .data(artModel)
+                        .size(240)
+                        .crossfade(true)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                }
+                AsyncImage(
+                    model = artRequest,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = palette.textSecondary.copy(alpha = 0.65f),
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            if (isCurrent) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = if (isPlaying) 0.45f else 0.28f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isPlaying) {
+                        EqualizerIndicator(
+                            isAnimating = true,
+                            color = palette.accent,
+                            maxHeight = 18.dp,
+                            barCount = 3,
+                            barWidth = 2.5.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Pause,
+                            contentDescription = "En pausa",
+                            tint = palette.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            if (inSelectionMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) palette.accent else Color.Black.copy(alpha = 0.55f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isSelected) palette.accent else Color.White.copy(alpha = 0.75f),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Seleccionada",
+                            tint = palette.onAccent,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = song.title,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isCurrent) palette.accent else palette.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = song.artist,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            color = palette.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

@@ -138,6 +138,31 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
         }
     }
 
+    companion object {
+        /**
+         * Assigns strictly monotonic timestamps for newly added songs so that:
+         * - Within a batch `[A, B, C]` (ordered newest-to-oldest from Songs), `A > B > C`.
+         * - Every song in the new batch has a timestamp strictly greater than any previously
+         *   recorded entry in [existingAddedAt].
+         */
+        internal fun assignAddedTimestamps(
+            existingAddedAt: Map<Long, Long>,
+            newSongIds: List<Long>,
+            now: Long = System.currentTimeMillis()
+        ): Map<Long, Long> {
+            if (newSongIds.isEmpty()) return existingAddedAt
+            val prevMax = existingAddedAt.values.maxOrNull() ?: 0L
+            val base = maxOf(now, prevMax + 1L)
+            val updated = LinkedHashMap<Long, Long>(existingAddedAt.size + newSongIds.size)
+            updated.putAll(existingAddedAt)
+            val size = newSongIds.size
+            newSongIds.forEachIndexed { idx, sid ->
+                updated[sid] = base + (size - 1 - idx)
+            }
+            return updated
+        }
+    }
+
     private fun mergeSongRefs(existing: List<PlaylistSongRef>, addedIds: List<Long>): List<PlaylistSongRef> {
         if (cachedCatalogById.isEmpty() || addedIds.isEmpty()) return existing
         val byId = existing.associateByTo(LinkedHashMap()) { it.id }
@@ -157,7 +182,8 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 if (songId in pl.songIds) {
                     pl.copy(
                         songIds = pl.songIds.filterNot { it == songId },
-                        songRefs = pl.songRefs.filterNot { it.id == songId }
+                        songRefs = pl.songRefs.filterNot { it.id == songId },
+                        songAddedAt = pl.songAddedAt - songId
                     )
                 } else pl
             }
@@ -184,6 +210,7 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
             while (candidate in existing) candidate++
             val distinctSongs = if (isFolder) emptyList() else initialSongIds.distinct()
             val refs = if (isFolder) emptyList() else mergeSongRefs(emptyList(), distinctSongs)
+            val addedAt = if (isFolder) emptyMap() else assignAddedTimestamps(emptyMap(), distinctSongs)
             added = true
             list + Playlist(
                 id = candidate,
@@ -191,7 +218,8 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 songIds = distinctSongs,
                 isFolder = isFolder,
                 parentId = resolvedParentId,
-                songRefs = refs
+                songRefs = refs,
+                songAddedAt = addedAt
             )
         }
         if (added) savePlaylists(allowEmpty = false)
@@ -245,7 +273,8 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                         changed = true
                         playlist.copy(
                             songIds = playlist.songIds + songId,
-                            songRefs = mergeSongRefs(playlist.songRefs, listOf(songId))
+                            songRefs = mergeSongRefs(playlist.songRefs, listOf(songId)),
+                            songAddedAt = assignAddedTimestamps(playlist.songAddedAt, listOf(songId))
                         )
                     } else {
                         playlist
@@ -265,12 +294,13 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
             list.map { playlist ->
                 if (playlist.id == playlistId && !playlist.isFolder) {
                     val existing = playlist.songIds.toSet()
-                    val toAdd = songIds.filter { it !in existing }
+                    val toAdd = songIds.distinct().filter { it !in existing }
                     if (toAdd.isNotEmpty()) {
                         changed = true
                         playlist.copy(
                             songIds = playlist.songIds + toAdd,
-                            songRefs = mergeSongRefs(playlist.songRefs, toAdd)
+                            songRefs = mergeSongRefs(playlist.songRefs, toAdd),
+                            songAddedAt = assignAddedTimestamps(playlist.songAddedAt, toAdd)
                         )
                     } else {
                         playlist
@@ -291,7 +321,8 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                     changed = true
                     playlist.copy(
                         songIds = playlist.songIds - songId,
-                        songRefs = playlist.songRefs.filterNot { it.id == songId }
+                        songRefs = playlist.songRefs.filterNot { it.id == songId },
+                        songAddedAt = playlist.songAddedAt - songId
                     )
                 } else {
                     playlist
@@ -377,7 +408,8 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                     changed = true
                     playlist.copy(
                         songIds = playlist.songIds.filterNot { it in toRemove },
-                        songRefs = playlist.songRefs.filterNot { it.id in toRemove }
+                        songRefs = playlist.songRefs.filterNot { it.id in toRemove },
+                        songAddedAt = playlist.songAddedAt - toRemove
                     )
                 } else {
                     playlist
@@ -424,7 +456,8 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                 artworkUri = original.artworkUri,
                 isFolder = false,
                 parentId = validParent,
-                songRefs = original.songRefs.toList()
+                songRefs = original.songRefs.toList(),
+                songAddedAt = original.songAddedAt.toMap()
             )
             duplicated = true
             list + copy
@@ -542,7 +575,8 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                         id = newId,
                         songIds = if (item.isFolder) emptyList() else item.songIds,
                         parentId = resolvedParentId,
-                        songRefs = if (item.isFolder) emptyList() else item.songRefs
+                        songRefs = if (item.isFolder) emptyList() else item.songRefs,
+                        songAddedAt = if (item.isFolder) emptyMap() else item.songAddedAt
                     )
                 }
                 imported = toAdd.size
@@ -616,7 +650,8 @@ class PlaylistRepository(private val context: Context) : PlaylistStoreRepository
                         localChanged = true
                         pl.copy(
                             songIds = filtered,
-                            songRefs = pl.songRefs.filter { it.id in validSongIds }
+                            songRefs = pl.songRefs.filter { it.id in validSongIds },
+                            songAddedAt = pl.songAddedAt.filterKeys { it in validSongIds }
                         )
                     } else {
                         pl

@@ -217,6 +217,8 @@ fun LarkStyleMusicScreen(
             ?: com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl(context)
     }
     var searchHistory by remember { mutableStateOf(prefsRepo.getMusicSearchHistory()) }
+    var isSongsGridView by remember { mutableStateOf(prefsRepo.isSongsGridView()) }
+    var isPlaylistsGridView by remember { mutableStateOf(prefsRepo.isPlaylistFoldersGridView()) }
     val saveSearchQuery: (String) -> Unit = { q ->
         searchHistory = prefsRepo.saveMusicSearchQuery(q)
     }
@@ -486,6 +488,12 @@ fun LarkStyleMusicScreen(
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                     currentSort = currentSort,
+                    isGridView = isSongsGridView,
+                    onToggleGridView = {
+                        val next = !isSongsGridView
+                        isSongsGridView = next
+                        prefsRepo.setSongsGridView(next)
+                    },
                     lrcKeys = libraryViewModel.lrcKeys,
                     hiddenSongsCount = libraryViewModel.hiddenSongs.size,
                     isInitialLoading = libraryViewModel.isLoading && displayedSongs.isEmpty() && searchQuery.isBlank(),
@@ -645,6 +653,12 @@ fun LarkStyleMusicScreen(
                     searchQuery = searchQuery,
                     currentSongId = currentSong?.id,
                     isPlaying = isPlaying,
+                    isGridView = isPlaylistsGridView,
+                    onToggleGridView = {
+                        val next = !isPlaylistsGridView
+                        isPlaylistsGridView = next
+                        prefsRepo.setPlaylistFoldersGridView(next)
+                    },
                     onCreatePlaylist = { parentFolderId ->
                         createPlaylistParentId = parentFolderId
                         showCreatePlaylistDialog = true

@@ -112,9 +112,9 @@ internal fun VideoMediaCollection(
     if (isGridView) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp, top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp, top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             items(items, key = { it.id }) { video ->
@@ -372,6 +372,39 @@ internal fun VideoOptionsMenu(
     }
 }
 
+@Composable
+internal fun VideoSlimFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = LocalAuraPalette.current
+    val bgColor = if (selected) VideoNeonCyan else VideoTitaniumCard
+    val contentColor = if (selected) VideoOnAccent else VideoTextSecondary
+    val borderStroke = if (selected) {
+        null
+    } else {
+        BorderStroke(0.5.dp, palette.border.copy(alpha = if (palette.isDark) 0.45f else 0.7f))
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = bgColor,
+        border = borderStroke
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoGridCard(
@@ -396,35 +429,54 @@ fun VideoGridCard(
             .crossfade(true)
             .build()
     }
+    val origin = remember(video.id, video.localFilePath) { videoOriginLabel(video) }
+    val thumbShape = RoundedCornerShape(10.dp)
 
-    Card(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = RoundedCornerShape(12.dp),
-        border = if (isSelected) BorderStroke(2.dp, VideoNeonCyan) else BorderStroke(1.dp, VideoBorderSlate),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) {
-                VideoNeonCyan.copy(alpha = 0.14f)
-            } else {
-                VideoTitaniumCard
-            }
-        )
+            .clip(thumbShape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(Color.Black)
-            ) {
+        // Miniatura 16:9 limpia de borde a borde, sin tarjeta pesada alrededor
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f),
+            shape = thumbShape,
+            color = VideoTitaniumCard,
+            border = if (isSelected) BorderStroke(2.dp, VideoNeonCyan) else null
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 AsyncImage(
                     model = imageRequest,
                     contentDescription = video.title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
+
+                if (inSelectionMode) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .size(20.dp),
+                        shape = RoundedCornerShape(50),
+                        color = if (isSelected) VideoNeonCyan else Color.Black.copy(alpha = 0.55f),
+                        border = BorderStroke(1.5.dp, if (isSelected) VideoNeonCyan else Color.White.copy(alpha = 0.8f))
+                    ) {
+                        if (isSelected) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = VideoOnAccent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+                }
 
                 if (video.durationFormatted.isNotBlank()) {
                     Surface(
@@ -437,68 +489,73 @@ fun VideoGridCard(
                         Text(
                             text = video.durationFormatted,
                             color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
                         )
                     }
                 }
             }
+        }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = video.title,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VideoTextPrimary,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = "${video.fileSizeFormatted.ifBlank { "Video" }} • ${videoOriginLabel(video)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VideoTextSecondary,
+        Spacer(Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = video.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VideoTextPrimary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${video.fileSizeFormatted.ifBlank { "Video" }} · $origin",
+                    style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.5.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = VideoTextSecondary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "Opciones",
+                        tint = VideoTextSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
-                Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.MoreVert,
-                            contentDescription = "Opciones",
-                            tint = VideoTextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    VideoOptionsMenu(
-                        expanded = menuExpanded,
-                        onDismiss = { menuExpanded = false },
-                        onPlay = onClick,
-                        onStandardize = onStandardize,
-                        onAddToPlaylist = onAddToPlaylist,
-                        onRemoveFromPlaylist = onRemoveFromPlaylist,
-                        onShare = onShare,
-                        onDelete = onDelete
-                    )
-                }
+                VideoOptionsMenu(
+                    expanded = menuExpanded,
+                    onDismiss = { menuExpanded = false },
+                    onPlay = onClick,
+                    onStandardize = onStandardize,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onRemoveFromPlaylist = onRemoveFromPlaylist,
+                    onShare = onShare,
+                    onDelete = onDelete
+                )
             }
         }
     }

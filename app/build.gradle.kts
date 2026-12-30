@@ -27,8 +27,8 @@ android {
         applicationId = "com.omnivault.media"
         minSdk = 24
         targetSdk = 36
-        versionCode = 540
-        versionName = "3.4.0"
+        versionCode = 550
+        versionName = "3.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val rawYtInnerTubeKey = System.getenv("YT_INNERTUBE_KEY").takeIf { !it.isNullOrBlank() }

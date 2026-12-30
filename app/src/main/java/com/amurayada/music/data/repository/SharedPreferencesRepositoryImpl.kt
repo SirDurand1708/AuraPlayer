@@ -169,6 +169,27 @@ class SharedPreferencesRepositoryImpl(context: Context) : PreferencesRepository 
         omniPrefs.edit().putString("playlist_sort_$playlistId", sortName).apply()
     }
 
+    override fun isSongsGridView(): Boolean =
+        omniPrefs.getBoolean("songs_grid_view", false)
+
+    override fun setSongsGridView(enabled: Boolean) {
+        omniPrefs.edit().putBoolean("songs_grid_view", enabled).apply()
+    }
+
+    override fun isPlaylistSongsGridView(): Boolean =
+        omniPrefs.getBoolean("playlist_songs_grid_view", false)
+
+    override fun setPlaylistSongsGridView(enabled: Boolean) {
+        omniPrefs.edit().putBoolean("playlist_songs_grid_view", enabled).apply()
+    }
+
+    override fun isPlaylistFoldersGridView(): Boolean =
+        omniPrefs.getBoolean("playlist_folders_grid_view", false)
+
+    override fun setPlaylistFoldersGridView(enabled: Boolean) {
+        omniPrefs.edit().putBoolean("playlist_folders_grid_view", enabled).apply()
+    }
+
     override fun getVideoGridView(): Boolean =
         omniPrefs.getBoolean("video_grid_view", false)
 

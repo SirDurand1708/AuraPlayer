@@ -60,6 +60,15 @@ interface PreferencesRepository {
     fun getPlaylistSort(playlistId: Long, defaultName: String): String
     fun setPlaylistSort(playlistId: Long, sortName: String)
 
+    fun isSongsGridView(): Boolean
+    fun setSongsGridView(enabled: Boolean)
+
+    fun isPlaylistSongsGridView(): Boolean
+    fun setPlaylistSongsGridView(enabled: Boolean)
+
+    fun isPlaylistFoldersGridView(): Boolean
+    fun setPlaylistFoldersGridView(enabled: Boolean)
+
     fun getVideoGridView(): Boolean
     fun setVideoGridView(enabled: Boolean)
 

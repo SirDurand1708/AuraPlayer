@@ -25,5 +25,7 @@ data class Playlist(
     val isFolder: Boolean = false,
     val parentId: Long? = null,
     // Song metadata refs for resilient re-matching after reinstall/rescan
-    val songRefs: List<PlaylistSongRef> = emptyList()
+    val songRefs: List<PlaylistSongRef> = emptyList(),
+    // Per-song insertion timestamps (songId -> epochMillis) for true "Recently Added" ordering
+    val songAddedAt: Map<Long, Long> = emptyMap()
 )

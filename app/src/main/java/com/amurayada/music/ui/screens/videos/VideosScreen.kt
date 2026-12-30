@@ -206,56 +206,40 @@ fun VideosScreen(
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        // Top Header (limpio, sin subtítulo truncado ni botones amontonados)
+        // Cabecera comprimida: Videos + contador tabular + acciones compactas
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(VideoNeonGreen, VideoNeonCyan, Color(0xFF7C4DFF))
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VideoLibrary,
-                        contentDescription = null,
-                        tint = Color.Black,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
                 Text(
                     text = stringResource(R.string.videos_title),
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     color = VideoTextPrimary,
                     maxLines = 1,
                     softWrap = false
                 )
-                Spacer(Modifier.width(8.dp))
                 Surface(
-                    color = VideoNeonCyan.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(10.dp)
+                    color = VideoTitaniumCard,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(0.5.dp, VideoBorderSlate.copy(alpha = 0.6f))
                 ) {
                     Text(
                         text = if (selectedSection == 0) "${videos.size}" else "${videoPlaylists.size}",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = VideoNeonCyan,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = FontWeight.SemiBold,
+                        color = VideoTextSecondary,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -264,39 +248,51 @@ fun VideosScreen(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (selectedSection == 0) {
-                    IconButton(onClick = {
-                        if (showSearchBar && searchQuery.isNotEmpty()) {
-                            videosViewModel.searchQuery.value = ""
-                        }
-                        showSearchBar = !showSearchBar
-                    }) {
+                    IconButton(
+                        onClick = {
+                            if (showSearchBar && searchQuery.isNotEmpty()) {
+                                videosViewModel.searchQuery.value = ""
+                            }
+                            showSearchBar = !showSearchBar
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
                         Icon(
                             imageVector = if (showSearchBar || searchQuery.isNotEmpty()) Icons.Rounded.SearchOff else Icons.Rounded.Search,
                             contentDescription = stringResource(R.string.videos_search_desc),
-                            tint = if (showSearchBar || searchQuery.isNotEmpty()) VideoNeonCyan else VideoTextPrimary
+                            tint = if (showSearchBar || searchQuery.isNotEmpty()) VideoNeonCyan else VideoTextSecondary,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                 }
-                IconButton(onClick = {
-                    val next = !isGridView
-                    isGridView = next
-                    prefsRepo.setVideoGridView(next)
-                }) {
+                IconButton(
+                    onClick = {
+                        val next = !isGridView
+                        isGridView = next
+                        prefsRepo.setVideoGridView(next)
+                    },
+                    modifier = Modifier.size(38.dp)
+                ) {
                     Icon(
                         imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
                         contentDescription = stringResource(if (isGridView) R.string.videos_view_list else R.string.videos_view_grid),
-                        tint = VideoTextPrimary
+                        tint = VideoTextSecondary,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
                 Box {
-                    IconButton(onClick = { showHeaderMenu = true }) {
+                    IconButton(
+                        onClick = { showHeaderMenu = true },
+                        modifier = Modifier.size(38.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = stringResource(R.string.action_more_options),
-                            tint = VideoTextPrimary
+                            tint = VideoTextSecondary,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                     DropdownMenu(
@@ -347,82 +343,100 @@ fun VideosScreen(
             }
         }
 
-        // Top Segment Switcher: Todos los videos | Playlists
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(VideoTitaniumCard)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            val allSelected = selectedSection == 0
-            val allBg by androidx.compose.animation.animateColorAsState(
-                if (allSelected) VideoNeonCyan else Color.Transparent,
-                androidx.compose.animation.core.tween(160),
-                label = "video_all_bg"
-            )
-            val allText by androidx.compose.animation.animateColorAsState(
-                if (allSelected) VideoOnAccent else VideoTextSecondary,
-                androidx.compose.animation.core.tween(160),
-                label = "video_all_text"
-            )
-            Surface(
-                onClick = {
-                    selectedSection = 0
-                    openedPlaylistId = null
-                },
-                shape = RoundedCornerShape(10.dp),
-                color = allBg,
+        // Tabs sobrios con indicador inferior: Todos los videos | Playlists (N)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .auraPressFeedback(pressedScale = 0.96f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
-                Text(
-                    text = stringResource(R.string.videos_tab_all),
-                    fontSize = 13.sp,
-                    fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = allText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                val allSelected = selectedSection == 0
+                val allTextColor by androidx.compose.animation.animateColorAsState(
+                    if (allSelected) VideoTextPrimary else VideoTextSecondary,
+                    androidx.compose.animation.core.tween(150),
+                    label = "video_all_text"
                 )
-            }
-            val playlistsSelected = selectedSection == 1
-            val plBg by androidx.compose.animation.animateColorAsState(
-                if (playlistsSelected) VideoNeonCyan else Color.Transparent,
-                androidx.compose.animation.core.tween(160),
-                label = "video_pl_bg"
-            )
-            val plText by androidx.compose.animation.animateColorAsState(
-                if (playlistsSelected) VideoOnAccent else VideoTextSecondary,
-                androidx.compose.animation.core.tween(160),
-                label = "video_pl_text"
-            )
-            Surface(
-                onClick = {
-                    selectedSection = 1
-                    selectedVideoIds.clear()
-                },
-                shape = RoundedCornerShape(10.dp),
-                color = plBg,
-                modifier = Modifier
-                    .weight(1f)
-                    .auraPressFeedback(pressedScale = 0.96f)
-            ) {
-                Text(
-                    text = stringResource(R.string.videos_tab_playlists, videoPlaylists.size),
-                    fontSize = 13.sp,
-                    fontWeight = if (playlistsSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = plText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                val allIndicator by androidx.compose.animation.animateColorAsState(
+                    if (allSelected) VideoNeonCyan else Color.Transparent,
+                    androidx.compose.animation.core.tween(150),
+                    label = "video_all_ind"
                 )
+                Column(
+                    modifier = Modifier
+                        .width(IntrinsicSize.Max)
+                        .clickable {
+                            selectedSection = 0
+                            openedPlaylistId = null
+                        }
+                        .padding(top = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = stringResource(R.string.videos_tab_all),
+                        fontSize = 13.5.sp,
+                        fontWeight = if (allSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = allTextColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(allIndicator)
+                    )
+                }
+
+                val playlistsSelected = selectedSection == 1
+                val plTextColor by androidx.compose.animation.animateColorAsState(
+                    if (playlistsSelected) VideoTextPrimary else VideoTextSecondary,
+                    androidx.compose.animation.core.tween(150),
+                    label = "video_pl_text"
+                )
+                val plIndicator by androidx.compose.animation.animateColorAsState(
+                    if (playlistsSelected) VideoNeonCyan else Color.Transparent,
+                    androidx.compose.animation.core.tween(150),
+                    label = "video_pl_ind"
+                )
+                Column(
+                    modifier = Modifier
+                        .width(IntrinsicSize.Max)
+                        .clickable {
+                            selectedSection = 1
+                            selectedVideoIds.clear()
+                        }
+                        .padding(top = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = stringResource(R.string.videos_tab_playlists, videoPlaylists.size),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.5.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = if (playlistsSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = plTextColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(plIndicator)
+                    )
+                }
             }
+            HorizontalDivider(
+                thickness = 0.75.dp,
+                color = VideoBorderSlate.copy(alpha = 0.5f)
+            )
         }
 
         val videoSectionStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -472,51 +486,41 @@ fun VideosScreen(
             )
         }
 
-        // Filtros rápidos con padding limpio y etiquetas claras (sin cortes en el borde)
-        val filterChipColors = FilterChipDefaults.filterChipColors(
-            containerColor = VideoTitaniumCard,
-            labelColor = VideoTextSecondary,
-            selectedContainerColor = VideoNeonCyan.copy(alpha = 0.2f),
-            selectedLabelColor = VideoNeonCyan
-        )
+        // Chips de filtro finos y ligeros
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             item {
-                FilterChip(
+                VideoSlimFilterPill(
+                    label = stringResource(R.string.videos_filter_all),
                     selected = !onlyDownloaded && !onlyCamera,
                     onClick = {
                         videosViewModel.setOnlyDownloaded(false)
                         videosViewModel.setOnlyCamera(false)
-                    },
-                    label = { Text(stringResource(R.string.videos_filter_all), fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                    colors = filterChipColors
+                    }
                 )
             }
             item {
-                FilterChip(
+                VideoSlimFilterPill(
+                    label = stringResource(R.string.videos_filter_downloaded),
                     selected = onlyDownloaded,
-                    onClick = { videosViewModel.setOnlyDownloaded(true) },
-                    label = { Text(stringResource(R.string.videos_filter_downloaded), fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                    colors = filterChipColors
+                    onClick = { videosViewModel.setOnlyDownloaded(true) }
                 )
             }
             item {
-                FilterChip(
+                VideoSlimFilterPill(
+                    label = stringResource(R.string.videos_filter_camera),
                     selected = onlyCamera,
-                    onClick = { videosViewModel.setOnlyCamera(!onlyCamera) },
-                    label = { Text(stringResource(R.string.videos_filter_camera), fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                    colors = filterChipColors
+                    onClick = { videosViewModel.setOnlyCamera(!onlyCamera) }
                 )
             }
             item {
-                FilterChip(
+                VideoSlimFilterPill(
+                    label = stringResource(R.string.videos_filter_no_whatsapp),
                     selected = hideWhatsAppClips,
-                    onClick = { videosViewModel.setHideWhatsAppClips(!hideWhatsAppClips) },
-                    label = { Text(stringResource(R.string.videos_filter_no_whatsapp), fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                    colors = filterChipColors
+                    onClick = { videosViewModel.setHideWhatsAppClips(!hideWhatsAppClips) }
                 )
             }
         }

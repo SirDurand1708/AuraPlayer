@@ -1,9 +1,9 @@
 # Elephant Memory — AuraPlayer
 
-- **last_verified_commit:** `3f2cffb` (`v3.3.0`, `versionCode = 530`)
-- **last_updated:** `2026-12-28`
+- **last_verified_commit:** `be9fcb1` (`v3.4.0`, `versionCode = 540`)
+- **last_updated:** `2026-12-29`
 - **branch:** `main`
-- **latest_release:** `v3.4.0` (`versionCode = 540`) — Detalle de Playlist Cinemático OLED (Stitch Opción 2) + Playlists de Videos Ultra-Denso (Stitch Opción 4)
+- **latest_release:** `v3.5.0` (`versionCode = 550`) — Rediseño Descargas B (sin Recientes) + Videos A (Cuadrícula Cinemática) + Cuadrícula Densa 4× opcional (Canciones / Playlists / Carpetas) + Fix orden reciente real (`songAddedAt`)
 
 ## Invariantes Arquitectónicos
 - `:domain` permanece Kotlin puro (sin imports `android.*`).

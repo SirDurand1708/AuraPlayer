@@ -80,6 +80,14 @@ object PlaylistBackupCodec {
                 obj.add("songRefs", refsArray)
             }
 
+            if (!playlist.isFolder && playlist.songAddedAt.isNotEmpty()) {
+                val addedAtObj = JsonObject()
+                playlist.songAddedAt.forEach { (sid, ts) ->
+                    addedAtObj.addProperty(sid.toString(), ts)
+                }
+                obj.add("songAddedAt", addedAtObj)
+            }
+
             jsonArray.add(obj)
         }
         return jsonArray
@@ -157,6 +165,18 @@ object PlaylistBackupCodec {
                 }
             }
 
+            val songAddedAt = mutableMapOf<Long, Long>()
+            val songAddedAtElem = obj.get("songAddedAt")
+            if (!isFolder && songAddedAtElem != null && songAddedAtElem.isJsonObject) {
+                for ((key, value) in songAddedAtElem.asJsonObject.entrySet()) {
+                    val sid = key.toLongOrNull() ?: continue
+                    val ts = if (!value.isJsonNull) runCatching { value.asLong }.getOrNull() else null
+                    if (sid >= 0L && ts != null && ts > 0L) {
+                        songAddedAt[sid] = ts
+                    }
+                }
+            }
+
             loaded.add(
                 Playlist(
                     id = id,
@@ -166,7 +186,8 @@ object PlaylistBackupCodec {
                     artworkUri = artworkUri,
                     isFolder = isFolder,
                     parentId = if (isFolder) null else parentId,
-                    songRefs = if (isFolder) emptyList() else songRefs
+                    songRefs = if (isFolder) emptyList() else songRefs,
+                    songAddedAt = if (isFolder) emptyMap() else songAddedAt
                 )
             )
         }
@@ -275,6 +296,7 @@ object PlaylistBackupCodec {
             val newSongIds = mutableListOf<Long>()
             val seenIds = HashSet<Long>(pl.songIds.size)
             val newSongRefs = mutableListOf<PlaylistSongRef>()
+            val newSongAddedAt = LinkedHashMap<Long, Long>(pl.songAddedAt.size)
 
             for (sid in pl.songIds) {
                 val direct = byId[sid]
@@ -282,6 +304,7 @@ object PlaylistBackupCodec {
                     if (seenIds.add(sid)) {
                         newSongIds.add(sid)
                         newSongRefs.add(direct)
+                        pl.songAddedAt[sid]?.let { newSongAddedAt[sid] = it }
                     }
                     continue
                 }
@@ -301,11 +324,15 @@ object PlaylistBackupCodec {
                         remappedTotal++
                         newSongIds.add(matchedId)
                         byId[matchedId]?.let { newSongRefs.add(it) }
+                        pl.songAddedAt[sid]?.let { ts ->
+                            newSongAddedAt[matchedId] = maxOf(newSongAddedAt[matchedId] ?: 0L, ts)
+                        }
                     }
                 } else if (!pruneUnmatched) {
                     if (seenIds.add(sid)) {
                         newSongIds.add(sid)
                         if (oldRef != null) newSongRefs.add(oldRef)
+                        pl.songAddedAt[sid]?.let { newSongAddedAt[sid] = it }
                     }
                 } else {
                     prunedTotal++
@@ -314,11 +341,12 @@ object PlaylistBackupCodec {
 
             val idsChanged = newSongIds != pl.songIds
             val refsChanged = newSongRefs != pl.songRefs
+            val addedAtChanged = newSongAddedAt != pl.songAddedAt
             if (idsChanged) idsChangedAny = true
-            if (refsChanged) refsUpdatedAny = true
+            if (refsChanged || addedAtChanged) refsUpdatedAny = true
 
-            if (idsChanged || refsChanged) {
-                pl.copy(songIds = newSongIds, songRefs = newSongRefs)
+            if (idsChanged || refsChanged || addedAtChanged) {
+                pl.copy(songIds = newSongIds, songRefs = newSongRefs, songAddedAt = newSongAddedAt)
             } else {
                 pl
             }

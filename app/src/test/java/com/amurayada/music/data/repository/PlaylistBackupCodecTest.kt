@@ -2,6 +2,10 @@ package com.amurayada.music.data.repository
 
 import com.amurayada.music.data.model.Playlist
 import com.amurayada.music.data.model.PlaylistSongRef
+import com.amurayada.music.data.model.Song
+import com.amurayada.music.ui.screens.music.playlistRecentActivity
+import com.amurayada.music.ui.screens.playlist.PlaylistSort
+import com.amurayada.music.ui.screens.playlist.sortPlaylistSongs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -152,5 +156,106 @@ class PlaylistBackupCodecTest {
                 """{"version":2,"updatedAt":1,"playlists":[{"id":1,"name":"A","songIds":[5]}]}"""
             )
         )
+    }
+
+    @Test
+    fun `encodeV2 and decode preserve songAddedAt and remain compatible with v1 without songAddedAt`() {
+        val playlist = Playlist(
+            id = 55L,
+            name = "Recientes",
+            songIds = listOf(10L, 20L, 30L),
+            dateCreated = 1_700_000_000_000L,
+            songAddedAt = mapOf(10L to 1_735_000_002L, 20L to 1_735_000_001L, 30L to 1_735_000_000L)
+        )
+
+        val json = PlaylistBackupCodec.encodeV2(listOf(playlist), updatedAt = 1_735_000_010L)
+        assertTrue(json.contains("\"songAddedAt\""))
+
+        val parsed = PlaylistBackupCodec.decode(json)
+        assertEquals(1, parsed.playlists.size)
+        assertEquals(
+            mapOf(10L to 1_735_000_002L, 20L to 1_735_000_001L, 30L to 1_735_000_000L),
+            parsed.playlists[0].songAddedAt
+        )
+
+        val v1Json = """[{"id":1,"name":"Old","dateCreated":100,"songIds":[1,2]}]"""
+        val parsedV1 = PlaylistBackupCodec.decode(v1Json)
+        assertTrue(parsedV1.playlists[0].songAddedAt.isEmpty())
+    }
+
+    @Test
+    fun `reconcileSongIds migrates songAddedAt when songId is remapped and drops pruned entries`() {
+        val playlists = listOf(
+            Playlist(
+                id = 1L,
+                name = "Viaje",
+                songIds = listOf(100L, 200L, 300L),
+                songRefs = listOf(
+                    PlaylistSongRef(100L, "/storage/emulated/0/Music/A.mp3", "Song A", "Artist A"),
+                    PlaylistSongRef(200L, "/storage/emulated/0/Music/B.mp3", "Song B", "Artist B"),
+                    PlaylistSongRef(300L, "/storage/emulated/0/Music/Deleted.mp3", "Gone", "Nobody")
+                ),
+                songAddedAt = mapOf(
+                    100L to 5_000L,
+                    200L to 6_000L,
+                    300L to 7_000L
+                )
+            )
+        )
+
+        val newCatalog = listOf(
+            PlaylistSongRef(901L, "/storage/emulated/0/Music/A.mp3", "Song A", "Artist A"),
+            PlaylistSongRef(200L, "/storage/emulated/0/Music/B.mp3", "Song B", "Artist B")
+        )
+
+        val result = PlaylistBackupCodec.reconcileSongIds(playlists, newCatalog, pruneUnmatched = true)
+        assertTrue(result.changed)
+        assertEquals(listOf(901L, 200L), result.playlists[0].songIds)
+        assertEquals(
+            mapOf(901L to 5_000L, 200L to 6_000L),
+            result.playlists[0].songAddedAt
+        )
+    }
+
+    @Test
+    fun `batch addition ABC followed by D orders RECENTLY_ADDED as D A B C and manual reorder does not alter it`() {
+        val songA = Song(id = 1L, title = "A", artist = "Art", album = "Alb", duration = 1000L, albumArtUri = null, path = "/a.mp3", dateAdded = 300L)
+        val songB = Song(id = 2L, title = "B", artist = "Art", album = "Alb", duration = 1000L, albumArtUri = null, path = "/b.mp3", dateAdded = 200L)
+        val songC = Song(id = 3L, title = "C", artist = "Art", album = "Alb", duration = 1000L, albumArtUri = null, path = "/c.mp3", dateAdded = 100L)
+        val songD = Song(id = 4L, title = "D", artist = "Art", album = "Alb", duration = 1000L, albumArtUri = null, path = "/d.mp3", dateAdded = 50L)
+
+        // Batch [A, B, C] added at t=1000 -> A=1002, B=1001, C=1000
+        val afterBatch = PlaylistRepository.assignAddedTimestamps(
+            existingAddedAt = emptyMap(),
+            newSongIds = listOf(songA.id, songB.id, songC.id),
+            now = 1_000L
+        )
+        // Single song D added at same millisecond t=1000 -> D=1003
+        val afterD = PlaylistRepository.assignAddedTimestamps(
+            existingAddedAt = afterBatch,
+            newSongIds = listOf(songD.id),
+            now = 1_000L
+        )
+
+        val songsInStorageOrder = listOf(songA, songB, songC, songD)
+        val recentOrder = sortPlaylistSongs(songsInStorageOrder, afterD, PlaylistSort.RECENTLY_ADDED)
+        assertEquals(listOf(songD.id, songA.id, songB.id, songC.id), recentOrder.map { it.id })
+
+        // Simulate manual reorder of playlist.songIds to [C, D, B, A] without touching songAddedAt
+        val manuallyReordered = listOf(songC, songD, songB, songA)
+        val manualOrder = sortPlaylistSongs(manuallyReordered, afterD, PlaylistSort.MANUAL)
+        assertEquals(listOf(songC.id, songD.id, songB.id, songA.id), manualOrder.map { it.id })
+
+        val recentOrderAfterManualMove = sortPlaylistSongs(manuallyReordered, afterD, PlaylistSort.RECENTLY_ADDED)
+        assertEquals(listOf(songD.id, songA.id, songB.id, songC.id), recentOrderAfterManualMove.map { it.id })
+
+        // Legacy playlist without songAddedAt sorts by song.dateAdded desc (not reversed!)
+        val legacyOrder = sortPlaylistSongs(listOf(songA, songB, songC), emptyMap(), PlaylistSort.RECENTLY_ADDED)
+        assertEquals(listOf(songA.id, songB.id, songC.id), legacyOrder.map { it.id })
+
+        // Folder recent activity reflects most recent child songAddedAt
+        val folder = Playlist(id = 10L, name = "Folder", dateCreated = 500L, isFolder = true)
+        val child = Playlist(id = 11L, name = "Sub", dateCreated = 600L, parentId = 10L, songAddedAt = afterD)
+        assertEquals(1_003L, playlistRecentActivity(folder, listOf(child)))
     }
 }

@@ -7,12 +7,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,6 +61,26 @@ enum class PlaylistSort(val label: String) {
     companion object {
         fun fromName(raw: String?): PlaylistSort =
             entries.firstOrNull { it.name == raw } ?: RECENTLY_ADDED
+    }
+}
+
+internal fun sortPlaylistSongs(
+    uniqueSongs: List<Song>,
+    songAddedAt: Map<Long, Long>,
+    sort: PlaylistSort
+): List<Song> {
+    return when (sort) {
+        PlaylistSort.RECENTLY_ADDED -> {
+            val indexById = uniqueSongs.withIndex().associate { it.value.id to it.index }
+            uniqueSongs.sortedWith(
+                compareByDescending<Song> { songAddedAt[it.id] ?: Long.MIN_VALUE }
+                    .thenByDescending { it.dateAdded }
+                    .thenBy { indexById[it.id] ?: Int.MAX_VALUE }
+            )
+        }
+        PlaylistSort.NAME_ASC -> uniqueSongs.sortedBy { it.title.lowercase() }
+        PlaylistSort.NAME_DESC -> uniqueSongs.sortedByDescending { it.title.lowercase() }
+        PlaylistSort.MANUAL -> uniqueSongs
     }
 }
 
@@ -113,6 +136,7 @@ fun PlaylistDetailScreen(
         )
     }
     val currentSortState by rememberUpdatedState(currentSort)
+    var isGridView by remember { mutableStateOf(prefsRepo.isPlaylistSongsGridView()) }
 
     var showAddSongDialog by remember(playlist.id) { mutableStateOf(false) }
     var showSortMenu by remember(playlist.id) { mutableStateOf(false) }
@@ -153,14 +177,9 @@ fun PlaylistDetailScreen(
         }
     }
 
-    val baseOrderedSongs = remember(uniqueSongs, currentSort, isReadOnly) {
+    val baseOrderedSongs = remember(uniqueSongs, playlist.songAddedAt, currentSort, isReadOnly) {
         if (isReadOnly) uniqueSongs
-        else when (currentSort) {
-            PlaylistSort.RECENTLY_ADDED -> uniqueSongs.reversed()
-            PlaylistSort.NAME_ASC -> uniqueSongs.sortedBy { it.title.lowercase() }
-            PlaylistSort.NAME_DESC -> uniqueSongs.sortedByDescending { it.title.lowercase() }
-            PlaylistSort.MANUAL -> uniqueSongs
-        }
+        else sortPlaylistSongs(uniqueSongs, playlist.songAddedAt, currentSort)
     }
 
     val displayedSongs = remember(baseOrderedSongs, searchQuery) {
@@ -169,6 +188,9 @@ fun PlaylistDetailScreen(
         else baseOrderedSongs.filter {
             it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
         }
+    }
+    val songRows = remember(displayedSongs, isGridView) {
+        if (isGridView) displayedSongs.chunked(4) else emptyList()
     }
 
     val totalSeconds = remember(uniqueSongs) { uniqueSongs.sumOf { it.duration } / 1000L }
@@ -205,13 +227,15 @@ fun PlaylistDetailScreen(
     var containerHeightPx by remember { mutableFloatStateOf(0f) }
     var overlayHeightPx by remember { mutableIntStateOf(0) }
     val headerItemCount = 1
-    val fastScrollerLabel = remember { { idx: Int -> "#${idx + 1}" } }
+    val fastScrollerLabel = remember(isGridView) {
+        { idx: Int -> "#${if (isGridView) idx * 4 + 1 else idx + 1}" }
+    }
 
     var draggingIndex by remember(playlist.id) { mutableIntStateOf(-1) }
     var draggingOffsetY by remember(playlist.id) { mutableFloatStateOf(0f) }
     var pointerViewportY by remember(playlist.id) { mutableFloatStateOf(0f) }
 
-    val canDragGlobally = !isReadOnly && currentSort == PlaylistSort.MANUAL && searchQuery.isBlank() && !isSearchActive && !inSelectionMode && onMoveSong != null
+    val canDragGlobally = !isReadOnly && !isGridView && currentSort == PlaylistSort.MANUAL && searchQuery.isBlank() && !isSearchActive && !inSelectionMode && onMoveSong != null
     LaunchedEffect(canDragGlobally, playlist.id, displayedSongs.size) {
         if (!canDragGlobally || draggingIndex >= displayedSongs.size) {
             draggingIndex = -1
@@ -591,6 +615,52 @@ fun PlaylistDetailScreen(
                             }
                         }
                     }
+                } else if (isGridView) {
+                    items(
+                        items = songRows,
+                        key = { row -> "playlist_grid_row_${row.first().id}" },
+                        contentType = { "playlist_song_grid_row" }
+                    ) { rowSongs ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowSongs.forEach { song ->
+                                val isCurrent = currentSong?.id == song.id
+                                val isSelected = song.id in selectedIds
+                                com.amurayada.music.ui.screens.music.SongGridCell(
+                                    song = song,
+                                    isCurrent = isCurrent,
+                                    isPlaying = isCurrent && isPlaying,
+                                    inSelectionMode = inSelectionMode,
+                                    isSelected = isSelected,
+                                    onClick = {
+                                        if (inSelectionMode) {
+                                            selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
+                                        } else if (onPlayOrderedList != null) {
+                                            onPlayOrderedList(song, displayedSongs)
+                                        } else {
+                                            onSongClick(song)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!inSelectionMode) {
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            contextMenuSong = song
+                                        } else {
+                                            selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(4 - rowSongs.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                 } else {
                     itemsIndexed(
                         items = displayedSongs,
@@ -784,7 +854,7 @@ fun PlaylistDetailScreen(
             }
             com.amurayada.music.ui.components.AuraFastScroller(
                 listState = listState,
-                totalItems = displayedSongs.size,
+                totalItems = if (isGridView) songRows.size else displayedSongs.size,
                 modifier = Modifier
                     .statusBarsPadding()
                     .padding(top = overlayInnerHeightDp, bottom = listBottomPaddingDp),
@@ -848,6 +918,22 @@ fun PlaylistDetailScreen(
                                     if (isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
                                     contentDescription = if (isSearchActive) "Cerrar búsqueda" else "Buscar en playlist",
                                     tint = if (isSearchActive) palette.accent else palette.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    val next = !isGridView
+                                    isGridView = next
+                                    prefsRepo.setPlaylistSongsGridView(next)
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                                    contentDescription = if (isGridView) "Vista lista" else "Vista cuadrícula",
+                                    tint = if (isGridView) palette.accent else palette.textPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }

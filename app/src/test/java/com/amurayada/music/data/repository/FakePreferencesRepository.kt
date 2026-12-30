@@ -18,6 +18,9 @@ class FakePreferencesRepository : PreferencesRepository {
     var storedClipboardMonitorEnabled: Boolean = true
     var storedSearchHistory: List<String> = emptyList()
     val storedPlaylistSorts = mutableMapOf<Long, String>()
+    var storedSongsGridView: Boolean = false
+    var storedPlaylistSongsGridView: Boolean = false
+    var storedPlaylistFoldersGridView: Boolean = false
     var storedVideoGridView: Boolean = false
     var storedVideoSortOrder: String = "DATE_DESC"
     var storedHideShortVideos: Boolean = false
@@ -82,6 +85,12 @@ class FakePreferencesRepository : PreferencesRepository {
     }
     override fun getPlaylistSort(playlistId: Long, defaultName: String) = storedPlaylistSorts[playlistId] ?: defaultName
     override fun setPlaylistSort(playlistId: Long, sortName: String) { storedPlaylistSorts[playlistId] = sortName }
+    override fun isSongsGridView() = storedSongsGridView
+    override fun setSongsGridView(enabled: Boolean) { storedSongsGridView = enabled }
+    override fun isPlaylistSongsGridView() = storedPlaylistSongsGridView
+    override fun setPlaylistSongsGridView(enabled: Boolean) { storedPlaylistSongsGridView = enabled }
+    override fun isPlaylistFoldersGridView() = storedPlaylistFoldersGridView
+    override fun setPlaylistFoldersGridView(enabled: Boolean) { storedPlaylistFoldersGridView = enabled }
     override fun getVideoGridView() = storedVideoGridView
     override fun setVideoGridView(enabled: Boolean) { storedVideoGridView = enabled }
     override fun getVideoSortOrder(defaultKey: String) = storedVideoSortOrder
