@@ -2,12 +2,26 @@ package com.amurayada.music
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,33 +29,35 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,11 +66,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import com.amurayada.music.model.MediaFormat
 import com.amurayada.music.service.MediaDownloadService
 import com.amurayada.music.ui.components.MeteredNetworkDialog
@@ -62,6 +80,8 @@ import com.amurayada.music.ui.components.isActiveNetworkMetered
 import com.amurayada.music.ui.theme.LocalAuraPalette
 import com.amurayada.music.ui.theme.MusicTheme
 import com.amurayada.music.utils.UrlUtils
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 class QuickDownloadActivity : ComponentActivity() {
 
@@ -75,8 +95,16 @@ class QuickDownloadActivity : ComponentActivity() {
     private var sharedUrl by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        disableActivityTransition(isOpen = true)
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        enableEdgeToEdge()
+        window.apply {
+            setBackgroundDrawable(ColorDrawable(0))
+            setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT
+            )
+        }
 
         val extracted = extractValidUrl(intent)
         if (extracted == null) {
@@ -152,6 +180,21 @@ class QuickDownloadActivity : ComponentActivity() {
         sharedUrl = extracted
     }
 
+    private fun disableActivityTransition(isOpen: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val type = if (isOpen) OVERRIDE_TRANSITION_OPEN else OVERRIDE_TRANSITION_CLOSE
+            overrideActivityTransition(type, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
+    override fun finish() {
+        super.finish()
+        disableActivityTransition(isOpen = false)
+    }
+
     private fun extractValidUrl(intent: Intent?): String? {
         val rawText = intent?.getStringExtra(Intent.EXTRA_TEXT) ?: return null
         val extracted = UrlUtils.extractUrlFromText(rawText)?.trim() ?: return null
@@ -217,7 +260,6 @@ private fun formatDisplayUrl(rawUrl: String): String {
         .removePrefix("WWW.")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QuickDownloadSheetContent(
     url: String,
@@ -228,7 +270,7 @@ private fun QuickDownloadSheetContent(
     onAllowCellularAlways: () -> Unit
 ) {
     val auraPalette = LocalAuraPalette.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val density = LocalDensity.current
 
     var isAudioMode by remember { mutableStateOf(true) }
     var selectedAudioFormat by remember { mutableStateOf(MediaFormat.M4A) }
@@ -236,6 +278,33 @@ private fun QuickDownloadSheetContent(
     // Keyed by url so a new share via onNewIntent always clears any stale metered dialog/format.
     var showMeteredDialog by remember(url) { mutableStateOf(false) }
     var pendingFormatToDownload by remember(url) { mutableStateOf<MediaFormat?>(null) }
+
+    var isVisible by remember { mutableStateOf(false) }
+    var isDismissing by remember { mutableStateOf(false) }
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    val dismissThresholdPx = with(density) { 96.dp.toPx() }
+
+    LaunchedEffect(Unit) {
+        isVisible = true
+    }
+
+    LaunchedEffect(isDismissing) {
+        if (isDismissing) {
+            isVisible = false
+            delay(180L)
+            onDismiss()
+        }
+    }
+
+    fun requestDismiss() {
+        if (!isDismissing) {
+            isDismissing = true
+        }
+    }
+
+    BackHandler(enabled = !showMeteredDialog) {
+        requestDismiss()
+    }
 
     val selectedFormat = if (isAudioMode) selectedAudioFormat else selectedVideoFormat
     val formatRows = remember(isAudioMode) {
@@ -246,225 +315,278 @@ private fun QuickDownloadSheetContent(
 
     val sheetContainerColor = if (isAmoledMode) Color(0xFF0A0D12) else auraPalette.cardBg
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = sheetContainerColor,
-        contentColor = auraPalette.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.48f),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(color = auraPalette.border)
-        }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp)
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = isVisible,
+            enter = fadeIn(animationSpec = tween(180)),
+            exit = fadeOut(animationSpec = tween(160)),
+            modifier = Modifier.fillMaxSize()
         ) {
-            // Cabecera compacta segura para 360dp
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Descarga rápida",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = auraPalette.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.52f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { requestDismiss() }
                     )
-                    if (platformName != null) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = auraPalette.cardBgActive,
-                            border = BorderStroke(1.dp, auraPalette.accent.copy(alpha = 0.35f))
-                        ) {
-                            Text(
-                                text = platformName,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = auraPalette.accent,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                TextButton(
-                    onClick = onOpenInApp,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.textButtonColors(contentColor = auraPalette.accent)
-                ) {
-                    Text(
-                        text = "Abrir en app",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // URL a ancho completo debajo de la cabecera
-            Text(
-                text = displayUrl,
-                style = MaterialTheme.typography.bodySmall,
-                color = auraPalette.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
             )
+        }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Selector segmentado Audio / Video
+        AnimatedVisibility(
+            visible = isVisible,
+            enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
+            exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(160)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(50),
-                color = auraPalette.chipUnselectedBg,
-                border = BorderStroke(1.dp, auraPalette.border)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(0, dragOffsetPx.roundToInt()) }
+                    .imePadding()
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dragOffsetPx > dismissThresholdPx) {
+                                    requestDismiss()
+                                } else {
+                                    dragOffsetPx = 0f
+                                }
+                            },
+                            onDragCancel = { dragOffsetPx = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                dragOffsetPx = (dragOffsetPx + dragAmount).coerceAtLeast(0f)
+                            }
+                        )
+                    },
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = sheetContainerColor,
+                contentColor = auraPalette.textPrimary,
+                border = BorderStroke(1.dp, auraPalette.border.copy(alpha = 0.6f))
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 10.dp, bottom = 20.dp)
                 ) {
-                    SegmentedModeButton(
-                        modifier = Modifier.weight(1f),
-                        label = "Audio",
-                        icon = Icons.Rounded.MusicNote,
-                        selected = isAudioMode,
-                        onClick = { isAudioMode = true }
+                    // Drag handle
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(auraPalette.border)
                     )
-                    SegmentedModeButton(
-                        modifier = Modifier.weight(1f),
-                        label = "Video",
-                        icon = Icons.Rounded.Videocam,
-                        selected = !isAudioMode,
-                        onClick = { isAudioMode = false }
-                    )
-                }
-            }
+                    Spacer(modifier = Modifier.height(14.dp))
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Cuadrícula compacta: 1x2 para Audio, 2x2 para Video
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                formatRows.forEach { rowOptions ->
+                    // Cabecera compacta segura para 360dp
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        rowOptions.forEach { option ->
-                            val isSelected = selectedFormat == option.format
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .selectable(
-                                        selected = isSelected,
-                                        role = Role.RadioButton,
-                                        onClick = {
-                                            if (isAudioMode) {
-                                                selectedAudioFormat = option.format
-                                            } else {
-                                                selectedVideoFormat = option.format
-                                            }
-                                        }
-                                    ),
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) auraPalette.cardBgActive else auraPalette.chipUnselectedBg,
-                                border = BorderStroke(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) auraPalette.accent else auraPalette.chipUnselectedBorder
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Descarga rápida",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = auraPalette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (platformName != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = auraPalette.cardBgActive,
+                                    border = BorderStroke(1.dp, auraPalette.accent.copy(alpha = 0.35f))
                                 ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = auraPalette.accent,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                    }
                                     Text(
-                                        text = option.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) auraPalette.textPrimary else auraPalette.textSecondary,
+                                        text = platformName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = auraPalette.accent,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
                             }
                         }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        TextButton(
+                            onClick = onOpenInApp,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            colors = ButtonDefaults.textButtonColors(contentColor = auraPalette.accent)
+                        ) {
+                            Text(
+                                text = "Abrir en app",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // URL a ancho completo debajo de la cabecera
+                    Text(
+                        text = displayUrl,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = auraPalette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Selector segmentado Audio / Video
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(50),
+                        color = auraPalette.chipUnselectedBg,
+                        border = BorderStroke(1.dp, auraPalette.border)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SegmentedModeButton(
+                                modifier = Modifier.weight(1f),
+                                label = "Audio",
+                                icon = Icons.Rounded.MusicNote,
+                                selected = isAudioMode,
+                                onClick = { isAudioMode = true }
+                            )
+                            SegmentedModeButton(
+                                modifier = Modifier.weight(1f),
+                                label = "Video",
+                                icon = Icons.Rounded.Videocam,
+                                selected = !isAudioMode,
+                                onClick = { isAudioMode = false }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Cuadrícula compacta: 1x2 para Audio, 2x2 para Video
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        formatRows.forEach { rowOptions ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowOptions.forEach { option ->
+                                    val isSelected = selectedFormat == option.format
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 42.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .selectable(
+                                                selected = isSelected,
+                                                role = Role.RadioButton,
+                                                onClick = {
+                                                    if (isAudioMode) {
+                                                        selectedAudioFormat = option.format
+                                                    } else {
+                                                        selectedVideoFormat = option.format
+                                                    }
+                                                }
+                                            ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isSelected) auraPalette.cardBgActive else auraPalette.chipUnselectedBg,
+                                        border = BorderStroke(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) auraPalette.accent else auraPalette.chipUnselectedBorder
+                                        )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = auraPalette.accent,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                            }
+                                            Text(
+                                                text = option.label,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) auraPalette.textPrimary else auraPalette.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    // Botón principal pill Descargar
+                    Button(
+                        onClick = {
+                            val started = onStartDownload(selectedFormat, false)
+                            if (!started) {
+                                pendingFormatToDownload = selectedFormat
+                                showMeteredDialog = true
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = auraPalette.accent,
+                            contentColor = auraPalette.onAccent
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Descargar",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Botón principal pill Descargar
-            Button(
-                onClick = {
-                    val started = onStartDownload(selectedFormat, false)
-                    if (!started) {
-                        pendingFormatToDownload = selectedFormat
-                        showMeteredDialog = true
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = auraPalette.accent,
-                    contentColor = auraPalette.onAccent
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Descargar",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
     }

@@ -1,14 +1,14 @@
 {
-  "version": "3.7.0",
-  "version_code": 570,
+  "version": "3.7.1",
+  "version_code": 571,
   "release_date": "2026-12-30",
-  "title": "Aura Player v3.7.0 — Descargador Pro (Hoja Rápida, Clips, Subtítulos y Cookies)",
-  "changelog": "🚀 v3.7.0 (Seal Etapa 1 + Etapa 2): Hoja rápida flotante al compartir enlaces (QuickDownloadActivity) para descargar desde YouTube, TikTok o Instagram sin salir de la app; recorte cuadrado 1:1 automático de carátulas YouTube; actualizador de yt-dlp en 1 clic (Stable/Nightly); protección de datos móviles (MeteredNetworkDialog); preferencia de códec H.264/AV1/VP9; SponsorBlock opcional tolerante a fallos; reporte de error copiable y 'Cancelar todas' vía BroadcastReceiver seguro en Android 15/16; recorte de tramos MM:SS (--download-sections) con diálogo exacto; subtítulos opcionales descargables o incrustados (--convert-subs srt); y cookies multi-sitio cifradas en WebView (Instagram, TikTok, Facebook, X / Twitter).",
+  "title": "Aura Player v3.7.1 — Fix Hoja Rápida en ColorOS / Pantallas Completas",
+  "changelog": "🩹 v3.7.1: Corrige la visualización de la hoja de descarga rápida (QuickDownloadActivity) en OPPO ColorOS y otros sistemas OEM: añade resizeableActivity=\"false\", taskAffinity=\"\" y launchMode=\"singleTop\" para evitar que se abra en una mini ventana flotante con bordes de redimensionamiento, y reemplaza el ModalBottomSheet anidado por un panel inferior edge-to-edge a pantalla completa anclado al borde inferior con cierre por deslizamiento.",
   "android": {
-    "version": "3.7.0",
-    "version_code": 570,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.7.0/AuraPlayer-v3.7.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.7.0/AuraPlayer-v3.7.0-universal.apk",
+    "version": "3.7.1",
+    "version_code": 571,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.7.1/AuraPlayer-v3.7.1-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.7.1/AuraPlayer-v3.7.1-universal.apk",
     "min_version_code": 201
   }
 }

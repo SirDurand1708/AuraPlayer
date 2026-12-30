@@ -1,9 +1,9 @@
 # Elephant Memory — AuraPlayer
 
-- **last_verified_commit:** `87f1d6f` (`v3.6.0`, `versionCode = 560`)
+- **last_verified_commit:** `38836fc` (`v3.7.0`, `versionCode = 570`)
 - **last_updated:** `2026-12-30`
 - **branch:** `main`
-- **latest_release:** `v3.7.0` (`versionCode = 570`) — Descargador Pro inspirado en Seal (Etapa 1 + Etapa 2: QuickDownloadActivity, carátula 1:1, actualizador yt-dlp, H.264/AV1, SponsorBlock, datos móviles, DownloadActionReceiver, clips MM:SS, subtítulos y cookies multi-sitio cifradas)
+- **latest_release:** `v3.7.1` (`versionCode = 571`) — Fix Hoja Rápida en ColorOS (anclado inferior edge-to-edge sin ventana flotante)
 
 ## Invariantes Arquitectónicos
 - `:domain` permanece Kotlin puro (sin imports `android.*`).
