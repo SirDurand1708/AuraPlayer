@@ -264,12 +264,7 @@ internal fun MainNavGraph(
                     val playlists by playlistViewModel.playlists.collectAsState()
                     val cleanAudioSongs = remember(songs, libraryViewModel.hiddenSongIds, libraryViewModel.deletedSongPaths) {
                         songs.filter { s ->
-                            val lower = s.path.lowercase()
-                            val isVideo = s.mimeType?.startsWith("video/", ignoreCase = true) == true ||
-                                s.album.equals("Video", ignoreCase = true) ||
-                                s.path.contains("/video/", ignoreCase = true) ||
-                                lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm")
-                            !isVideo &&
+                            !com.amurayada.music.ui.screens.downloads.isDownloadedVideoSong(s) &&
                                 !libraryViewModel.hiddenSongIds.contains(s.id) &&
                                 (s.path.isBlank() || !libraryViewModel.deletedSongPaths.contains(s.path))
                         }
@@ -367,10 +362,7 @@ internal fun MainNavGraph(
                     val folderPath = android.net.Uri.decode(encodedPath)
                     val folderSongs = remember(folderPath, songs, libraryViewModel.hiddenSongIds, libraryViewModel.deletedSongPaths) {
                         songs.filter { song ->
-                            val lower = song.path.lowercase()
-                            val isVideo = song.album.equals("Video", ignoreCase = true) ||
-                                song.path.contains("/video/", ignoreCase = true) ||
-                                lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm")
+                            val isVideo = com.amurayada.music.ui.screens.downloads.isDownloadedVideoSong(song)
                             val matchesFolder = if (folderPath.startsWith("/")) {
                                 val lastSlash = song.path.lastIndexOf('/')
                                 lastSlash > 0 && song.path.substring(0, lastSlash) == folderPath
@@ -697,10 +689,8 @@ internal fun MainNavGraph(
                                     path = item.localFilePath ?: item.url,
                                     dateAdded = System.currentTimeMillis()
                                 )
-                                val audioQueue = downloadedSongs.filter {
-                                    !it.album.contains("Video", ignoreCase = true) &&
-                                        !it.path.contains("/video/", ignoreCase = true) &&
-                                        !it.path.endsWith(".mp4", ignoreCase = true)
+                                val audioQueue = downloadedSongs.filterNot {
+                                    com.amurayada.music.ui.screens.downloads.isDownloadedVideoSong(it)
                                 }.ifEmpty { listOf(s) }
                                 playbackViewModel.playSong(s, audioQueue)
                             }

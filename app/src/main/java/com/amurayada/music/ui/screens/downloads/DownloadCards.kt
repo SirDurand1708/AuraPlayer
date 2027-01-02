@@ -137,11 +137,11 @@ fun UniversalActiveDownloadCard(
                         )
                     }
                 }
-                IconButton(onClick = onCancel, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = onCancel, modifier = Modifier.size(44.dp)) {
                     Icon(
                         Icons.Rounded.Close,
                         contentDescription = "Cancelar descarga",
-                        tint = Color.Gray,
+                        tint = palette.textSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -149,10 +149,12 @@ fun UniversalActiveDownloadCard(
 
             Spacer(Modifier.height(8.dp))
 
-            val isPreparing = state.status == DownloadStatus.QUEUED ||
-                state.status == DownloadStatus.FETCHING_METADATA ||
-                state.progress <= 0f
             val isProcessing = state.status == DownloadStatus.PROCESSING
+            val isPreparing = !isProcessing && (
+                state.status == DownloadStatus.QUEUED ||
+                    state.status == DownloadStatus.FETCHING_METADATA ||
+                    state.progress <= 0f
+                )
             val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
                 targetValue = state.progress.coerceIn(0f, 1f),
                 label = "download_progress"
@@ -183,25 +185,33 @@ fun UniversalActiveDownloadCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val etaSuffix = if (!isPreparing && !isProcessing && state.etaInSeconds > 0L) {
-                    " • ~${state.etaInSeconds}s"
+                    val m = state.etaInSeconds / 60L
+                    val s = state.etaInSeconds % 60L
+                    if (m > 0L) " • ~${m}m ${s.toString().padStart(2, '0')}s" else " • ~${s}s"
                 } else ""
                 val statusLabel = when {
-                    isPreparing -> state.speedText.ifBlank { "Preparando descarga…" }
                     isProcessing -> state.speedText.ifBlank { "Procesando…" }
-                    else -> "$percent% • ${state.speedText}$etaSuffix"
+                    isPreparing -> state.speedText.ifBlank { "Preparando descarga…" }
+                    state.speedText.isNotBlank() -> "$percent% • ${state.speedText}$etaSuffix"
+                    else -> "$percent%$etaSuffix"
                 }
                 Text(
                     text = statusLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = accentColor
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = state.format.label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = palette.textPrimary.copy(alpha = 0.6f)
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -209,12 +219,23 @@ fun UniversalActiveDownloadCard(
 
 }
 
+internal fun isDownloadedVideoSong(song: Song): Boolean {
+    val mimeType = song.mimeType
+    if (mimeType?.startsWith("video/", ignoreCase = true) == true) return true
+    if (song.album.equals("Video", ignoreCase = true)) return true
+    if (song.path.contains("/video/", ignoreCase = true)) return true
+    val lower = song.path.lowercase()
+    return lower.endsWith(".mp4") ||
+        lower.endsWith(".mkv") ||
+        lower.endsWith(".webm") ||
+        lower.endsWith(".mov") ||
+        lower.endsWith(".avi")
+}
+
 @Composable
 fun CompletedDownloadSongCard(
     song: Song,
-    isVideo: Boolean = song.album.contains("Video", ignoreCase = true) ||
-        song.path.contains("/video/", ignoreCase = true) ||
-        song.path.endsWith(".mp4", ignoreCase = true),
+    isVideo: Boolean = isDownloadedVideoSong(song),
     onPlay: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -275,8 +296,12 @@ fun CompletedDownloadSongCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(3.dp))
+                val formatTag = if (isVideo) "Video MP4" else "Audio HQ"
+                val subtitleText = song.artist.trim().takeIf { it.isNotEmpty() }
+                    ?.let { "$it • $formatTag" }
+                    ?: formatTag
                 Text(
-                    text = "${song.artist} • ${if (isVideo) "Video MP4" else "Audio HQ"}",
+                    text = subtitleText,
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.textPrimary.copy(alpha = 0.62f),
                     maxLines = 1,
@@ -289,7 +314,7 @@ fun CompletedDownloadSongCard(
             Box {
                 IconButton(
                     onClick = { menuExpanded = true },
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         Icons.Rounded.MoreVert,
@@ -316,21 +341,36 @@ fun CompletedDownloadSongCard(
                         onClick = {
                             menuExpanded = false
                             try {
-                                val shareUri = if (song.path.startsWith("content://")) {
-                                    android.net.Uri.parse(song.path)
+                                val path = song.path.trim()
+                                if (path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)) {
+                                    Toast.makeText(shareContext, "Archivo local no disponible", Toast.LENGTH_SHORT).show()
+                                    return@DropdownMenuItem
+                                }
+                                val shareUri = if (path.startsWith("content://")) {
+                                    android.net.Uri.parse(path)
                                 } else {
+                                    val file = java.io.File(path)
+                                    if (!file.exists()) {
+                                        Toast.makeText(shareContext, "Archivo no encontrado", Toast.LENGTH_SHORT).show()
+                                        return@DropdownMenuItem
+                                    }
                                     androidx.core.content.FileProvider.getUriForFile(
                                         shareContext,
                                         "${shareContext.packageName}.fileprovider",
-                                        java.io.File(song.path)
+                                        file
                                     )
                                 }
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = if (isVideo) "video/*" else "audio/*"
                                     putExtra(Intent.EXTRA_STREAM, shareUri)
+                                    clipData = android.content.ClipData.newRawUri(song.title, shareUri)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                shareContext.startActivity(Intent.createChooser(shareIntent, "Compartir ${song.title}"))
+                                val chooser = Intent.createChooser(sendIntent, "Compartir ${song.title}").apply {
+                                    clipData = android.content.ClipData.newRawUri(song.title, shareUri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                shareContext.startActivity(chooser)
                             } catch (_: Exception) {
                                 Toast.makeText(shareContext, "No se pudo compartir este archivo", Toast.LENGTH_SHORT).show()
                             }

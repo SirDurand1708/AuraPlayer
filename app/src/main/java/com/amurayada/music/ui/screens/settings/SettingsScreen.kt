@@ -3,64 +3,47 @@ package com.amurayada.music.ui.screens.settings
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.media.audiofx.AudioEffect
 import android.os.Build
 import android.os.PowerManager
-import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import com.amurayada.music.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.amurayada.music.R
 import com.amurayada.music.data.auth.SiteCookiesManager
 import com.amurayada.music.data.auth.SupportedCookieSite
 import com.amurayada.music.data.model.Song
+import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.ui.viewmodel.LibraryViewModel
 import com.amurayada.music.ui.viewmodel.PlaylistViewModel
 import com.amurayada.music.ui.viewmodel.SettingsViewModel
-import com.amurayada.music.data.LocalMediaScanner
-import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.utils.BulkMediaStandardizer
 import com.amurayada.music.utils.PlaylistBackupManager
 import com.amurayada.music.utils.StandardizeCandidate
-import java.text.DateFormat
-import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
+import java.text.DateFormat
+import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -79,22 +62,18 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var showCrashLogDialog by remember { mutableStateOf(false) }
+    var showCrashLogDialog by rememberSaveable { mutableStateOf(false) }
     var crashLogText by remember { mutableStateOf("") }
     var crashLogSizeKb by remember { mutableStateOf(0L) }
-    
 
-    
     val themeMode by settingsViewModel.themeMode.collectAsState()
     val dynamicColorsEnabled by settingsViewModel.useDynamicColors.collectAsState()
-    val sleepTimerMinutes by settingsViewModel.sleepTimerMinutes.collectAsState()
-    
-    var showThemeDialog by remember { mutableStateOf(false) }
-    var showRescanDialog by remember { mutableStateOf(false) }
-    var showSleepTimerDialog by remember { mutableStateOf(false) }
-    var showSiteCookiesSheet by remember { mutableStateOf(false) }
+
+    var showThemeDialog by rememberSaveable { mutableStateOf(false) }
+    var showRescanDialog by rememberSaveable { mutableStateOf(false) }
+    var showSiteCookiesSheet by rememberSaveable { mutableStateOf(false) }
     var connectedCookieSites by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var dismissedUpdateDialogVersion by remember { mutableStateOf<String?>(null) }
+    var dismissedUpdateDialogVersion by rememberSaveable { mutableStateOf<String?>(null) }
 
     val scope = rememberCoroutineScope()
     val refreshConnectedCookieSites: () -> Unit = {
@@ -112,12 +91,11 @@ fun SettingsScreen(
     }
     var isScanningStandardize by remember { mutableStateOf(false) }
     var standardizeCandidates by remember { mutableStateOf<List<StandardizeCandidate>?>(null) }
-    var pendingWriteChunks by remember { mutableStateOf<List<List<StandardizeCandidate>>>(emptyList()) }
     var isScanningDuplicates by remember { mutableStateOf(false) }
     var duplicateVideosToDelete by remember { mutableStateOf<List<DownloadItem>?>(null) }
     var isScanningAudioDuplicates by remember { mutableStateOf(false) }
     var duplicateSongsToDelete by remember { mutableStateOf<List<Pair<Song, Long>>?>(null) }
-    var lastStandardizedUndoBatch by remember { mutableStateOf<List<StandardizeCandidate>>(emptyList()) }
+    val lastStandardizedUndoBatch by settingsViewModel.lastStandardizedUndoBatch.collectAsState()
     var backupTreeLabel by remember { mutableStateOf(PlaylistBackupManager.getBackupTreeLabel(context)) }
     var lastBackupTimestamp by remember { mutableLongStateOf(PlaylistBackupManager.getLastBackupTimestamp(context)) }
 
@@ -148,6 +126,7 @@ fun SettingsScreen(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null && playlistViewModel != null) {
+            val hiddenSnapshot = libraryViewModel?.hiddenSongIds?.toList().orEmpty()
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     try {
@@ -162,11 +141,17 @@ fun SettingsScreen(
                             }
                         }
                         val hiddenArr = org.json.JSONArray()
-                        libraryViewModel?.hiddenSongIds?.forEach { hiddenArr.put(it) }
+                        hiddenSnapshot.forEach { hiddenArr.put(it) }
                         rootObj.put("hiddenSongIds", hiddenArr)
                         val json = rootObj.toString(2)
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                        val outStream = try {
+                            context.contentResolver.openOutputStream(uri, "wt")
+                        } catch (_: Exception) {
+                            context.contentResolver.openOutputStream(uri)
+                        } ?: return@withContext false
+                        outStream.use { out ->
                             out.write(json.toByteArray(Charsets.UTF_8))
+                            out.flush()
                         }
                         true
                     } catch (_: Exception) {
@@ -189,14 +174,29 @@ fun SettingsScreen(
             scope.launch {
                 val jsonText = withContext(Dispatchers.IO) {
                     try {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        val maxBytes = 10L * 1024L * 1024L
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(8 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) return@use null
+                                out.write(buf, 0, read)
+                            }
+                            out.toString(Charsets.UTF_8.name())
+                        }
                     } catch (_: Exception) {
                         null
                     }
                 }
-                if (jsonText != null) {
+                if (jsonText == null) {
+                    Toast.makeText(context, context.getString(R.string.settings_import_read_fail), Toast.LENGTH_SHORT).show()
+                } else {
                     val trimmed = jsonText.trimStart()
-                    var restoredHidden = 0
+                    val candidateHiddenIds = mutableListOf<Long>()
                     if (trimmed.startsWith("{")) {
                         try {
                             val rootObj = org.json.JSONObject(trimmed)
@@ -205,14 +205,17 @@ fun SettingsScreen(
                                 for (i in 0 until hiddenArr.length()) {
                                     val sid = hiddenArr.optLong(i, -1L)
                                     if (sid > 0L && !libraryViewModel.hiddenSongIds.contains(sid)) {
-                                        libraryViewModel.hideSong(sid)
-                                        restoredHidden++
+                                        candidateHiddenIds.add(sid)
                                     }
                                 }
                             }
                         } catch (_: Exception) {}
                     }
                     playlistViewModel.importPlaylistsJson(jsonText) { count ->
+                        val restoredHidden = if (count >= 0 && candidateHiddenIds.isNotEmpty() && libraryViewModel != null) {
+                            libraryViewModel.hideSongs(candidateHiddenIds)
+                            candidateHiddenIds.size
+                        } else 0
                         val msg = when {
                             count < 0 -> context.getString(R.string.settings_import_invalid)
                             count == 0 && restoredHidden == 0 -> context.getString(R.string.settings_import_empty)
@@ -257,35 +260,64 @@ fun SettingsScreen(
             }
         }
     }
-    var totalRenamedSoFar by remember { mutableIntStateOf(0) }
-
     var launchNextPermissionChunk: ((List<List<StandardizeCandidate>>) -> Unit)? = null
     val writePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        val currentChunk = pendingWriteChunks.firstOrNull()
-        val remaining = if (pendingWriteChunks.size > 1) pendingWriteChunks.drop(1) else emptyList()
+        val currentChunks = settingsViewModel.pendingStandardizeChunks
+        val currentChunk = currentChunks.firstOrNull()
+        val remaining = if (currentChunks.size > 1) currentChunks.drop(1) else emptyList()
         if (result.resultCode == Activity.RESULT_OK && currentChunk != null) {
             scope.launch {
-                val res = BulkMediaStandardizer.applyBatch(context, currentChunk, collectPermissionChunks = false)
-                totalRenamedSoFar += res.renamedCount
-                if (remaining.isNotEmpty()) {
-                    launchNextPermissionChunk?.invoke(remaining)
-                } else {
-                    pendingWriteChunks = emptyList()
-                    onRescanLibrary()
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.settings_standardize_count_ok, totalRenamedSoFar),
-                        Toast.LENGTH_LONG
-                    ).show()
+                try {
+                    val res = BulkMediaStandardizer.applyBatch(context, currentChunk, collectPermissionChunks = false)
+                    settingsViewModel.totalStandardizedSoFar += res.renamedCount
+                    if (!settingsViewModel.isStandardizeUndoMode && res.renamedCandidates.isNotEmpty()) {
+                        val chunkUndo = res.renamedCandidates.map { item ->
+                            val parent = java.io.File(item.currentPath).parentFile
+                            val newPath = if (parent != null) java.io.File(parent, "${item.targetBaseName}.${item.extension}").absolutePath else item.currentPath
+                            item.copy(
+                                currentPath = newPath,
+                                currentBaseName = item.targetBaseName,
+                                targetBaseName = item.currentBaseName,
+                                newTitle = item.currentBaseName
+                            )
+                        }
+                        settingsViewModel.appendStandardizedUndoBatch(chunkUndo)
+                    }
+                    if (remaining.isNotEmpty()) {
+                        launchNextPermissionChunk?.invoke(remaining)
+                    } else {
+                        val wasUndo = settingsViewModel.isStandardizeUndoMode
+                        settingsViewModel.pendingStandardizeChunks = emptyList()
+                        settingsViewModel.isStandardizeUndoMode = false
+                        val total = settingsViewModel.totalStandardizedSoFar
+                        if (total > 0) {
+                            if (wasUndo) settingsViewModel.setLastStandardizedUndoBatch(emptyList())
+                            onRescanLibrary()
+                        }
+                        val msgRes = when {
+                            total == 0 -> R.string.settings_standardize_fail
+                            wasUndo -> R.string.settings_standardize_restored
+                            else -> R.string.settings_standardize_count_ok
+                        }
+                        Toast.makeText(
+                            context,
+                            if (total > 0) context.getString(msgRes, total) else context.getString(msgRes),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                } catch (_: Exception) {
+                    settingsViewModel.pendingStandardizeChunks = emptyList()
+                    Toast.makeText(context, context.getString(R.string.settings_standardize_fail), Toast.LENGTH_SHORT).show()
                 }
             }
         } else {
-            pendingWriteChunks = emptyList()
-            if (totalRenamedSoFar > 0) {
+            settingsViewModel.pendingStandardizeChunks = emptyList()
+            val totalSoFar = settingsViewModel.totalStandardizedSoFar
+            if (totalSoFar > 0) {
                 onRescanLibrary()
-                Toast.makeText(context, context.getString(R.string.settings_standardize_count, totalRenamedSoFar), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.settings_standardize_count, totalSoFar), Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(context, context.getString(R.string.settings_standardize_perm_cancelled), Toast.LENGTH_SHORT).show()
             }
@@ -296,13 +328,14 @@ fun SettingsScreen(
         val first = chunks.firstOrNull()
         val sender = if (first != null) BulkMediaStandardizer.createWriteRequestIntentSender(context, first) else null
         if (sender != null) {
-            pendingWriteChunks = chunks
+            settingsViewModel.pendingStandardizeChunks = chunks
             writePermissionLauncher.launch(IntentSenderRequest.Builder(sender).build())
         } else {
-            pendingWriteChunks = emptyList()
-            if (totalRenamedSoFar > 0) {
+            settingsViewModel.pendingStandardizeChunks = emptyList()
+            val totalSoFar = settingsViewModel.totalStandardizedSoFar
+            if (totalSoFar > 0) {
                 onRescanLibrary()
-                Toast.makeText(context, context.getString(R.string.settings_standardize_count, totalRenamedSoFar), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.settings_standardize_count, totalSoFar), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -331,14 +364,7 @@ fun SettingsScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    
-    // Equalizer launcher
-    val equalizerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { /* Result handled */ }
 
-
-    
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -364,9 +390,14 @@ fun SettingsScreen(
             // Appearance Section
             item {
                 SettingsSection(title = stringResource(R.string.settings_appearance_section), icon = Icons.Rounded.Palette) {
+                    val themeLabelRes = when (themeMode) {
+                        "light" -> R.string.settings_theme_light
+                        "dark" -> R.string.settings_theme_dark
+                        else -> R.string.settings_theme_system
+                    }
                     SettingsItem(
                         title = stringResource(R.string.settings_theme),
-                        subtitle = settingsViewModel.getThemeModeDisplay(),
+                        subtitle = stringResource(themeLabelRes),
                         icon = Icons.Rounded.DarkMode,
                         onClick = { showThemeDialog = true }
                     )
@@ -584,18 +615,25 @@ fun SettingsScreen(
                                     if (!isUpdatingYtDlp) {
                                         isUpdatingYtDlp = true
                                         scope.launch {
-                                            val status = com.amurayada.music.MusicApplication.getInstance()
-                                                ?.updateYoutubeDLIfNeeded(force = true)
-                                            isUpdatingYtDlp = false
-                                            ytDlpVersionTick++
-                                            val msg = when (status) {
-                                                com.yausername.youtubedl_android.YoutubeDL.UpdateStatus.DONE ->
-                                                    "Motor yt-dlp actualizado"
-                                                com.yausername.youtubedl_android.YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE ->
-                                                    "Motor yt-dlp ya está al día"
-                                                else -> "No se pudo actualizar yt-dlp"
+                                            try {
+                                                val status = com.amurayada.music.MusicApplication.getInstance()
+                                                    ?.updateYoutubeDLIfNeeded(force = true)
+                                                ytDlpVersionTick++
+                                                val msg = when (status) {
+                                                    com.yausername.youtubedl_android.YoutubeDL.UpdateStatus.DONE ->
+                                                        "Motor yt-dlp actualizado"
+                                                    com.yausername.youtubedl_android.YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE ->
+                                                        "Motor yt-dlp ya está al día"
+                                                    else -> "No se pudo actualizar yt-dlp"
+                                                }
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                                throw ce
+                                            } catch (_: Exception) {
+                                                Toast.makeText(context, "No se pudo actualizar yt-dlp", Toast.LENGTH_SHORT).show()
+                                            } finally {
+                                                isUpdatingYtDlp = false
                                             }
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 },
@@ -632,6 +670,7 @@ fun SettingsScreen(
                             )
                             FilterChip(
                                 selected = ytDlpChannel != "nightly",
+                                enabled = !isUpdatingYtDlp,
                                 onClick = {
                                     ytDlpChannel = "stable"
                                     com.amurayada.music.MusicApplication.getInstance()?.setYoutubeDLChannel("stable")
@@ -641,6 +680,7 @@ fun SettingsScreen(
                             )
                             FilterChip(
                                 selected = ytDlpChannel == "nightly",
+                                enabled = !isUpdatingYtDlp,
                                 onClick = {
                                     ytDlpChannel = "nightly"
                                     com.amurayada.music.MusicApplication.getInstance()?.setYoutubeDLChannel("nightly")
@@ -794,16 +834,25 @@ fun SettingsScreen(
                             if (!isScanningStandardize) {
                                 isScanningStandardize = true
                                 scope.launch {
-                                    val found = BulkMediaStandardizer.scanCandidates(context)
-                                    isScanningStandardize = false
-                                    if (found.isEmpty()) {
+                                    try {
+                                        val found = BulkMediaStandardizer.scanCandidates(context)
+                                        if (found.isEmpty()) {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.settings_standardize_done_all),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            standardizeCandidates = found
+                                        }
+                                    } catch (_: Exception) {
                                         Toast.makeText(
                                             context,
-                                            context.getString(R.string.settings_standardize_done_all),
+                                            context.getString(R.string.settings_standardize_fail),
                                             Toast.LENGTH_SHORT
                                         ).show()
-                                    } else {
-                                        standardizeCandidates = found
+                                    } finally {
+                                        isScanningStandardize = false
                                     }
                                 }
                             }
@@ -816,17 +865,35 @@ fun SettingsScreen(
                             icon = Icons.AutoMirrored.Rounded.Undo,
                             onClick = {
                                 val undoBatch = lastStandardizedUndoBatch
-                                lastStandardizedUndoBatch = emptyList()
                                 scope.launch {
-                                    val result = BulkMediaStandardizer.applyBatch(context, undoBatch)
-                                    if (result.pendingPermissionChunks.isNotEmpty()) {
-                                        launchNextPermissionChunk?.invoke(result.pendingPermissionChunks)
-                                    } else {
-                                        onRescanLibrary()
+                                    try {
+                                        settingsViewModel.isStandardizeUndoMode = true
+                                        val result = BulkMediaStandardizer.applyBatch(context, undoBatch)
+                                        settingsViewModel.totalStandardizedSoFar = result.renamedCount
+                                        if (result.pendingPermissionChunks.isNotEmpty()) {
+                                            launchNextPermissionChunk.invoke(result.pendingPermissionChunks)
+                                        } else {
+                                            settingsViewModel.isStandardizeUndoMode = false
+                                            if (result.renamedCount > 0) {
+                                                settingsViewModel.setLastStandardizedUndoBatch(emptyList())
+                                                onRescanLibrary()
+                                            }
+                                            Toast.makeText(
+                                                context,
+                                                if (result.renamedCount > 0) {
+                                                    context.getString(R.string.settings_standardize_restored, result.renamedCount)
+                                                } else {
+                                                    context.getString(R.string.settings_standardize_fail)
+                                                },
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    } catch (_: Exception) {
+                                        settingsViewModel.isStandardizeUndoMode = false
                                         Toast.makeText(
                                             context,
-                                            context.getString(R.string.settings_standardize_restored, result.renamedCount),
-                                            Toast.LENGTH_LONG
+                                            context.getString(R.string.settings_standardize_fail),
+                                            Toast.LENGTH_SHORT
                                         ).show()
                                     }
                                 }
@@ -991,7 +1058,6 @@ fun SettingsScreen(
         settingsViewModel = settingsViewModel,
         scope = scope,
         themeMode = themeMode,
-        sleepTimerMinutes = sleepTimerMinutes,
         showCrashLogDialog = showCrashLogDialog,
         onDismissCrashLog = { showCrashLogDialog = false },
         crashLogText = crashLogText,
@@ -1001,27 +1067,36 @@ fun SettingsScreen(
         },
         showThemeDialog = showThemeDialog,
         onDismissThemeDialog = { showThemeDialog = false },
-        showSleepTimerDialog = showSleepTimerDialog,
-        onDismissSleepTimerDialog = { showSleepTimerDialog = false },
         showRescanDialog = showRescanDialog,
         onDismissRescanDialog = { showRescanDialog = false },
         onRescanLibrary = onRescanLibrary,
         standardizeCandidates = standardizeCandidates,
         onDismissStandardize = { standardizeCandidates = null },
         onStandardizeSuccess = { renamedCount, undoBatch, pendingChunks ->
-            totalRenamedSoFar = renamedCount
+            settingsViewModel.isStandardizeUndoMode = false
+            settingsViewModel.totalStandardizedSoFar = renamedCount
             if (undoBatch.isNotEmpty()) {
-                lastStandardizedUndoBatch = undoBatch
+                settingsViewModel.setLastStandardizedUndoBatch(undoBatch)
+            } else if (pendingChunks.isNotEmpty()) {
+                settingsViewModel.setLastStandardizedUndoBatch(emptyList())
             }
             if (pendingChunks.isNotEmpty()) {
-                launchNextPermissionChunk?.invoke(pendingChunks)
+                launchNextPermissionChunk.invoke(pendingChunks)
             } else {
-                onRescanLibrary()
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.settings_standardize_count_ok, totalRenamedSoFar),
-                    Toast.LENGTH_LONG
-                ).show()
+                if (renamedCount > 0) {
+                    onRescanLibrary()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_standardize_count_ok, renamedCount),
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_standardize_fail),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         },
         duplicateVideosToDelete = duplicateVideosToDelete,

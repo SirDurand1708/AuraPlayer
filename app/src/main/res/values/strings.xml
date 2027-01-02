@@ -61,6 +61,7 @@
     <string name="videos_filter_downloaded">Descargados</string>
     <string name="videos_filter_camera">Cámara</string>
     <string name="videos_filter_no_whatsapp">Sin WhatsApp</string>
+    <string name="videos_filter_no_short">Sin clips &lt;5s</string>
     <string name="videos_selected_count">%1$d seleccionados</string>
     <string name="videos_deleted_count">%1$d videos eliminados</string>
     <string name="videos_deleted_single">Video eliminado</string>
@@ -72,6 +73,16 @@
     <string name="videos_standardize_ok">Nombre estandarizado con éxito</string>
     <string name="videos_standardize_fail">No se pudo renombrar el archivo</string>
     <string name="videos_delete_fail">No se pudo eliminar el video</string>
+    <string name="videos_empty_filtered">Ningún video coincide con los filtros activos</string>
+    <string name="videos_clear_search">Limpiar búsqueda</string>
+    <string name="videos_clear_filters">Limpiar filtros</string>
+    <string name="videos_delete_confirm_title">Eliminar video</string>
+    <string name="videos_delete_confirm_single">¿Eliminar \"%1$s\" permanentemente del dispositivo?</string>
+    <string name="videos_delete_confirm_batch_title">Eliminar %1$d videos</string>
+    <string name="videos_delete_confirm_batch_body">¿Eliminar permanentemente los %1$d videos seleccionados del dispositivo?</string>
+    <string name="videos_delete_partial_count">%1$d eliminados (el resto cancelado)</string>
+    <string name="videos_action_cancel">Cancelar</string>
+    <string name="videos_action_delete">Eliminar</string>
 
     <!-- Ajustes -->
     <string name="settings_title">Ajustes</string>
@@ -177,6 +188,15 @@
     <string name="settings_about_crash_log_empty">Sin errores registrados</string>
     <string name="settings_about_license">Licencia</string>
     <string name="settings_about_license_sub">Código Abierto (GPL-3.0)</string>
+    <string name="settings_theme_system">Sistema</string>
+    <string name="settings_theme_light">Claro</string>
+    <string name="settings_theme_dark">Oscuro</string>
+    <string name="settings_import_read_fail">No se pudo leer el archivo seleccionado</string>
+    <string name="settings_bg_copy_fail">No se pudo cargar la imagen (archivo inválido o demasiado grande)</string>
+    <string name="settings_standardize_fail">No se pudo completar la estandarización</string>
+    <string name="settings_reset_personalization_title">Restablecer personalización</string>
+    <string name="settings_reset_personalization_body">Se restaurarán el color de énfasis, la escala de portada y se eliminará la imagen de fondo personalizada.</string>
+    <string name="settings_reset_personalization_confirm">Restablecer</string>
 
     <!-- Comunes / Navegación -->
     <string name="download_deleted_toast">Descarga eliminada</string>

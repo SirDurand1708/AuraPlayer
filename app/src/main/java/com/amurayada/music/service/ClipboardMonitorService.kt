@@ -21,6 +21,9 @@ class ClipboardMonitorService : Service(), ClipboardManager.OnPrimaryClipChanged
         private const val FOREGROUND_NOTIFICATION_ID = 9003
 
         fun startService(context: Context) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                return
+            }
             val intent = Intent(context, ClipboardMonitorService::class.java).apply {
                 action = ACTION_START_MONITORING
             }
@@ -40,32 +43,38 @@ class ClipboardMonitorService : Service(), ClipboardManager.OnPrimaryClipChanged
         }
     }
 
+    @Volatile
+    private var failedToStartForeground = false
+
     override fun onCreate() {
         super.onCreate()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            failedToStartForeground = true
+            stopSelf()
+            return
+        }
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboardManager?.addPrimaryClipChangedListener(this)
         startForegroundServiceNotification()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q || failedToStartForeground) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP_MONITORING) {
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         return START_STICKY
     }
 
     private fun startForegroundServiceNotification() {
-        // En Android 10+ el sistema restringe lectura de portapapeles en segundo plano y
-        // en Android 15/16 dataSync comparte una cuota de 6h/24h con MediaDownloadService.
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            stopSelf()
-            return
-        }
         NotificationHelper.createNotificationChannels(this)
 
         val notification = NotificationCompat.Builder(this, NotificationHelper.CHANNEL_DOWNLOADS_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification_download)
             .setContentTitle("Aura Player Activo")
             .setContentText("Supervisando enlaces copiados...")
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -75,6 +84,7 @@ class ClipboardMonitorService : Service(), ClipboardManager.OnPrimaryClipChanged
         try {
             startForeground(FOREGROUND_NOTIFICATION_ID, notification)
         } catch (e: Exception) {
+            failedToStartForeground = true
             com.amurayada.music.utils.AuraLogger.e("ClipboardMonitor", "startForeground error", e)
             stopSelf()
         }

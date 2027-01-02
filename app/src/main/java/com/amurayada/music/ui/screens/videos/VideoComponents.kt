@@ -1,27 +1,11 @@
 package com.amurayada.music.ui.screens.videos
-import coil3.request.crossfade
-
-import android.app.Activity
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -29,14 +13,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -44,19 +26,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import com.amurayada.music.ui.viewmodel.VideoPlaylist
-import com.amurayada.music.ui.viewmodel.VideosViewModel
+import coil3.request.crossfade
 import com.amurayada.music.model.DownloadItem
-import com.amurayada.music.model.SortOption
-import com.amurayada.music.utils.BulkMediaStandardizer
-import com.amurayada.music.utils.StandardizeCandidate
-import kotlinx.coroutines.launch
-import java.io.File
-
 import com.amurayada.music.ui.theme.LocalAuraPalette
+import com.amurayada.music.ui.viewmodel.isCameraVideoItem
+import com.amurayada.music.ui.viewmodel.isDownloadedVideoItem
+import com.amurayada.music.ui.viewmodel.isWhatsAppVideoItem
 
 @Composable
 internal fun SortOptionRow(label: String, selected: Boolean, onSelect: () -> Unit) {
@@ -85,22 +62,20 @@ internal fun SortOptionRow(label: String, selected: Boolean, onSelect: () -> Uni
     }
 }
 
-internal fun videoOriginLabel(video: DownloadItem): String {
-    val path = video.localFilePath ?: ""
-    return when {
-        video.id.startsWith("db_video_") || path.contains("/OmniVault", ignoreCase = true) -> "Descargado"
-        path.contains("/DCIM/Camera", ignoreCase = true) || path.contains("/Camera/", ignoreCase = true) -> "Cámara"
-        path.contains("WhatsApp", ignoreCase = true) -> "WhatsApp"
-        else -> "Local"
-    }
+internal fun videoOriginLabel(video: DownloadItem): String = when {
+    isDownloadedVideoItem(video) -> "Descargado"
+    isCameraVideoItem(video) -> "Cámara"
+    isWhatsAppVideoItem(video) -> "WhatsApp"
+    else -> "Local"
 }
 
 @Composable
 internal fun VideoMediaCollection(
     items: List<DownloadItem>,
     isGridView: Boolean,
-    selectedVideoIds: MutableList<String>? = null,
+    selectedVideoIds: Set<String> = emptySet(),
     allowSelection: Boolean = true,
+    onToggleSelect: (String) -> Unit = {},
     onVideoClick: (DownloadItem) -> Unit,
     onStandardize: (DownloadItem) -> Unit,
     onAddToPlaylist: (DownloadItem) -> Unit,
@@ -108,7 +83,7 @@ internal fun VideoMediaCollection(
     onShare: (DownloadItem) -> Unit,
     onDelete: (DownloadItem) -> Unit
 ) {
-    val inSelectionMode = allowSelection && !selectedVideoIds.isNullOrEmpty()
+    val inSelectionMode = allowSelection && selectedVideoIds.isNotEmpty()
     if (isGridView) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
@@ -118,21 +93,21 @@ internal fun VideoMediaCollection(
             modifier = Modifier.fillMaxSize()
         ) {
             items(items, key = { it.id }) { video ->
-                val isSelected = allowSelection && (selectedVideoIds?.contains(video.id) == true)
+                val isSelected = allowSelection && selectedVideoIds.contains(video.id)
                 VideoGridCard(
                     video = video,
                     inSelectionMode = inSelectionMode,
                     isSelected = isSelected,
                     onClick = {
-                        if (inSelectionMode && selectedVideoIds != null) {
-                            if (isSelected) selectedVideoIds.remove(video.id) else selectedVideoIds.add(video.id)
+                        if (inSelectionMode) {
+                            onToggleSelect(video.id)
                         } else {
                             onVideoClick(video)
                         }
                     },
                     onLongClick = {
-                        if (allowSelection && selectedVideoIds != null) {
-                            if (isSelected) selectedVideoIds.remove(video.id) else selectedVideoIds.add(video.id)
+                        if (allowSelection) {
+                            onToggleSelect(video.id)
                         }
                     },
                     onStandardize = { onStandardize(video) },
@@ -150,20 +125,21 @@ internal fun VideoMediaCollection(
             modifier = Modifier.fillMaxSize()
         ) {
             lazyItems(items, key = { it.id }) { video ->
-                val isSelected = allowSelection && (selectedVideoIds?.contains(video.id) == true)
+                val isSelected = allowSelection && selectedVideoIds.contains(video.id)
                 VideoListRow(
                     video = video,
+                    inSelectionMode = inSelectionMode,
                     isSelected = isSelected,
                     onClick = {
-                        if (inSelectionMode && selectedVideoIds != null) {
-                            if (isSelected) selectedVideoIds.remove(video.id) else selectedVideoIds.add(video.id)
+                        if (inSelectionMode) {
+                            onToggleSelect(video.id)
                         } else {
                             onVideoClick(video)
                         }
                     },
                     onLongClick = {
-                        if (allowSelection && selectedVideoIds != null) {
-                            if (isSelected) selectedVideoIds.remove(video.id) else selectedVideoIds.add(video.id)
+                        if (allowSelection) {
+                            onToggleSelect(video.id)
                         }
                     },
                     onStandardize = { onStandardize(video) },
@@ -181,6 +157,7 @@ internal fun VideoMediaCollection(
 @Composable
 fun VideoListRow(
     video: DownloadItem,
+    inSelectionMode: Boolean = false,
     isSelected: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
@@ -191,6 +168,9 @@ fun VideoListRow(
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(inSelectionMode) {
+        if (inSelectionMode) menuExpanded = false
+    }
     val context = LocalContext.current
     val thumbData = video.thumbnailUrl ?: video.localFilePath ?: video.url
     val imageRequest = remember(video.id, thumbData) {
@@ -200,7 +180,7 @@ fun VideoListRow(
             .crossfade(true)
             .build()
     }
-    val origin = remember(video.id, video.localFilePath) { videoOriginLabel(video) }
+    val origin = remember(video.id, video.localFilePath, video.speedText, video.title) { videoOriginLabel(video) }
 
     Surface(
         modifier = Modifier
@@ -234,6 +214,28 @@ fun VideoListRow(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
+                if (inSelectionMode) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                            .size(20.dp),
+                        shape = RoundedCornerShape(50),
+                        color = if (isSelected) VideoNeonCyan else Color.Black.copy(alpha = 0.55f),
+                        border = BorderStroke(1.5.dp, if (isSelected) VideoNeonCyan else Color.White.copy(alpha = 0.8f))
+                    ) {
+                        if (isSelected) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = VideoOnAccent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 if (video.durationFormatted.isNotBlank()) {
                     Surface(
                         modifier = Modifier
@@ -296,28 +298,30 @@ fun VideoListRow(
                 }
             }
 
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.MoreVert,
-                        contentDescription = "Opciones",
-                        tint = VideoTextSecondary,
-                        modifier = Modifier.size(18.dp)
+            if (!inSelectionMode) {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = "Opciones",
+                            tint = VideoTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    VideoOptionsMenu(
+                        expanded = menuExpanded,
+                        onDismiss = { menuExpanded = false },
+                        onPlay = onClick,
+                        onStandardize = onStandardize,
+                        onAddToPlaylist = onAddToPlaylist,
+                        onRemoveFromPlaylist = onRemoveFromPlaylist,
+                        onShare = onShare,
+                        onDelete = onDelete
                     )
                 }
-                VideoOptionsMenu(
-                    expanded = menuExpanded,
-                    onDismiss = { menuExpanded = false },
-                    onPlay = onClick,
-                    onStandardize = onStandardize,
-                    onAddToPlaylist = onAddToPlaylist,
-                    onRemoveFromPlaylist = onRemoveFromPlaylist,
-                    onShare = onShare,
-                    onDelete = onDelete
-                )
             }
         }
     }
@@ -365,8 +369,8 @@ internal fun VideoOptionsMenu(
             onClick = { onDismiss(); onShare() }
         )
         DropdownMenuItem(
-            text = { Text("Eliminar", color = Color(0xFFFF5252)) },
-            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = Color(0xFFFF5252)) },
+            text = { Text("Eliminar", color = VideoDangerRed) },
+            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = VideoDangerRed) },
             onClick = { onDismiss(); onDelete() }
         )
     }
@@ -420,6 +424,9 @@ fun VideoGridCard(
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(inSelectionMode) {
+        if (inSelectionMode) menuExpanded = false
+    }
     val context = LocalContext.current
     val thumbData = video.thumbnailUrl ?: video.localFilePath ?: video.url
     val imageRequest = remember(video.id, thumbData) {
@@ -429,7 +436,7 @@ fun VideoGridCard(
             .crossfade(true)
             .build()
     }
-    val origin = remember(video.id, video.localFilePath) { videoOriginLabel(video) }
+    val origin = remember(video.id, video.localFilePath, video.speedText, video.title) { videoOriginLabel(video) }
     val thumbShape = RoundedCornerShape(10.dp)
 
     Column(
@@ -533,29 +540,31 @@ fun VideoGridCard(
                 )
             }
 
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.MoreVert,
-                        contentDescription = "Opciones",
-                        tint = VideoTextSecondary,
-                        modifier = Modifier.size(18.dp)
+            if (!inSelectionMode) {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = "Opciones",
+                            tint = VideoTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    VideoOptionsMenu(
+                        expanded = menuExpanded,
+                        onDismiss = { menuExpanded = false },
+                        onPlay = onClick,
+                        onStandardize = onStandardize,
+                        onAddToPlaylist = onAddToPlaylist,
+                        onRemoveFromPlaylist = onRemoveFromPlaylist,
+                        onShare = onShare,
+                        onDelete = onDelete
                     )
                 }
-
-                VideoOptionsMenu(
-                    expanded = menuExpanded,
-                    onDismiss = { menuExpanded = false },
-                    onPlay = onClick,
-                    onStandardize = onStandardize,
-                    onAddToPlaylist = onAddToPlaylist,
-                    onRemoveFromPlaylist = onRemoveFromPlaylist,
-                    onShare = onShare,
-                    onDelete = onDelete
-                )
             }
         }
     }

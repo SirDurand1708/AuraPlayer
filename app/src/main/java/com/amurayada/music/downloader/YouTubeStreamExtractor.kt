@@ -1,8 +1,10 @@
 package com.amurayada.music.downloader
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.amurayada.music.model.MediaFormat
 import com.amurayada.music.model.PlatformType
+import com.amurayada.music.utils.SafeHttpUrlValidator
 import com.amurayada.music.utils.UrlUtils
 import com.amurayada.music.data.newpipe.NewPipeDownloader
 import org.schabi.newpipe.extractor.NewPipe
@@ -24,12 +26,24 @@ import java.util.regex.Pattern
  * Extractor dedicado para YouTube y YouTube Music (InnerTube, Piped y NewPipe).
  */
 internal object YouTubeStreamExtractor {
+    private val newPipeInitLock = Any()
+
+    private fun ensureNewPipeInitialized() {
+        if (NewPipe.getDownloader() == null) {
+            synchronized(newPipeInitLock) {
+                if (NewPipe.getDownloader() == null) {
+                    NewPipe.init(NewPipeDownloader())
+                }
+            }
+        }
+    }
+
     /**
      * Detecta si una URL corresponde a una lista de reproducción o álbum de YouTube.
      */
     fun isYouTubePlaylist(url: String): Boolean {
-        val lower = url.lowercase()
-        return (lower.contains("youtube.com") || lower.contains("youtu.be")) && lower.contains("list=")
+        val isYt = SafeHttpUrlValidator.hostMatches(url, "youtube.com", "youtu.be", "youtube-nocookie.com")
+        return isYt && url.lowercase().contains("list=")
     }
 
     /**
@@ -65,7 +79,7 @@ internal object YouTubeStreamExtractor {
 
             MediaExtractor.client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
+                    val body = SafeHttpUrlValidator.readBoundedString(resp.body)
                     val videoIdMatcher = Pattern.compile("\"videoId\":\\s*\"([a-zA-Z0-9_-]{11})\"").matcher(body)
                     val ids = mutableListOf<String>()
                     val seen = mutableSetOf<String>()
@@ -97,7 +111,7 @@ internal object YouTubeStreamExtractor {
                 val req = Request.Builder().url(oembedUrl).header("User-Agent", MediaExtractor.BROWSER_USER_AGENT).build()
                 MediaExtractor.previewClient.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val body = resp.body?.string() ?: ""
+                        val body = SafeHttpUrlValidator.readBoundedString(resp.body)
                         val root = JsonParser.parseString(body).asJsonObject
                         val title = root.get("title")?.asString ?: "Álbum / Lista de Reproducción"
                         val author = root.get("author_name")?.asString ?: "YouTube Music"
@@ -123,9 +137,7 @@ internal object YouTubeStreamExtractor {
 
         // 1. Intentar mediante NewPipeExtractor para duración exacta y carátula HD
         try {
-            if (NewPipe.getDownloader() == null) {
-                NewPipe.init(NewPipeDownloader())
-            }
+            ensureNewPipeInitialized()
             val service = ServiceList.YouTube
             val ytWatchUrl = "https://www.youtube.com/watch?v=$videoId"
             val extractor = service.getStreamExtractor(ytWatchUrl) as StreamExtractor
@@ -159,7 +171,7 @@ internal object YouTubeStreamExtractor {
 
             MediaExtractor.client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
+                    val body = SafeHttpUrlValidator.readBoundedString(resp.body)
                     val root = JsonParser.parseString(body).asJsonObject
                     val rawTitle = root.get("title")?.asString ?: "YouTube Video"
                     val title = if (isPlaylist) "📀 Álbum/Video: $rawTitle" else rawTitle
@@ -241,8 +253,15 @@ internal object YouTubeStreamExtractor {
 
     @Volatile
     private var cachedVisitorData: String? = null
+    @Volatile
+    private var cachedVisitorDataAtMs: Long = 0L
+    private const val VISITOR_DATA_TTL_MS = 30L * 60L * 1000L
 
     private fun fetchYouTubeVisitorData(videoId: String): String {
+        val existing = cachedVisitorData
+        if (!existing.isNullOrBlank() && (System.currentTimeMillis() - cachedVisitorDataAtMs) < VISITOR_DATA_TTL_MS) {
+            return existing
+        }
         try {
             val watchReq = Request.Builder()
                 .url("https://www.youtube.com/watch?v=$videoId")
@@ -251,20 +270,22 @@ internal object YouTubeStreamExtractor {
                 .build()
             MediaExtractor.client.newCall(watchReq).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val html = resp.body?.string() ?: ""
+                    val html = SafeHttpUrlValidator.readBoundedString(resp.body, SafeHttpUrlValidator.DEFAULT_MAX_HTML_BYTES)
                     val m = Regex(""""VISITOR_DATA"\s*:\s*"([^"]+)"""").find(html)
-                    val vd = m?.groupValues?.get(1)?.trim()
+                    val vd = m?.groupValues?.get(1)?.let { SafeHttpUrlValidator.sanitizeHeaderValue(it) }
                     if (!vd.isNullOrBlank()) {
                         cachedVisitorData = vd
+                        cachedVisitorDataAtMs = System.currentTimeMillis()
                         return vd
                     }
                 }
             }
         } catch (_: Exception) {}
 
-        cachedVisitorData?.takeIf { it.isNotBlank() }?.let { return it }
+        existing?.takeIf { it.isNotBlank() }?.let { return it }
         return try {
-            com.amurayada.music.data.youtube.YouTubeMusicClient.visitorData ?: ""
+            com.amurayada.music.data.youtube.YouTubeMusicClient.visitorData
+                ?.let { SafeHttpUrlValidator.sanitizeHeaderValue(it) } ?: ""
         } catch (_: Exception) {
             ""
         }
@@ -289,48 +310,45 @@ internal object YouTubeStreamExtractor {
             val visitorData = if (useVisionOs) fetchYouTubeVisitorData(videoId) else ""
 
             val payload = if (useVisionOs) {
-                """
-                {
-                    "context": {
-                        "client": {
-                            "clientName": "VISIONOS",
-                            "clientVersion": "1.02",
-                            "deviceMake": "Apple",
-                            "deviceModel": "RealityDevice17,1",
-                            "hl": "en",
-                            "osName": "visionOS",
-                            "osVersion": "26.5.23O471",
-                            "userAgent": "${MediaExtractor.YT_VISIONOS_USER_AGENT}",
-                            "visitorData": "$visitorData"
-                        }
-                    },
-                    "videoId": "$videoId",
-                    "contentCheckOk": true,
-                    "racyCheckOk": true
+                val clientObj = JsonObject().apply {
+                    addProperty("clientName", "VISIONOS")
+                    addProperty("clientVersion", "1.02")
+                    addProperty("deviceMake", "Apple")
+                    addProperty("deviceModel", "RealityDevice17,1")
+                    addProperty("hl", "en")
+                    addProperty("osName", "visionOS")
+                    addProperty("osVersion", "26.5.23O471")
+                    addProperty("userAgent", MediaExtractor.YT_VISIONOS_USER_AGENT)
+                    addProperty("visitorData", visitorData)
                 }
-                """.trimIndent()
+                val ctx = JsonObject().apply { add("client", clientObj) }
+                JsonObject().apply {
+                    add("context", ctx)
+                    addProperty("videoId", videoId)
+                    addProperty("contentCheckOk", true)
+                    addProperty("racyCheckOk", true)
+                }.toString()
             } else {
-                """
-                {
-                    "context": {
-                        "client": {
-                            "clientName": "ANDROID",
-                            "clientVersion": "20.10.38",
-                            "hl": "es",
-                            "gl": "US",
-                            "androidSdkVersion": 34,
-                            "osName": "Android",
-                            "osVersion": "14"
-                        },
-                        "user": {
-                            "lockedSafetyMode": false
-                        }
-                    },
-                    "videoId": "$videoId",
-                    "contentCheckOk": true,
-                    "racyCheckOk": true
+                val clientObj = JsonObject().apply {
+                    addProperty("clientName", "ANDROID")
+                    addProperty("clientVersion", "20.10.38")
+                    addProperty("hl", "es")
+                    addProperty("gl", "US")
+                    addProperty("androidSdkVersion", 34)
+                    addProperty("osName", "Android")
+                    addProperty("osVersion", "14")
                 }
-                """.trimIndent()
+                val userObj = JsonObject().apply { addProperty("lockedSafetyMode", false) }
+                val ctx = JsonObject().apply {
+                    add("client", clientObj)
+                    add("user", userObj)
+                }
+                JsonObject().apply {
+                    add("context", ctx)
+                    addProperty("videoId", videoId)
+                    addProperty("contentCheckOk", true)
+                    addProperty("racyCheckOk", true)
+                }.toString()
             }
 
             val reqBuilder = Request.Builder()
@@ -340,8 +358,9 @@ internal object YouTubeStreamExtractor {
                 .header("Content-Type", "application/json")
 
             if (useVisionOs) {
-                if (visitorData.isNotBlank()) {
-                    reqBuilder.header("X-Goog-Visitor-Id", visitorData)
+                val cleanVd = SafeHttpUrlValidator.sanitizeHeaderValue(visitorData)
+                if (cleanVd.isNotBlank()) {
+                    reqBuilder.header("X-Goog-Visitor-Id", cleanVd)
                 }
                 reqBuilder.header("X-YouTube-Client-Name", "101")
                 reqBuilder.header("X-YouTube-Client-Version", "1.02")
@@ -350,7 +369,7 @@ internal object YouTubeStreamExtractor {
 
             MediaExtractor.client.newCall(reqBuilder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val body = resp.body?.string() ?: ""
+                val body = SafeHttpUrlValidator.readBoundedString(resp.body)
                 if (body.isBlank()) return null
 
                 val root = JsonParser.parseString(body).asJsonObject
@@ -558,7 +577,7 @@ internal object YouTubeStreamExtractor {
     }
 
     private fun isUsablePipedStream(streamUrl: String, quality: String = "", format: String = ""): Boolean {
-        if (streamUrl.isBlank()) return false
+        if (!SafeHttpUrlValidator.isSafeHttpUrl(streamUrl, allowHttp = false)) return false
         val lowerUrl = streamUrl.lowercase()
         val lowerQ = quality.lowercase()
         val lowerF = format.lowercase()
@@ -585,7 +604,7 @@ internal object YouTubeStreamExtractor {
 
                 MediaExtractor.client.newCall(pReq).execute().use { resp ->
                     if (!resp.isSuccessful) return@use
-                    val body = resp.body?.string() ?: ""
+                    val body = SafeHttpUrlValidator.readBoundedString(resp.body)
                     val root = JsonParser.parseString(body).asJsonObject
                     val title = root.get("title")?.takeIf { !it.isJsonNull }?.asString ?: "YouTube Media"
 
@@ -718,9 +737,7 @@ internal object YouTubeStreamExtractor {
 
         // 2. RESPALDO SECUNDARIO: NewPipeExtractor
         try {
-            if (NewPipe.getDownloader() == null) {
-                NewPipe.init(NewPipeDownloader())
-            }
+            ensureNewPipeInitialized()
             val service = ServiceList.YouTube
             val ytWatchUrl = "https://www.youtube.com/watch?v=$videoId"
             val extractor = service.getStreamExtractor(ytWatchUrl) as StreamExtractor

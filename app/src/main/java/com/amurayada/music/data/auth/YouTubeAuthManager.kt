@@ -118,15 +118,42 @@ class YouTubeAuthManager(context: Context) : YouTubeAuthRepository {
     }
 
     /**
-     * Clear all authentication data (logout) and WebView cookies to avoid silent re-login.
+     * Clear YouTube authentication data (logout) and expire only YouTube/Google WebView cookies
+     * so sessions from other sites (Instagram, TikTok, Facebook, X) stay intact.
      */
     override fun logout() {
+        val previousCookies = getCookies().orEmpty()
         prefs?.edit()?.clear()?.apply()
         _isLoggedInFlow.value = false
         val clearWebViewCookies = Runnable {
             try {
                 val cm = CookieManager.getInstance()
-                cm.removeAllCookies { cm.flush() }
+                val ytDomains = listOf(
+                    "youtube.com",
+                    "music.youtube.com",
+                    "www.youtube.com",
+                    "google.com",
+                    "accounts.google.com"
+                )
+                val cookieNames = linkedSetOf<String>()
+                previousCookies.split(";").forEach { seg ->
+                    val name = seg.substringBefore("=", "").trim()
+                    if (name.isNotEmpty()) cookieNames.add(name)
+                }
+                for (domain in ytDomains) {
+                    cm.getCookie("https://$domain")?.split(";")?.forEach { seg ->
+                        val name = seg.substringBefore("=", "").trim()
+                        if (name.isNotEmpty()) cookieNames.add(name)
+                    }
+                    for (name in cookieNames) {
+                        val base = "$name=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
+                        cm.setCookie("https://$domain", base)
+                        cm.setCookie("https://$domain", "$base; Secure")
+                        cm.setCookie("https://$domain", "$base; Domain=.$domain")
+                        cm.setCookie("https://$domain", "$base; Domain=.$domain; Secure")
+                    }
+                }
+                cm.flush()
             } catch (_: Exception) {}
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {

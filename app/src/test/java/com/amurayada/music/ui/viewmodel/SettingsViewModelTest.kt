@@ -40,6 +40,7 @@ class SettingsViewModelTest {
         override suspend fun deleteSingleVideo(item: DownloadItem) = com.amurayada.music.data.repository.SingleVideoDeleteResult.Deleted
         override suspend fun deleteBatchVideos(items: List<DownloadItem>) = com.amurayada.music.data.repository.BatchVideoDeleteResult.Completed(items)
         override suspend fun deleteAudioSong(song: Song) = com.amurayada.music.data.repository.AudioDeleteResult.Deleted
+        override suspend fun deleteBatchAudioSongs(songs: List<Song>) = com.amurayada.music.data.repository.BatchAudioDeleteResult.Completed(songs)
         override suspend fun findDuplicateAudios(songs: List<Song>): List<Pair<Song, Long>> = emptyList()
         override suspend fun findDuplicateVideos(): List<DownloadItem> = emptyList()
 

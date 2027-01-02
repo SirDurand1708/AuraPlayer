@@ -59,18 +59,24 @@ object FilenameStandardizer {
 
     /**
      * Limpia un título de canción o video eliminando etiquetas como [Official Video], (4K), etc.
+     * y sanitizando caracteres ilegales en nombres de archivo.
      */
     fun standardizeTitle(raw: String): String {
         var clean = raw
         for (pattern in JUNK_PATTERNS) {
             clean = clean.replace(pattern, "")
         }
-        // Quitar espacios repetidos y guiones sueltos en los extremos
+        // Quitar caracteres ilegales, espacios repetidos y guiones sueltos en los extremos
+        clean = clean.replace(ILLEGAL_FILENAME_CHARS, " ")
         clean = clean.replace(Regex("\\s+"), " ")
         clean = clean.replace(Regex("^\\s*[-_—|•]+\\s*"), "")
         clean = clean.replace(Regex("\\s*[-_—|•]+\\s*$"), "")
         clean = clean.trim()
-        return if (clean.isNotBlank()) clean else raw.trim()
+        return if (clean.isNotBlank()) {
+            clean
+        } else {
+            raw.replace(ILLEGAL_FILENAME_CHARS, " ").replace(Regex("\\s+"), " ").trim()
+        }
     }
 
     fun cleanArtistName(artist: String?): String {
@@ -135,41 +141,67 @@ object FilenameStandardizer {
         return MESSAGING_OR_CAMERA_FILE_REGEX.matches(fileName.trim())
     }
 
-    /**
-     * Estandariza un archivo en el almacenamiento:
-     * Renombra el archivo en el disco y actualiza el DownloadItem.
-     */
-    fun standardizeItemFile(item: DownloadItem): Boolean {
-        val path = item.localFilePath ?: return false
-        val file = File(path)
-        if (!file.exists()) return false
+    data class StandardizeFileResult(
+        val newTitle: String,
+        val newPath: String
+    )
 
-        val cleanName = standardizeTitle(file.nameWithoutExtension)
-        if (cleanName == file.nameWithoutExtension) return false // No requirió cambios
-
-        val targetFile = File(file.parentFile, "$cleanName.${file.extension}")
-        if (targetFile.exists() && targetFile.absolutePath != file.absolutePath) return false
-        val renamed = file.renameTo(targetFile)
-        if (renamed) {
-            item.title = cleanName
-            item.localFilePath = targetFile.absolutePath
-
-            // Si existe archivo de letras .lrc asociado, renombrarlo también
-            val oldLrc = File(file.parentFile, "${file.nameWithoutExtension}.lrc")
-            if (oldLrc.exists()) {
-                val newLrc = File(file.parentFile, "$cleanName.lrc")
-                oldLrc.renameTo(newLrc)
+    private fun renameFileSafely(source: File, target: File, tempPrefix: String): Boolean {
+        val isCaseOnlyRename = target.absolutePath.equals(source.absolutePath, ignoreCase = true) &&
+            target.absolutePath != source.absolutePath
+        if (target.exists() && !isCaseOnlyRename) return false
+        return if (isCaseOnlyRename) {
+            val safePrefix = tempPrefix.take(180)
+            val extSuffix = if (source.extension.isNotBlank()) ".${source.extension}" else ""
+            val tmp = File(source.parentFile, "$safePrefix.tmp_${System.nanoTime()}$extSuffix")
+            if (!source.renameTo(tmp)) {
+                false
+            } else if (!tmp.renameTo(target)) {
+                tmp.renameTo(source)
+                false
+            } else {
+                true
             }
-
-            // Si existe carátula .jpg asociada, renombrarla también
-            val oldJpg = File(file.parentFile, "${file.nameWithoutExtension}.jpg")
-            if (oldJpg.exists()) {
-                val newJpg = File(file.parentFile, "$cleanName.jpg")
-                oldJpg.renameTo(newJpg)
-            }
-
-            return true
+        } else {
+            source.renameTo(target)
         }
-        return false
     }
+
+    /**
+     * Estandariza un archivo en el almacenamiento sin mutar modelos en memoria.
+     * Rechaza URIs content://, previene colisiones, soporta renombrados case-only y mueve sidecars.
+     */
+    fun standardizeFileOnDisk(path: String?): StandardizeFileResult? {
+        if (path.isNullOrBlank() || path.startsWith("content://", ignoreCase = true)) return null
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return null
+
+        val oldBase = file.nameWithoutExtension
+        val ext = file.extension
+        val cleanName = standardizeTitle(oldBase)
+        if (cleanName.isBlank() || cleanName == oldBase) return null
+
+        val parentDir = file.parentFile ?: return null
+        val targetFile = File(parentDir, if (ext.isNotBlank()) "$cleanName.$ext" else cleanName)
+        val renamed = renameFileSafely(file, targetFile, oldBase)
+        if (!renamed) return null
+
+        listOf("lrc", "jpg", "png", "srt", "vtt").forEach { sidecarExt ->
+            val oldSidecar = File(parentDir, "$oldBase.$sidecarExt")
+            if (oldSidecar.exists()) {
+                val newSidecar = File(parentDir, "$cleanName.$sidecarExt")
+                renameFileSafely(oldSidecar, newSidecar, "${oldBase}_$sidecarExt")
+            }
+        }
+        return StandardizeFileResult(
+            newTitle = cleanName,
+            newPath = targetFile.absolutePath
+        )
+    }
+
+    /**
+     * Estandariza un archivo en el almacenamiento sin mutar el DownloadItem recibido.
+     */
+    fun standardizeItemFile(item: DownloadItem): Boolean =
+        standardizeFileOnDisk(item.localFilePath) != null
 }

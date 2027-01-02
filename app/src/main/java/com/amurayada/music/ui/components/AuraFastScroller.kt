@@ -85,6 +85,7 @@ fun AuraFastScroller(
 
     val effectiveFraction = if (isDragging) dragFraction else currentScrollFraction
     val usableHeightPx = (containerHeightPx - thumbHeightPx - topPaddingPx - bottomPaddingPx).coerceAtLeast(1f)
+    val latestUsableHeightPx by rememberUpdatedState(usableHeightPx)
     val thumbOffsetY = (topPaddingPx + effectiveFraction * usableHeightPx).roundToInt()
 
     val activeTargetIndex = remember(effectiveFraction, totalItems) {
@@ -129,7 +130,7 @@ fun AuraFastScroller(
                     }
                 }
 
-                // Píldora compacta con icono "=" estilo Lark/Aura
+                // Píldora compacta con icono "=" estilo Lark/Aura (zona táctil acotada al thumb para no bloquear MoreVert)
                 Surface(
                     color = if (isDragging) palette.accent.copy(alpha = 0.28f) else palette.cardBg.copy(alpha = 0.88f),
                     shape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp, topEnd = 10.dp, bottomEnd = 10.dp),
@@ -139,9 +140,9 @@ fun AuraFastScroller(
                     ),
                     shadowElevation = 6.dp,
                     modifier = Modifier
-                        .width(28.dp)
+                        .width(32.dp)
                         .height(thumbHeightDp)
-                        .pointerInput(totalItems, usableHeightPx, headerItemCount, listState) {
+                        .pointerInput(totalItems, headerItemCount, listState) {
                             detectVerticalDragGestures(
                                 onDragStart = {
                                     isDragging = true
@@ -149,7 +150,8 @@ fun AuraFastScroller(
                                 },
                                 onVerticalDrag = { change, dragAmount ->
                                     change.consume()
-                                    val next = (dragFraction + dragAmount / usableHeightPx).coerceIn(0f, 1f)
+                                    val span = latestUsableHeightPx.coerceAtLeast(1f)
+                                    val next = (dragFraction + dragAmount / span).coerceIn(0f, 1f)
                                     dragFraction = next
                                     val target = (next * (totalItems - 1)).roundToInt()
                                         .coerceIn(0, (totalItems - 1).coerceAtLeast(0))

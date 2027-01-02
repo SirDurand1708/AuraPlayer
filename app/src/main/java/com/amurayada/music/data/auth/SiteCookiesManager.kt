@@ -2,7 +2,6 @@ package com.amurayada.music.data.auth
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +9,7 @@ import android.webkit.CookieManager
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.amurayada.music.utils.AuraLogger
+import com.amurayada.music.utils.SafeHttpUrlValidator
 import org.json.JSONObject
 import java.io.File
 
@@ -123,23 +123,45 @@ object SiteCookiesManager {
     }
 
     /**
-     * Returns true if encrypted cookies exist for the site matching [url].
+     * Returns true if encrypted session cookies exist for the site matching [url].
      */
     fun hasCookiesForUrl(context: Context, url: String): Boolean {
         val site = matchSiteForUrl(url) ?: return false
         val prefs = getEncryptedPrefs(context) ?: return false
-        return readStoredCookiesMap(prefs, site.id).values.any { hasValidCookieHeader(it) }
+        return hasValidSessionCookies(site, readStoredCookiesMap(prefs, site.id))
     }
 
     /**
-     * Exports a Netscape-formatted `site_cookies.txt` inside [targetDir] containing only
-     * the cookies belonging to the site matching [url]. Returns null if none exist or on error.
+     * Checks whether [cookiesByDomain] contains real authenticated session cookies
+     * (rejects anonymous pre-login cookies like csrftoken, mid, datr, guest_id).
+     */
+    fun hasValidSessionCookies(site: SupportedCookieSite, cookiesByDomain: Map<String, String>): Boolean {
+        val cookieNames = mutableSetOf<String>()
+        for ((_, header) in cookiesByDomain) {
+            for ((name, value) in parseCookieHeader(header)) {
+                if (name.isNotBlank() && value.isNotBlank()) {
+                    cookieNames.add(name)
+                }
+            }
+        }
+        if (cookieNames.isEmpty()) return false
+        return when (site) {
+            SupportedCookieSite.INSTAGRAM -> "sessionid" in cookieNames
+            SupportedCookieSite.TIKTOK -> "sessionid" in cookieNames || "sid_tt" in cookieNames || "sessionid_ss" in cookieNames
+            SupportedCookieSite.FACEBOOK -> "c_user" in cookieNames && "xs" in cookieNames
+            SupportedCookieSite.X -> "auth_token" in cookieNames
+        }
+    }
+
+    /**
+     * Exports a unique, owner-only (0600) Netscape-formatted cookie file inside a strictly private
+     * directory containing only cookies belonging to the site matching [url].
      */
     fun exportNetscapeCookiesForUrl(context: Context, url: String, targetDir: File): File? {
         val site = matchSiteForUrl(url) ?: return null
         val prefs = getEncryptedPrefs(context) ?: return null
         val cookiesByDomain = readStoredCookiesMap(prefs, site.id)
-        if (cookiesByDomain.isEmpty()) return null
+        if (cookiesByDomain.isEmpty() || !hasValidSessionCookies(site, cookiesByDomain)) return null
 
         val expiryEpochSec = (System.currentTimeMillis() / 1000L) + DEFAULT_EXPIRY_OFFSET_SECONDS
         val lines = mutableListOf<String>()
@@ -163,10 +185,19 @@ object SiteCookiesManager {
         if (lines.isEmpty()) return null
 
         return try {
-            if (!targetDir.exists()) {
-                targetDir.mkdirs()
+            val appContext = context.applicationContext
+            val safeDir = resolvePrivateCookieDir(appContext, targetDir)
+            if (!safeDir.exists()) {
+                safeDir.mkdirs()
             }
-            val outFile = File(targetDir, EXPORT_FILENAME)
+            val outFile = File.createTempFile("sc_${site.id}_", ".txt", safeDir)
+            // Permisos estrictos 0600 antes de escribir material sensible
+            outFile.setReadable(false, false)
+            outFile.setWritable(false, false)
+            outFile.setExecutable(false, false)
+            outFile.setReadable(true, true)
+            outFile.setWritable(true, true)
+
             val content = buildString {
                 append("# Netscape HTTP Cookie File\n")
                 for (line in lines) {
@@ -180,6 +211,19 @@ object SiteCookiesManager {
             AuraLogger.w(TAG, e.message ?: "Error exportando cookies de sitio", e)
             null
         }
+    }
+
+    private fun resolvePrivateCookieDir(appContext: Context, requestedDir: File): File {
+        val allowedRoots = listOfNotNull(
+            appContext.noBackupFilesDir,
+            appContext.filesDir,
+            appContext.cacheDir
+        ).mapNotNull { runCatching { it.canonicalPath }.getOrNull() }
+        val requestedCanonical = runCatching { requestedDir.canonicalPath }.getOrNull()
+        val isPrivate = requestedCanonical != null && allowedRoots.any { root ->
+            requestedCanonical == root || requestedCanonical.startsWith(root + File.separator)
+        }
+        return if (isPrivate) requestedDir else File(appContext.noBackupFilesDir, "site_cookies")
     }
 
     /**
@@ -231,14 +275,28 @@ object SiteCookiesManager {
     }
 
     /**
-     * Returns the IDs of all supported sites that currently have valid stored cookies.
+     * Returns the IDs of all supported sites that currently have valid stored session cookies.
      */
     fun getConnectedSiteIds(context: Context): Set<String> {
         val prefs = getEncryptedPrefs(context) ?: return emptySet()
         return SupportedCookieSite.entries
-            .filter { site -> readStoredCookiesMap(prefs, site.id).values.any { hasValidCookieHeader(it) } }
+            .filter { site -> hasValidSessionCookies(site, readStoredCookiesMap(prefs, site.id)) }
             .map { it.id }
             .toSet()
+    }
+
+    /**
+     * Expires WebView cookies for [site] only (without disturbing unrelated sessions like YouTube).
+     */
+    fun clearWebViewCookiesForSite(site: SupportedCookieSite, storedMap: Map<String, String> = emptyMap()) {
+        runOnMainThread {
+            try {
+                val cm = CookieManager.getInstance()
+                expireCookiesForSite(cm, site, storedMap)
+                cm.flush()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     /**
@@ -341,21 +399,11 @@ object SiteCookiesManager {
     }
 
     private fun sanitizeControlChars(raw: String): String {
-        return raw.replace("\r", "").replace("\n", "").replace("\t", "")
+        return SafeHttpUrlValidator.sanitizeHeaderValue(raw)
     }
 
     private fun extractHost(url: String): String? {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return null
-        val uriHost = try {
-            Uri.parse(trimmed).host
-        } catch (_: Exception) {
-            null
-        }
-        if (!uriHost.isNullOrBlank()) {
-            return uriHost.lowercase().trimEnd('.')
-        }
-        return HOST_FALLBACK_REGEX.find(trimmed)?.groupValues?.getOrNull(1)?.lowercase()?.trimEnd('.')
+        return SafeHttpUrlValidator.extractSafeHost(url, requireHttps = true)?.trimEnd('.')
     }
 
     private fun readStoredCookiesMap(prefs: SharedPreferences, siteId: String): Map<String, String> {

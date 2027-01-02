@@ -64,36 +64,40 @@ class NewPipeDownloader : Downloader() {
         }
 
         // Default User-Agent if not present (modern Chrome to avoid botguard restrictions)
-        if (headers["User-Agent"].isNullOrEmpty()) {
+        val hasUserAgent = headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
+        if (!hasUserAgent) {
             requestBuilder.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         }
-        
+
         // Default Accept-Language
-        if (headers["Accept-Language"].isNullOrEmpty()) {
+        val hasAcceptLanguage = headers.keys.any { it.equals("Accept-Language", ignoreCase = true) }
+        if (!hasAcceptLanguage) {
             requestBuilder.header("Accept-Language", "en-US,en;q=0.9")
         }
 
-        val response = getClient().newCall(requestBuilder.build()).execute()
+        getClient().newCall(requestBuilder.build()).execute().use { response ->
+            val responseCode = response.code
+            val responseMessage = response.message
 
-        val responseCode = response.code
-        val responseMessage = response.message
-        
-        if (responseCode == 429) {
-            response.close()
-            throw ReCaptchaException("reCaptcha Challenge requested", url)
+            if (responseCode == 429) {
+                throw ReCaptchaException("reCaptcha Challenge requested", url)
+            }
+
+            // Convert OkHttp headers to Map<String, List<String>>
+            val responseHeaders = mutableMapOf<String, List<String>>()
+            for ((name, value) in response.headers) {
+                val list = (responseHeaders.getOrDefault(name, mutableListOf()) as MutableList)
+                list.add(value)
+                responseHeaders[name] = list
+            }
+
+            val responseBody = com.amurayada.music.utils.SafeHttpUrlValidator.readBoundedString(
+                response.body,
+                com.amurayada.music.utils.SafeHttpUrlValidator.DEFAULT_MAX_HTML_BYTES
+            )
+
+            val latestUrl = response.request.url.toString()
+            return Response(responseCode, responseMessage, responseHeaders, responseBody, latestUrl)
         }
-
-        // Convert OkHttp headers to Map<String, List<String>>
-        val responseHeaders = mutableMapOf<String, List<String>>()
-        for ((name, value) in response.headers) {
-            val list = responseHeaders.getOrDefault(name, mutableListOf()) as MutableList
-            list.add(value)
-            responseHeaders[name] = list
-        }
-
-        val responseBody = response.body?.string() ?: ""
-        
-        val latestUrl = response.request.url.toString()
-        return Response(responseCode, responseMessage, responseHeaders, responseBody, latestUrl)
     }
 }

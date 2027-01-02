@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import com.amurayada.music.downloader.DownloadEvent
 import com.amurayada.music.downloader.UniversalDownloadEngine
 import com.amurayada.music.downloader.UniversalDownloadState
@@ -16,6 +17,7 @@ import com.amurayada.music.model.DownloadStatus
 import com.amurayada.music.model.MediaFormat
 import com.amurayada.music.utils.NotificationHelper
 import com.amurayada.music.utils.StorageHelper
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +37,7 @@ class MediaDownloadService : Service() {
     companion object {
         const val ACTION_START_DOWNLOAD = "com.omnivault.media.START_DOWNLOAD"
         const val ACTION_CANCEL_DOWNLOAD = "com.omnivault.media.CANCEL_DOWNLOAD"
+        const val ACTION_CANCEL_ALL = "com.omnivault.media.CANCEL_ALL"
 
         const val EXTRA_URL = "extra_url"
         const val EXTRA_FORMAT = "extra_format"
@@ -45,6 +48,17 @@ class MediaDownloadService : Service() {
 
         const val FOREGROUND_SERVICE_NOTIF_ID = 4001
         private const val WAKELOCK_TAG = "OmniVault:MediaDownloadWakeLock"
+        private const val PROGRESS_NOTIFY_THROTTLE_MS = 500L
+        private val downloadEventObserverStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** Scope de aplicación para que `onDestroy()` jamás cancele la notificación de completado/error. */
+        private val notificationScope = CoroutineScope(
+            SupervisorJob() +
+                Dispatchers.IO +
+                CoroutineExceptionHandler { _, t ->
+                    com.amurayada.music.utils.LocalCrashLogger.logError("MediaDownloadService", "Error en notificationScope", t)
+                }
+        )
 
         /**
          * Lanza el servicio en segundo plano de forma segura para Android 8+.
@@ -96,25 +110,36 @@ class MediaDownloadService : Service() {
         }
     }
 
-    private lateinit var universalEngine: UniversalDownloadEngine
+    private var universalEngine: UniversalDownloadEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @Volatile
+    private var isInForeground = false
+
+    @Volatile
+    private var failedToStartForeground = false
+
+    @Volatile
     private var hasObservedActiveDownload = false
+
+    private var lastProgressNotifMs = 0L
+    private var lastNotifSignature = ""
 
     override fun onCreate() {
         super.onCreate()
-
         NotificationHelper.createNotificationChannels(this)
+        universalEngine = UniversalDownloadEngine.getInstance(this)
 
         try {
             val initialNotif = NotificationHelper.buildForegroundServiceNotification(this).build()
             if (!promoteToForeground(initialNotif)) {
+                failedToStartForeground = true
                 stopSelf()
                 return
             }
         } catch (e: Exception) {
+            failedToStartForeground = true
             com.amurayada.music.utils.AuraLogger.e("MediaDownloadService", "Error posting initial notification", e)
             stopSelf()
             return
@@ -127,11 +152,12 @@ class MediaDownloadService : Service() {
             }
         } catch (_: Exception) {}
 
-        universalEngine = UniversalDownloadEngine.getInstance(this)
+        val engine = universalEngine ?: return
+        val appContext = applicationContext
 
         serviceScope.launch {
-            universalEngine.downloadsState.collect { stateMap ->
-                val active = stateMap.values.filter { universalEngine.isActiveStatus(it.status) }
+            engine.downloadsState.collect { stateMap ->
+                val active = stateMap.values.filter { engine.isActiveStatus(it.status) }
                 if (active.isNotEmpty()) {
                     hasObservedActiveDownload = true
                     acquireWakeLockIfNeeded()
@@ -145,46 +171,66 @@ class MediaDownloadService : Service() {
                         current.status == DownloadStatus.QUEUED ||
                         current.status == DownloadStatus.FETCHING_METADATA ||
                         current.status == DownloadStatus.PROCESSING
-                    val notif = NotificationHelper.buildForegroundProgressNotification(
-                        context = this@MediaDownloadService,
-                        title = notifTitle,
-                        progress = progressInt,
-                        speed = current.speedText,
-                        indeterminate = isIndeterminate,
-                        cancelTaskId = if (active.size == 1) current.processId else null,
-                        cancelAll = active.size > 1
-                    ).build()
-                    promoteToForeground(notif)
+
+                    val signature = "${active.size}|${current.processId}|${current.status}|$notifTitle|$isIndeterminate"
+                    val now = SystemClock.elapsedRealtime()
+                    val shouldNotify = !isInForeground ||
+                        signature != lastNotifSignature ||
+                        progressInt >= 100 ||
+                        now - lastProgressNotifMs >= PROGRESS_NOTIFY_THROTTLE_MS
+
+                    if (shouldNotify) {
+                        lastNotifSignature = signature
+                        lastProgressNotifMs = now
+                        val notif = NotificationHelper.buildForegroundProgressNotification(
+                            context = this@MediaDownloadService,
+                            title = notifTitle,
+                            progress = progressInt,
+                            speed = current.speedText,
+                            indeterminate = isIndeterminate,
+                            cancelTaskId = if (active.size == 1) current.processId else null,
+                            cancelAll = active.size > 1
+                        ).build()
+                        promoteToForeground(notif)
+                    }
                 } else if (hasObservedActiveDownload) {
                     stopForegroundAndSelf()
                 }
             }
         }
 
-        serviceScope.launch {
-            universalEngine.downloadEvents.collect { event ->
-                when (event) {
-                    is DownloadEvent.Completed -> {
-                        val item = event.state.toDownloadItem()
-                        serviceScope.launch(Dispatchers.IO) {
-                            val art = NotificationHelper.loadThumbnailBitmap(item.thumbnailUrl)
-                            try {
-                                NotificationHelper.showCompletedNotification(
-                                    this@MediaDownloadService,
-                                    item,
-                                    largeIcon = art
-                                )
-                            } catch (_: SecurityException) {}
+        if (downloadEventObserverStarted.compareAndSet(false, true)) {
+            notificationScope.launch {
+                engine.downloadEvents.collect { event ->
+                    when (event) {
+                        is DownloadEvent.Completed -> {
+                            val item = event.state.toDownloadItem()
+                            notificationScope.launch {
+                                val art = NotificationHelper.loadThumbnailBitmap(item.thumbnailUrl)
+                                try {
+                                    NotificationHelper.showCompletedNotification(
+                                        appContext,
+                                        item,
+                                        largeIcon = art
+                                    )
+                                } catch (_: SecurityException) {}
+                            }
                         }
-                    }
 
-                    is DownloadEvent.Failed -> {
-                        try {
-                            NotificationHelper.showErrorNotification(
-                                this@MediaDownloadService,
-                                event.state.toDownloadItem()
-                            )
-                        } catch (_: SecurityException) {}
+                        is DownloadEvent.Failed -> {
+                            val state = event.state
+                            val item = state.toDownloadItem()
+                            notificationScope.launch {
+                                try {
+                                    NotificationHelper.showErrorNotification(
+                                        context = appContext,
+                                        item = item,
+                                        clipStartSec = state.clipRange?.startSec,
+                                        clipEndSec = state.clipRange?.endSec
+                                    )
+                                } catch (_: SecurityException) {}
+                            }
+                        }
                     }
                 }
             }
@@ -192,9 +238,34 @@ class MediaDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val engine = universalEngine ?: UniversalDownloadEngine.getInstance(this).also { universalEngine = it }
+
+        // Garantizar startForeground() en TODOS los caminos de onStartCommand cuando se invocó startForegroundService
+        if (!isInForeground && !failedToStartForeground) {
+            val initialNotif = NotificationHelper.buildForegroundServiceNotification(this).build()
+            if (!promoteToForeground(initialNotif)) {
+                failedToStartForeground = true
+            }
+        }
+
+        if (failedToStartForeground) {
+            // Si falló la promoción a FGS, encolar de respaldo para no perder la descarga pedida
+            if (intent?.action == ACTION_START_DOWNLOAD) {
+                val url = intent.getStringExtra(EXTRA_URL)
+                val format = MediaFormat.fromKey(intent.getStringExtra(EXTRA_FORMAT) ?: MediaFormat.M4A.name)
+                val processId = intent.getStringExtra(EXTRA_PROCESS_ID)
+                val clipRange = extractClipRange(intent)
+                if (!url.isNullOrBlank()) {
+                    engine.enqueueDownload(url, format, processId, clipRange)
+                }
+            }
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         if (intent == null) {
-            if (universalEngine.downloadsState.value.values.none { universalEngine.isActiveStatus(it.status) }) {
-                stopForegroundAndSelf()
+            if (engine.downloadsState.value.values.none { engine.isActiveStatus(it.status) }) {
+                stopForegroundAndSelf(startId)
             }
             return START_NOT_STICKY
         }
@@ -205,39 +276,49 @@ class MediaDownloadService : Service() {
                 val formatKey = intent.getStringExtra(EXTRA_FORMAT) ?: MediaFormat.M4A.name
                 val format = MediaFormat.fromKey(formatKey)
                 val processId = intent.getStringExtra(EXTRA_PROCESS_ID)
-                val clipRange = if (intent.hasExtra(EXTRA_CLIP_START_SEC) && intent.hasExtra(EXTRA_CLIP_END_SEC)) {
-                    VideoClipRange(
-                        startSec = intent.getLongExtra(EXTRA_CLIP_START_SEC, -1L),
-                        endSec = intent.getLongExtra(EXTRA_CLIP_END_SEC, -1L)
-                    ).takeIf { it.isValid() }
-                } else {
-                    null
-                }
+                val clipRange = extractClipRange(intent)
 
                 if (!url.isNullOrBlank()) {
                     acquireWakeLockIfNeeded()
                     hasObservedActiveDownload = true
-                    universalEngine.enqueueDownload(url, format, processId, clipRange)
-                } else if (universalEngine.downloadsState.value.values.none { universalEngine.isActiveStatus(it.status) }) {
-                    stopForegroundAndSelf()
+                    engine.enqueueDownload(url, format, processId, clipRange)
+                } else if (engine.downloadsState.value.values.none { engine.isActiveStatus(it.status) }) {
+                    stopForegroundAndSelf(startId)
                 }
             }
 
             ACTION_CANCEL_DOWNLOAD -> {
                 val taskId = intent.getStringExtra(EXTRA_TASK_ID)
                 if (!taskId.isNullOrBlank()) {
-                    universalEngine.cancelDownload(taskId)
+                    engine.cancelDownload(taskId)
                 }
-                if (universalEngine.downloadsState.value.values.none { universalEngine.isActiveStatus(it.status) }) {
-                    stopForegroundAndSelf()
+                if (engine.downloadsState.value.values.none { engine.isActiveStatus(it.status) }) {
+                    stopForegroundAndSelf(startId)
                 }
+            }
+
+            ACTION_CANCEL_ALL -> {
+                val activeIds = engine.downloadsState.value.values
+                    .filter { engine.isActiveStatus(it.status) }
+                    .map { it.processId }
+                activeIds.forEach { engine.cancelDownload(it) }
+                stopForegroundAndSelf(startId)
             }
         }
 
         return START_NOT_STICKY
     }
 
-    private var isInForeground = false
+    private fun extractClipRange(intent: Intent): VideoClipRange? {
+        return if (intent.hasExtra(EXTRA_CLIP_START_SEC) && intent.hasExtra(EXTRA_CLIP_END_SEC)) {
+            VideoClipRange(
+                startSec = intent.getLongExtra(EXTRA_CLIP_START_SEC, -1L),
+                endSec = intent.getLongExtra(EXTRA_CLIP_END_SEC, -1L)
+            ).takeIf { it.isValid() }
+        } else {
+            null
+        }
+    }
 
     private fun promoteToForeground(notification: android.app.Notification): Boolean {
         NotificationHelper.createNotificationChannels(this)
@@ -285,7 +366,7 @@ class MediaDownloadService : Service() {
         } catch (_: Exception) {}
     }
 
-    private fun stopForegroundAndSelf() {
+    private fun stopForegroundAndSelf(startId: Int? = null) {
         isInForeground = false
         releaseWakeLockSafely()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -294,7 +375,11 @@ class MediaDownloadService : Service() {
             @Suppress("DEPRECATION")
             stopForeground(true)
         }
-        stopSelf()
+        if (startId != null) {
+            stopSelf(startId)
+        } else {
+            stopSelf()
+        }
     }
 
     private fun UniversalDownloadState.toDownloadItem(): DownloadItem = DownloadItem(
@@ -314,26 +399,17 @@ class MediaDownloadService : Service() {
     )
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        // Detener el FGS inmediatamente en el hilo principal (requisito estricto API 35–36)
         serviceScope.cancel()
-        val scope = (applicationContext as? com.amurayada.music.MusicApplication)?.applicationScope
-            ?: CoroutineScope(
-                SupervisorJob() +
-                    Dispatchers.IO +
-                    kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
-                        com.amurayada.music.utils.LocalCrashLogger.logError("MediaDownloadService", "Error en onTimeout", t)
-                    }
-            )
-        scope.launch {
+        stopForegroundAndSelf(null)
+        val appContext = applicationContext
+        notificationScope.launch {
             try {
-                kotlinx.coroutines.withTimeoutOrNull(2500L) {
-                    UniversalDownloadEngine
-                        .getInstance(applicationContext)
-                        .markActiveDownloadsPaused("Pausado por límite de tiempo en 2º plano (Android)")
-                }
+                UniversalDownloadEngine
+                    .getInstance(appContext)
+                    .markActiveDownloadsPaused("Pausado por límite de tiempo en 2º plano (Android)")
             } catch (e: Exception) {
                 com.amurayada.music.utils.LocalCrashLogger.logError("MediaDownloadService", "Error pausando descargas en onTimeout", e)
-            } finally {
-                stopForegroundAndSelf()
             }
         }
         super.onTimeout(startId, fgsType)

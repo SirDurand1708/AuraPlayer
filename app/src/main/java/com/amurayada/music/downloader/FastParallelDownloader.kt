@@ -1,6 +1,7 @@
 package com.amurayada.music.downloader
 
 import com.amurayada.music.data.newpipe.NewPipeDownloader
+import com.amurayada.music.utils.SafeHttpUrlValidator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,14 +89,22 @@ object FastParallelDownloader {
         NewPipeDownloader.getClient().newBuilder()
             .dispatcher(downloadDispatcher)
             .connectionPool(downloadPool)
+            .dns(com.amurayada.music.utils.SafeHttpUrlValidator.safeDns)
             // Forzar HTTP/1.1 para abrir sockets TCP reales independientes en paralelo hacia CDNs
             // (en HTTP/2 OkHttp multiplexa todas las peticiones Range en un único socket TCP).
             .protocols(listOf(Protocol.HTTP_1_1))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
-            .followRedirects(true)
+            .followRedirects(false)
             .followSslRedirects(false)
+            .addInterceptor(
+                com.amurayada.music.utils.SafeHttpUrlValidator.safeRedirectInterceptor(
+                    maxRedirects = 6,
+                    blockHttpsDowngrade = true,
+                    allowHttp = true
+                )
+            )
             .build()
     }
 
@@ -158,7 +167,7 @@ object FastParallelDownloader {
         if (contentLength <= safeMaxChunk * maxConnections.toLong()) {
             return computeByteRanges(contentLength, maxConnections, safeMinChunk)
         }
-        val chunkCount = ((contentLength + safeMaxChunk - 1L) / safeMaxChunk).toInt()
+        val chunkCount = ((contentLength - 1L) / safeMaxChunk + 1L).toInt()
         val ranges = ArrayList<ByteRange>(chunkCount)
         var offset = 0L
         while (offset < contentLength) {
@@ -310,9 +319,10 @@ object FastParallelDownloader {
                 }
                 val refreshed = onUrlExpired(failedUrl) ?: return@withLock false
                 if (refreshed.first.isBlank()) return@withLock false
-                refreshGeneration.incrementAndGet()
                 currentUrlRef.set(refreshed.first)
                 currentHeadersRef.set(normalizeHeaders(refreshed.second.ifEmpty { headers }))
+                // Incrementar la generación únicamente DESPUÉS de publicar URL y headers nuevos
+                refreshGeneration.incrementAndGet()
                 true
             }
         }
@@ -427,6 +437,11 @@ object FastParallelDownloader {
                                                         coroutineContext.ensureActive()
                                                         val read = input.read(buffer)
                                                         if (read == -1) break
+                                                        if (position + read > range.endInclusive + 1L) {
+                                                            throw IOException(
+                                                                "El servidor excedió el rango solicitado (${range.start}-${range.endInclusive})"
+                                                            )
+                                                        }
                                                         val byteBuf = ByteBuffer.wrap(buffer, 0, read)
                                                         var written = 0
                                                         while (byteBuf.hasRemaining()) {
@@ -476,7 +491,7 @@ object FastParallelDownloader {
                                         } catch (ioe: IOException) {
                                             coroutineContext.ensureActive()
                                             if (call.isCanceled()) {
-                                                throw ioe
+                                                throw CancellationException("Petición paralela cancelada", ioe)
                                             }
                                             if (chunkBytesAdded > 0L) {
                                                 downloadedBytes.addAndGet(-chunkBytesAdded)
@@ -519,6 +534,13 @@ object FastParallelDownloader {
                             if (resp.code >= 400) {
                                 throw HttpStatusException(resp.code, attemptUrl)
                             }
+                            if (resp.code != 200) {
+                                throw HttpStatusException(resp.code, attemptUrl, "HTTP inesperado (${resp.code}) en descarga directa")
+                            }
+                            val ct = resp.header("Content-Type")?.lowercase().orEmpty()
+                            if (ct.contains("text/html")) {
+                                throw IOException("La respuesta recibida es HTML, no un archivo multimedia")
+                            }
                             val body = resp.body
                             body.byteStream().use { input ->
                                 BufferedOutputStream(FileOutputStream(destinationFile), STREAM_BUFFER_SIZE_BYTES).use { out ->
@@ -533,6 +555,11 @@ object FastParallelDownloader {
                                     }
                                     out.flush()
                                 }
+                            }
+                            if (totalBytes > 0L && downloadedBytes.get() != totalBytes) {
+                                throw IOException(
+                                    "Descarga single-stream truncada: esperados $totalBytes B, recibidos ${downloadedBytes.get()} B"
+                                )
                             }
                         }
                         break
@@ -553,6 +580,10 @@ object FastParallelDownloader {
                         }
                         throw hse
                     } catch (ioe: IOException) {
+                        coroutineContext.ensureActive()
+                        if (call.isCanceled()) {
+                            throw CancellationException("Descarga cancelada", ioe)
+                        }
                         if (isNoSpaceError(ioe)) {
                             throw ioe
                         }
@@ -614,7 +645,7 @@ object FastParallelDownloader {
                     resp.code >= 400 -> {
                         throw HttpStatusException(resp.code, url)
                     }
-                    resp.isSuccessful -> {
+                    resp.code == 200 -> {
                         val contentLength = resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L } ?: -1L
                         val acceptRanges = resp.header("Accept-Ranges")
                             ?.contains("bytes", ignoreCase = true) == true
@@ -630,7 +661,8 @@ object FastParallelDownloader {
             }
         } catch (hse: HttpStatusException) {
             throw hse
-        } catch (_: IOException) {
+        } catch (ioe: IOException) {
+            if (headCall.isCanceled()) throw ioe
             headNeedsRangeFallback = true
         } finally {
             activeCalls.remove(headCall)
@@ -653,9 +685,11 @@ object FastParallelDownloader {
                 if (resp.code == 206) {
                     val totalLen = parseTotalLengthFromContentRange(resp.header("Content-Range"))
                     ProbeResult(contentLength = totalLen, acceptRanges = totalLen > 0L)
-                } else {
+                } else if (resp.code == 200) {
                     val contentLength = resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L } ?: -1L
                     ProbeResult(contentLength = contentLength, acceptRanges = false)
+                } else {
+                    throw HttpStatusException(resp.code, url, "HTTP inesperado (${resp.code}) al sondear $url")
                 }
             }
         } finally {
@@ -666,12 +700,16 @@ object FastParallelDownloader {
     private fun normalizeHeaders(headers: Map<String, String>): Map<String, String> {
         val result = LinkedHashMap<String, String>()
         headers.forEach { (key, value) ->
-            // Omitir Accept-Encoding manual para que OkHttp gestione descompresión transparente
-            // y no rompa Content-Length / rangos de bytes.
             if (!key.equals("Accept-Encoding", ignoreCase = true)) {
-                result[key] = value
+                val safeKey = SafeHttpUrlValidator.sanitizeHeaderValue(key)
+                val safeValue = SafeHttpUrlValidator.sanitizeHeaderValue(value)
+                if (safeKey.isNotEmpty() && safeValue.isNotEmpty()) {
+                    result[safeKey] = safeValue
+                }
             }
         }
+        // Forzar identity explícito para impedir que OkHttp BridgeInterceptor inyecte gzip
+        result["Accept-Encoding"] = "identity"
         if (result.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
             result["User-Agent"] = DEFAULT_USER_AGENT
         }
@@ -695,8 +733,16 @@ object FastParallelDownloader {
     }
 
     private fun isNoSpaceError(error: IOException): Boolean {
-        val msg = error.message ?: return false
-        return msg.contains("ENOSPC", ignoreCase = true) ||
-            msg.contains("No space left", ignoreCase = true)
+        var current: Throwable? = error
+        while (current != null) {
+            val msg = current.message
+            if (msg != null && (msg.contains("ENOSPC", ignoreCase = true) ||
+                    msg.contains("No space left", ignoreCase = true))
+            ) {
+                return true
+            }
+            current = current.cause
+        }
+        return false
     }
 }

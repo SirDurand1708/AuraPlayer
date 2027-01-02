@@ -1,15 +1,12 @@
 package com.amurayada.music.ui.components
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import com.amurayada.music.data.model.DownloadProgress
 import com.amurayada.music.data.model.DownloadStatus
@@ -22,33 +19,41 @@ fun DownloadButton(
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "download")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rotation"
-    )
-    
     when {
         isDownloaded -> {
             IconButton(onClick = onDeleteClick, modifier = modifier) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = "Downloaded",
+                    contentDescription = "Descargado",
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
         }
         downloadProgress?.status == DownloadStatus.DOWNLOADING -> {
+            val pct = downloadProgress.progress.coerceIn(0f, 1f)
             IconButton(onClick = {}, modifier = modifier, enabled = false) {
-                Icon(
-                    imageVector = Icons.Rounded.Downloading,
-                    contentDescription = "Downloading",
-                    modifier = Modifier.rotate(rotation)
+                if (pct > 0f) {
+                    CircularProgressIndicator(
+                        progress = { pct },
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+        downloadProgress?.status == DownloadStatus.QUEUED -> {
+            IconButton(onClick = {}, modifier = modifier, enabled = false) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -56,7 +61,7 @@ fun DownloadButton(
             IconButton(onClick = onDownloadClick, modifier = modifier) {
                 Icon(
                     imageVector = Icons.Rounded.Download,
-                    contentDescription = "Download"
+                    contentDescription = "Descargar"
                 )
             }
         }

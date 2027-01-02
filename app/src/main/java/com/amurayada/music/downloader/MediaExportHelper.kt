@@ -61,16 +61,29 @@ internal object MediaExportHelper {
     private fun copyFileFreshWithFallback(
         sourceFile: File,
         openOutput: () -> OutputStream,
-        openTruncatedOutput: () -> OutputStream
+        openTruncatedOutput: () -> OutputStream,
+        isCancelled: () -> Boolean = { false }
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
                 openOutput().use { out ->
                     sourceFile.inputStream().use { input ->
-                        FileUtils.copy(input, out)
+                        val signal = android.os.CancellationSignal()
+                        if (isCancelled()) {
+                            signal.cancel()
+                            throw CancellationException("Exportación cancelada")
+                        }
+                        FileUtils.copy(input, out, signal, null) { _ ->
+                            if (isCancelled()) signal.cancel()
+                        }
                     }
                 }
+                if (isCancelled()) throw CancellationException("Exportación cancelada")
                 return
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (oe: android.os.OperationCanceledException) {
+                throw CancellationException("Exportación cancelada", oe)
             } catch (e: IOException) {
                 if (isNoSpaceError(e)) throw e
                 AuraLogger.w("MediaExportHelper", "FileUtils.copy failed, retrying clean buffered copy: ${e.message}")
@@ -78,7 +91,14 @@ internal object MediaExportHelper {
         }
         openTruncatedOutput().use { out ->
             sourceFile.inputStream().use { input ->
-                input.copyTo(out, bufferSize = 1_048_576)
+                val buf = ByteArray(1_048_576)
+                while (true) {
+                    if (isCancelled()) throw CancellationException("Exportación cancelada")
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    out.write(buf, 0, read)
+                }
+                out.flush()
             }
         }
     }
@@ -89,9 +109,14 @@ internal object MediaExportHelper {
         sourceFile: File,
         displayName: String,
         mimeType: String,
-        isAudio: Boolean
+        isAudio: Boolean,
+        isSubtitle: Boolean = false,
+        isCancelled: () -> Boolean = { false }
     ): Triple<String, File?, Long> {
         val fileLength = sourceFile.length()
+        if (fileLength <= 0L) {
+            throw IOException("El archivo de origen está vacío: ${sourceFile.name}")
+        }
 
         val settingsPrefs = appContext.getSharedPreferences("music_settings", Context.MODE_PRIVATE)
         val downloadMode = settingsPrefs.getString("download_path_mode", "default")
@@ -99,25 +124,47 @@ internal object MediaExportHelper {
 
         if (downloadMode == "custom" && !customUriString.isNullOrBlank()) {
             var targetDoc: DocumentFile? = null
+            var existingDocToReplace: DocumentFile? = null
             try {
                 val treeUri = Uri.parse(customUriString)
                 val treeDoc = DocumentFile.fromTreeUri(appContext, treeUri)
                 if (treeDoc != null && treeDoc.canWrite()) {
-                    treeDoc.findFile(displayName)?.delete()
-                    targetDoc = treeDoc.createFile(mimeType, displayName)
+                    // Evitar borrar el archivo previo antes de asegurar la escritura del nuevo
+                    existingDocToReplace = treeDoc.findFile(displayName)
+                    val tempName = if (existingDocToReplace != null) ".tmp_${System.currentTimeMillis()}_$displayName" else displayName
+                    targetDoc = treeDoc.createFile(mimeType, tempName)
                     if (targetDoc != null) {
                         val activeDoc = targetDoc
                         copyFileFreshWithFallback(
                             sourceFile = sourceFile,
                             openOutput = {
                                 appContext.contentResolver.openOutputStream(activeDoc.uri, "wt")
+                                    ?: appContext.contentResolver.openOutputStream(activeDoc.uri, "w")
                                     ?: throw IOException("No se pudo abrir flujo SAF")
                             },
                             openTruncatedOutput = {
                                 appContext.contentResolver.openOutputStream(activeDoc.uri, "wt")
-                                    ?: throw IOException("No se pudo reabrir flujo SAF truncado")
-                            }
+                                    ?: appContext.contentResolver.openOutputStream(activeDoc.uri, "w")
+                                    ?: throw IOException("No se pudo reabrir flujo SAF")
+                            },
+                            isCancelled = isCancelled
                         )
+                        if (existingDocToReplace != null) {
+                            val backupName = ".bak_${System.currentTimeMillis()}_$displayName"
+                            val oldRenamed = runCatching { existingDocToReplace.renameTo(backupName) }.getOrDefault(false)
+                            if (oldRenamed) {
+                                val newRenamed = runCatching { activeDoc.renameTo(displayName) }.getOrDefault(false)
+                                if (newRenamed) {
+                                    runCatching { existingDocToReplace.delete() }
+                                } else {
+                                    runCatching { existingDocToReplace.renameTo(displayName) }
+                                }
+                            } else {
+                                // Si el proveedor SAF no soporta renombrar el previo, intentar borrar solo tras escritura completa
+                                runCatching { existingDocToReplace.delete() }
+                                runCatching { activeDoc.renameTo(displayName) }
+                            }
+                        }
                         return Triple(activeDoc.uri.toString(), null, fileLength)
                     }
                 }
@@ -133,15 +180,15 @@ internal object MediaExportHelper {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                val collectionUri = if (isAudio) {
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                } else {
-                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                val collectionUri = when {
+                    isSubtitle -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    isAudio -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    else -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                 }
-                val relativePath = if (isAudio) {
-                    "${Environment.DIRECTORY_MUSIC}/$publicFolderName"
-                } else {
-                    "${Environment.DIRECTORY_MOVIES}/$publicFolderName"
+                val relativePath = when {
+                    isSubtitle -> "${Environment.DIRECTORY_DOWNLOADS}/$publicFolderName"
+                    isAudio -> "${Environment.DIRECTORY_MUSIC}/$publicFolderName"
+                    else -> "${Environment.DIRECTORY_MOVIES}/$publicFolderName"
                 }
 
                 val values = ContentValues().apply {
@@ -158,12 +205,15 @@ internal object MediaExportHelper {
                             sourceFile = sourceFile,
                             openOutput = {
                                 appContext.contentResolver.openOutputStream(insertedUri, "wt")
+                                    ?: appContext.contentResolver.openOutputStream(insertedUri, "w")
                                     ?: throw IOException("No se pudo abrir flujo MediaStore")
                             },
                             openTruncatedOutput = {
                                 appContext.contentResolver.openOutputStream(insertedUri, "wt")
+                                    ?: appContext.contentResolver.openOutputStream(insertedUri, "w")
                                     ?: throw IOException("No se pudo reabrir flujo MediaStore truncado")
-                            }
+                            },
+                            isCancelled = isCancelled
                         )
                         val updated = finalizePendingTarget(appContext, insertedUri)
                         if (!updated) {
@@ -191,7 +241,7 @@ internal object MediaExportHelper {
             context = appContext,
             sourceFile = sourceFile,
             displayName = displayName,
-            isAudio = isAudio,
+            isAudio = isAudio && !isSubtitle,
             mimeType = mimeType
         )
         return Triple(savedFile.absolutePath, savedFile, savedFile.length())

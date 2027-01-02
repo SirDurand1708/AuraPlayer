@@ -1,62 +1,38 @@
 package com.amurayada.music.ui.screens.settings
 
-import android.app.Activity
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.media.audiofx.AudioEffect
-import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import com.amurayada.music.ui.components.auraPressFeedback
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.runtime.getValue
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import com.amurayada.music.data.model.Song
-import com.amurayada.music.ui.viewmodel.LibraryViewModel
-import com.amurayada.music.ui.viewmodel.PlaylistViewModel
-import com.amurayada.music.ui.viewmodel.SettingsViewModel
-import com.amurayada.music.data.LocalMediaScanner
-import com.amurayada.music.model.DownloadItem
-import com.amurayada.music.utils.BulkMediaStandardizer
-import com.amurayada.music.utils.StandardizeCandidate
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.amurayada.music.ui.components.auraPressFeedback
 
 @Composable
 internal fun SettingsSection(
@@ -65,22 +41,23 @@ internal fun SettingsSection(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isGlassy = MaterialTheme.colorScheme.background == Color.Transparent
-    
+    val palette = com.amurayada.music.ui.theme.LocalAuraPalette.current
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .then(
                 if (isGlassy) Modifier.border(
                     width = 1.dp,
-                    color = Color.White.copy(alpha = 0.15f),
+                    color = if (palette.isDark) Color.White.copy(alpha = 0.15f) else palette.border,
                     shape = RoundedCornerShape(16.dp)
                 ) else Modifier
             ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isGlassy) 
-                Color.White.copy(alpha = 0.12f) 
-                else MaterialTheme.colorScheme.surfaceVariant
+            containerColor = if (isGlassy) {
+                if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.78f)
+            } else MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -181,7 +158,12 @@ internal fun SettingsToggleItem(
         modifier = Modifier
             .fillMaxWidth()
             .auraPressFeedback(enabled = enabled, pressedScale = 0.985f)
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -199,20 +181,20 @@ internal fun SettingsToggleItem(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
                 ),
                 maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
                 maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             enabled = enabled
         )
     }

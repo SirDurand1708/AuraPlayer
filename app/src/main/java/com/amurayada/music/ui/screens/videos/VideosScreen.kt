@@ -1,65 +1,48 @@
 package com.amurayada.music.ui.screens.videos
-import coil3.request.crossfade
-
 import android.app.Activity
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import com.amurayada.music.ui.components.auraPressFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items as lazyItems
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import com.amurayada.music.R
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
+import com.amurayada.music.R
+import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.ui.theme.LocalAuraPalette
 import com.amurayada.music.ui.viewmodel.VideoPlaylist
 import com.amurayada.music.ui.viewmodel.VideosViewModel
-import com.amurayada.music.model.DownloadItem
-import com.amurayada.music.model.SortOption
 import com.amurayada.music.utils.BulkMediaStandardizer
 import com.amurayada.music.utils.StandardizeCandidate
 import kotlinx.coroutines.launch
-import java.io.File
-
-import com.amurayada.music.ui.theme.LocalAuraPalette
 
 internal val VideoNeonCyan @Composable get() = LocalAuraPalette.current.accent
 internal val VideoNeonGreen @Composable get() = LocalAuraPalette.current.accentGreen
@@ -68,7 +51,7 @@ internal val VideoBorderSlate @Composable get() = LocalAuraPalette.current.borde
 internal val VideoTextSecondary @Composable get() = LocalAuraPalette.current.textSecondary
 internal val VideoTextPrimary @Composable get() = LocalAuraPalette.current.textPrimary
 internal val VideoOnAccent @Composable get() = LocalAuraPalette.current.onAccent
-internal val VideoDangerRed = Color(0xFFFF5252)
+internal val VideoDangerRed @Composable get() = LocalAuraPalette.current.danger
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,6 +64,7 @@ fun VideosScreen(
     val rawVideos by videosViewModel.rawVideos.collectAsState()
     val videoPlaylists by videosViewModel.videoPlaylists.collectAsState()
     val isLoading by videosViewModel.isLoading.collectAsState()
+    val hasLoadedOnce by videosViewModel.hasLoadedOnce.collectAsState()
     val searchQuery by videosViewModel.searchQuery.collectAsState()
     val currentSort by videosViewModel.sortOption.collectAsState()
     val hideShortClips by videosViewModel.hideShortClips.collectAsState()
@@ -88,18 +72,22 @@ fun VideosScreen(
     val onlyDownloaded by videosViewModel.onlyDownloaded.collectAsState()
     val onlyCamera by videosViewModel.onlyCamera.collectAsState()
 
+    val focusManager = LocalFocusManager.current
     val prefsRepo = remember {
         (context.applicationContext as? com.amurayada.music.MusicApplication)?.appContainer?.preferencesRepository
             ?: com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl(context)
     }
     var isGridView by remember { mutableStateOf(prefsRepo.getVideoGridView()) }
-    var showSearchBar by remember { mutableStateOf(false) }
+    var showSearchBar by rememberSaveable { mutableStateOf(false) }
     var showHeaderMenu by remember { mutableStateOf(false) }
-    val selectedVideoIds = remember { mutableStateListOf<String>() }
-    var pendingBatchDeleteVideos by remember { mutableStateOf<List<DownloadItem>>(emptyList()) }
+    var selectedVideoIdsList by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val selectedVideoIds = remember(selectedVideoIdsList) { selectedVideoIdsList.toSet() }
+    var confirmDeleteSingleVideo by remember { mutableStateOf<DownloadItem?>(null) }
+    var confirmDeleteBatchVideos by remember { mutableStateOf<List<DownloadItem>?>(null) }
+    var lastPlayClickMs by remember { mutableLongStateOf(0L) }
 
-    var selectedSection by remember { mutableIntStateOf(0) } // 0 = Todos, 1 = Playlists
-    var openedPlaylistId by remember { mutableStateOf<String?>(null) }
+    var selectedSection by rememberSaveable { mutableIntStateOf(0) } // 0 = Todos, 1 = Playlists
+    var openedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var pendingPlaylistInitialVideos by remember { mutableStateOf<List<String>>(emptyList()) }
     var videoIdsPendingPlaylist by remember { mutableStateOf<List<String>?>(null) }
@@ -109,30 +97,48 @@ fun VideosScreen(
         videoPlaylists.find { it.id == openedPlaylistId }
     }
 
+    LaunchedEffect(videos, hasLoadedOnce, isLoading) {
+        if (hasLoadedOnce && !isLoading && selectedVideoIdsList.isNotEmpty()) {
+            val validIds = videos.mapTo(HashSet()) { it.id }
+            val pruned = selectedVideoIdsList.filter { it in validIds }
+            if (pruned.size != selectedVideoIdsList.size) {
+                selectedVideoIdsList = pruned
+            }
+        }
+    }
+
     val deleteBatchLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && pendingBatchDeleteVideos.isNotEmpty()) {
-            val count = pendingBatchDeleteVideos.size
-            videosViewModel.confirmVideosBatchDeleted(pendingBatchDeleteVideos)
-            Toast.makeText(context, context.getString(R.string.videos_deleted_count, count), Toast.LENGTH_SHORT).show()
+        val pending = videosViewModel.pendingBatchDeleteVideos
+        val directCount = videosViewModel.pendingBatchDirectDeletedCount
+        videosViewModel.pendingBatchDeleteVideos = emptyList()
+        videosViewModel.pendingBatchDirectDeletedCount = 0
+        if (result.resultCode == Activity.RESULT_OK && pending.isNotEmpty()) {
+            val total = directCount + pending.size
+            videosViewModel.confirmVideosBatchDeleted(pending)
+            Toast.makeText(context, context.getString(R.string.videos_deleted_count, total), Toast.LENGTH_SHORT).show()
+        } else if (directCount > 0) {
+            Toast.makeText(context, context.getString(R.string.videos_delete_partial_count, directCount), Toast.LENGTH_SHORT).show()
         }
-        pendingBatchDeleteVideos = emptyList()
     }
 
     BackHandler(enabled = selectedVideoIds.isNotEmpty()) {
-        selectedVideoIds.clear()
+        selectedVideoIdsList = emptyList()
+    }
+    BackHandler(enabled = selectedVideoIds.isEmpty() && selectedSection == 0 && (showSearchBar || searchQuery.isNotEmpty())) {
+        videosViewModel.searchQuery.value = ""
+        showSearchBar = false
     }
     BackHandler(enabled = selectedVideoIds.isEmpty() && selectedSection == 1 && openedPlaylist != null) {
         openedPlaylistId = null
     }
     BackHandler(enabled = selectedVideoIds.isEmpty() && selectedSection == 1 && openedPlaylist == null) {
+        openedPlaylistId = null
         selectedSection = 0
     }
 
     var showSortDialog by remember { mutableStateOf(false) }
-
-    var pendingDeleteVideo by remember { mutableStateOf<DownloadItem?>(null) }
 
     val scope = rememberCoroutineScope()
     var isScanningStandardize by remember { mutableStateOf(false) }
@@ -185,8 +191,8 @@ fun VideosScreen(
     val deleteLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        val target = pendingDeleteVideo
-        pendingDeleteVideo = null
+        val target = videosViewModel.pendingDeleteVideo
+        videosViewModel.pendingDeleteVideo = null
         if (result.resultCode == Activity.RESULT_OK) {
             if (target != null) {
                 videosViewModel.confirmVideoDeleted(target)
@@ -197,8 +203,48 @@ fun VideosScreen(
         }
     }
 
+    var permissionTick by remember { mutableIntStateOf(0) }
+    val videoLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(videoLifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                permissionTick++
+            }
+        }
+        videoLifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { videoLifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    val missingVideoPermission = remember(context, permissionTick) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            val hasVideo = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.READ_MEDIA_VIDEO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val hasPartial = if (android.os.Build.VERSION.SDK_INT >= 34) {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            } else false
+            !hasVideo && !hasPartial
+        } else {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.READ_EXTERNAL_STORAGE
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+    }
+    var wasMissingPermission by remember { mutableStateOf(missingVideoPermission) }
+    LaunchedEffect(missingVideoPermission) {
+        if (wasMissingPermission && !missingVideoPermission) {
+            videosViewModel.loadVideos()
+        }
+        wasMissingPermission = missingVideoPermission
+    }
     LaunchedEffect(Unit) {
-        videosViewModel.loadVideos()
+        if (rawVideos.isEmpty() && !isLoading) {
+            videosViewModel.loadVideos()
+        }
     }
 
     Column(
@@ -258,7 +304,7 @@ fun VideosScreen(
                             }
                             showSearchBar = !showSearchBar
                         },
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = if (showSearchBar || searchQuery.isNotEmpty()) Icons.Rounded.SearchOff else Icons.Rounded.Search,
@@ -274,7 +320,7 @@ fun VideosScreen(
                         isGridView = next
                         prefsRepo.setVideoGridView(next)
                     },
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
@@ -286,7 +332,7 @@ fun VideosScreen(
                 Box {
                     IconButton(
                         onClick = { showHeaderMenu = true },
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
@@ -299,14 +345,16 @@ fun VideosScreen(
                         expanded = showHeaderMenu,
                         onDismissRequest = { showHeaderMenu = false }
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.videos_menu_sort)) },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null) },
-                            onClick = {
-                                showHeaderMenu = false
-                                showSortDialog = true
-                            }
-                        )
+                        if (selectedSection == 0) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.videos_menu_sort)) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null) },
+                                onClick = {
+                                    showHeaderMenu = false
+                                    showSortDialog = true
+                                }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.videos_menu_standardize)) },
                             leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
@@ -315,16 +363,21 @@ fun VideosScreen(
                                 if (!isScanningStandardize) {
                                     isScanningStandardize = true
                                     scope.launch {
-                                        val found = BulkMediaStandardizer.scanCandidates(
-                                            context = context,
-                                            includeAudio = false,
-                                            includeVideo = true
-                                        )
-                                        isScanningStandardize = false
-                                        if (found.isEmpty()) {
-                                            Toast.makeText(context, context.getString(R.string.videos_already_standardized), Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            videoStandardizeCandidates = found
+                                        try {
+                                            val found = BulkMediaStandardizer.scanCandidates(
+                                                context = context,
+                                                includeAudio = false,
+                                                includeVideo = true
+                                            )
+                                            if (found.isEmpty()) {
+                                                Toast.makeText(context, context.getString(R.string.videos_already_standardized), Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                videoStandardizeCandidates = found
+                                            }
+                                        } catch (_: Exception) {
+                                            Toast.makeText(context, context.getString(R.string.videos_standardize_fail), Toast.LENGTH_SHORT).show()
+                                        } finally {
+                                            isScanningStandardize = false
                                         }
                                     }
                                 }
@@ -407,7 +460,7 @@ fun VideosScreen(
                         .width(IntrinsicSize.Max)
                         .clickable {
                             selectedSection = 1
-                            selectedVideoIds.clear()
+                            selectedVideoIdsList = emptyList()
                         }
                         .padding(top = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -470,6 +523,8 @@ fun VideosScreen(
                     }
                 },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -506,7 +561,7 @@ fun VideosScreen(
                 VideoSlimFilterPill(
                     label = stringResource(R.string.videos_filter_downloaded),
                     selected = onlyDownloaded,
-                    onClick = { videosViewModel.setOnlyDownloaded(true) }
+                    onClick = { videosViewModel.setOnlyDownloaded(!onlyDownloaded) }
                 )
             }
             item {
@@ -523,6 +578,13 @@ fun VideosScreen(
                     onClick = { videosViewModel.setHideWhatsAppClips(!hideWhatsAppClips) }
                 )
             }
+            item {
+                VideoSlimFilterPill(
+                    label = stringResource(R.string.videos_filter_no_short),
+                    selected = hideShortClips,
+                    onClick = { videosViewModel.setHideShortClips(!hideShortClips) }
+                )
+            }
         }
 
         if (selectedVideoIds.isNotEmpty()) {
@@ -536,10 +598,10 @@ fun VideosScreen(
                     .padding(horizontal = 16.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { selectedVideoIds.clear() }, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = { selectedVideoIdsList = emptyList() }, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_cancel_selection), tint = VideoTextPrimary, modifier = Modifier.size(18.dp))
                     }
                     Text(
@@ -551,41 +613,33 @@ fun VideosScreen(
                     )
                     IconButton(
                         onClick = {
-                            videoIdsPendingPlaylist = selectedVideoIds.toList()
-                            selectedVideoIds.clear()
+                            videoIdsPendingPlaylist = selectedVideoIdsList
+                            selectedVideoIdsList = emptyList()
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = stringResource(R.string.action_add_to_playlist), tint = VideoNeonCyan)
                     }
                     IconButton(
                         onClick = {
-                            val batch = videos.filter { selectedVideoIds.contains(it.id) }
-                            selectedVideoIds.clear()
-                            pendingBatchDeleteVideos = batch
-                            videosViewModel.deleteVideosBatch(
-                                items = batch,
-                                onRequirePermission = { req -> deleteBatchLauncher.launch(req) },
-                                onComplete = { count ->
-                                    pendingBatchDeleteVideos = emptyList()
-                                    Toast.makeText(context, context.getString(R.string.videos_deleted_count, count), Toast.LENGTH_SHORT).show()
-                                }
-                            )
+                            val batch = videos.filter { it.id in selectedVideoIds }
+                            if (batch.isNotEmpty()) {
+                                confirmDeleteBatchVideos = batch
+                            }
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.action_delete_selected), tint = VideoDangerRed)
                     }
                     IconButton(
                         onClick = {
-                            if (selectedVideoIds.size == videos.size) {
-                                selectedVideoIds.clear()
+                            selectedVideoIdsList = if (selectedVideoIds.size == videos.size) {
+                                emptyList()
                             } else {
-                                selectedVideoIds.clear()
-                                selectedVideoIds.addAll(videos.map { it.id })
+                                videos.map { it.id }
                             }
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(Icons.Rounded.SelectAll, contentDescription = stringResource(R.string.action_select_all), tint = VideoNeonCyan)
                     }
@@ -596,122 +650,129 @@ fun VideosScreen(
         Spacer(Modifier.height(6.dp))
 
         // Content
-        if (isLoading && videos.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val hasActiveFilters = onlyDownloaded || onlyCamera || hideWhatsAppClips || hideShortClips
+        if (isLoading && rawVideos.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = VideoNeonCyan)
             }
-        } else if (videos.isEmpty()) {
-            var permissionTick by remember { mutableIntStateOf(0) }
-            val videoLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-            DisposableEffect(videoLifecycleOwner) {
-                val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                        permissionTick++
-                    }
-                }
-                videoLifecycleOwner.lifecycle.addObserver(obs)
-                onDispose { videoLifecycleOwner.lifecycle.removeObserver(obs) }
-            }
-            val missingVideoPermission = remember(context, permissionTick) {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                    val hasVideo = androidx.core.content.ContextCompat.checkSelfPermission(
-                        context,
-                        android.Manifest.permission.READ_MEDIA_VIDEO
-                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                    val hasPartial = if (android.os.Build.VERSION.SDK_INT >= 34) {
-                        androidx.core.content.ContextCompat.checkSelfPermission(
-                            context,
-                            android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                    } else false
-                    !hasVideo && !hasPartial
-                } else {
-                    androidx.core.content.ContextCompat.checkSelfPermission(
-                        context,
-                        android.Manifest.permission.READ_EXTERNAL_STORAGE
-                    ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                }
-            }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        Icons.Rounded.VideoLibrary,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = VideoTextSecondary.copy(alpha = 0.45f)
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        text = when {
-                            missingVideoPermission -> stringResource(R.string.videos_perm_denied)
-                            searchQuery.isNotEmpty() -> stringResource(R.string.videos_empty_search)
-                            else -> stringResource(R.string.videos_empty)
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = VideoTextSecondary
-                    )
-                    if (missingVideoPermission) {
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = {
-                                try {
-                                    val intent = android.content.Intent(
-                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        android.net.Uri.fromParts("package", context.packageName, null)
-                                    )
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {}
-                            }
-                        ) {
-                            Text(stringResource(R.string.videos_open_settings))
-                        }
-                    }
-                }
-            }
         } else {
-            VideoMediaCollection(
-                items = videos,
-                isGridView = isGridView,
-                selectedVideoIds = selectedVideoIds,
-                onVideoClick = { video ->
-                    videosViewModel.setPlaybackQueue(emptyList())
-                    onVideoClick(video)
-                },
-                onStandardize = { video ->
-                    videosViewModel.standardizeVideo(video) { success ->
-                        Toast.makeText(
-                            context,
-                            context.getString(if (success) R.string.videos_standardize_ok else R.string.videos_standardize_fail),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                },
-                onAddToPlaylist = { video ->
-                    videoIdsPendingPlaylist = listOf(video.id)
-                },
-                onShare = { video -> shareVideoItem(context, video) },
-                onDelete = { video ->
-                    videosViewModel.deleteVideo(
-                        item = video,
-                        onRequirePermission = { req ->
-                            pendingDeleteVideo = video
-                            deleteLauncher.launch(req)
-                        },
-                        onComplete = { success ->
-                            if (success) {
-                                Toast.makeText(context, context.getString(R.string.videos_deleted_single), Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(context, context.getString(R.string.videos_delete_fail), Toast.LENGTH_SHORT).show()
+            PullToRefreshBox(
+                isRefreshing = isLoading,
+                onRefresh = { videosViewModel.loadVideos() },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (videos.isEmpty()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                Icons.Rounded.VideoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.size(64.dp),
+                                tint = VideoTextSecondary.copy(alpha = 0.45f)
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                text = when {
+                                    missingVideoPermission -> stringResource(R.string.videos_perm_denied)
+                                    searchQuery.isNotBlank() -> stringResource(R.string.videos_empty_search)
+                                    hasActiveFilters -> stringResource(R.string.videos_empty_filtered)
+                                    else -> stringResource(R.string.videos_empty)
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = VideoTextSecondary
+                            )
+                            if (missingVideoPermission) {
+                                Spacer(Modifier.height(12.dp))
+                                Button(
+                                    onClick = {
+                                        try {
+                                            val intent = android.content.Intent(
+                                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                android.net.Uri.fromParts("package", context.packageName, null)
+                                            )
+                                            context.startActivity(intent)
+                                        } catch (_: Exception) {}
+                                    }
+                                ) {
+                                    Text(stringResource(R.string.videos_open_settings))
+                                }
+                            } else if (searchQuery.isNotBlank() || hasActiveFilters) {
+                                Spacer(Modifier.height(12.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (searchQuery.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = { videosViewModel.searchQuery.value = "" },
+                                            border = BorderStroke(1.dp, VideoNeonCyan.copy(alpha = 0.6f)),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = VideoNeonCyan)
+                                        ) {
+                                            Text(stringResource(R.string.videos_clear_search))
+                                        }
+                                    }
+                                    if (hasActiveFilters) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                videosViewModel.setOnlyDownloaded(false)
+                                                videosViewModel.setOnlyCamera(false)
+                                                videosViewModel.setHideWhatsAppClips(false)
+                                                videosViewModel.setHideShortClips(false)
+                                            },
+                                            border = BorderStroke(1.dp, VideoNeonCyan.copy(alpha = 0.6f)),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = VideoNeonCyan)
+                                        ) {
+                                            Text(stringResource(R.string.videos_clear_filters))
+                                        }
+                                    }
+                                }
                             }
+                        }
+                    }
+                } else {
+                    VideoMediaCollection(
+                        items = videos,
+                        isGridView = isGridView,
+                        selectedVideoIds = selectedVideoIds,
+                        onToggleSelect = { id ->
+                            selectedVideoIdsList = if (id in selectedVideoIds) {
+                                selectedVideoIdsList.filterNot { it == id }
+                            } else {
+                                selectedVideoIdsList + id
+                            }
+                        },
+                        onVideoClick = { video ->
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastPlayClickMs > 500L) {
+                                lastPlayClickMs = now
+                                videosViewModel.setPlaybackQueue(videos)
+                                onVideoClick(video)
+                            }
+                        },
+                        onStandardize = { video ->
+                            videosViewModel.standardizeVideo(video) { success ->
+                                Toast.makeText(
+                                    context,
+                                    context.getString(if (success) R.string.videos_standardize_ok else R.string.videos_standardize_fail),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onAddToPlaylist = { video ->
+                            videoIdsPendingPlaylist = listOf(video.id)
+                        },
+                        onShare = { video -> shareVideoItem(context, video) },
+                        onDelete = { video ->
+                            confirmDeleteSingleVideo = video
                         }
                     )
                 }
-            )
+            }
         }
         } else {
             VideosPlaylistsSection(
@@ -729,9 +790,8 @@ fun VideosScreen(
                 onDeletePlaylist = { deleteTargetPlaylist = it },
                 onAddVideoToPlaylist = { video -> videoIdsPendingPlaylist = listOf(video.id) },
                 onVideoClick = onVideoClick,
-                onRequireDeletePermission = { video, req ->
-                    pendingDeleteVideo = video
-                    deleteLauncher.launch(req)
+                onRequestDeleteVideo = { video ->
+                    confirmDeleteSingleVideo = video
                 }
             )
         }
@@ -753,13 +813,17 @@ fun VideosScreen(
         onConfirmStandardize = { batch ->
             totalVideosRenamed = 0
             scope.launch {
-                val result = BulkMediaStandardizer.applyBatch(context, batch)
-                totalVideosRenamed += result.renamedCount
-                if (result.pendingPermissionChunks.isNotEmpty()) {
-                    launchNextVideoChunk?.invoke(result.pendingPermissionChunks)
-                } else {
-                    videosViewModel.loadVideos()
-                    Toast.makeText(context, context.getString(R.string.videos_standardized_count, totalVideosRenamed), Toast.LENGTH_LONG).show()
+                try {
+                    val result = BulkMediaStandardizer.applyBatch(context, batch)
+                    totalVideosRenamed += result.renamedCount
+                    if (result.pendingPermissionChunks.isNotEmpty()) {
+                        launchNextVideoChunk.invoke(result.pendingPermissionChunks)
+                    } else {
+                        videosViewModel.loadVideos()
+                        Toast.makeText(context, context.getString(R.string.videos_standardized_count, totalVideosRenamed), Toast.LENGTH_LONG).show()
+                    }
+                } catch (_: Exception) {
+                    Toast.makeText(context, context.getString(R.string.videos_standardize_fail), Toast.LENGTH_SHORT).show()
                 }
             }
         },
@@ -773,6 +837,44 @@ fun VideosScreen(
         onDismissRenamePlaylist = { renameTargetPlaylist = null },
         deleteTargetPlaylist = deleteTargetPlaylist,
         onDismissDeletePlaylist = { deleteTargetPlaylist = null },
-        onClearOpenedPlaylistIfMatches = { id -> if (openedPlaylistId == id) openedPlaylistId = null }
+        onClearOpenedPlaylistIfMatches = { id -> if (openedPlaylistId == id) openedPlaylistId = null },
+        confirmDeleteSingleVideo = confirmDeleteSingleVideo,
+        onDismissDeleteSingleVideo = { confirmDeleteSingleVideo = null },
+        onConfirmDeleteSingleVideo = { video ->
+            confirmDeleteSingleVideo = null
+            videosViewModel.deleteVideo(
+                item = video,
+                onRequirePermission = { req ->
+                    videosViewModel.pendingDeleteVideo = video
+                    deleteLauncher.launch(req)
+                },
+                onComplete = { success ->
+                    if (success) {
+                        Toast.makeText(context, context.getString(R.string.videos_deleted_single), Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, context.getString(R.string.videos_delete_fail), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+        },
+        confirmDeleteBatchVideos = confirmDeleteBatchVideos,
+        onDismissDeleteBatchVideos = { confirmDeleteBatchVideos = null },
+        onConfirmDeleteBatchVideos = { batch ->
+            confirmDeleteBatchVideos = null
+            selectedVideoIdsList = emptyList()
+            videosViewModel.deleteVideosBatch(
+                items = batch,
+                onRequirePermission = { req, directDeletedCount, pendingItems ->
+                    videosViewModel.pendingBatchDirectDeletedCount = directDeletedCount
+                    videosViewModel.pendingBatchDeleteVideos = pendingItems
+                    deleteBatchLauncher.launch(req)
+                },
+                onComplete = { count ->
+                    videosViewModel.pendingBatchDirectDeletedCount = 0
+                    videosViewModel.pendingBatchDeleteVideos = emptyList()
+                    Toast.makeText(context, context.getString(R.string.videos_deleted_count, count), Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
     )
 }

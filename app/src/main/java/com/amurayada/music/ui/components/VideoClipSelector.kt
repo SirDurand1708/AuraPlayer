@@ -75,11 +75,21 @@ fun VideoClipSelector(
 
     val durationSec = (durationMs / 1000L).coerceAtLeast(10L)
     val palette = LocalAuraPalette.current
-    var isExpanded by remember(resetKey, durationSec) { mutableStateOf(clipRange != null) }
+    var isExpanded by androidx.compose.runtime.saveable.rememberSaveable(resetKey, durationSec) {
+        mutableStateOf(clipRange != null)
+    }
     var showExactDialog by remember(resetKey, durationSec) { mutableStateOf(false) }
 
     val effectiveRange = remember(clipRange, durationSec) {
         clipRange?.takeIf { it.isValid(durationSec) } ?: VideoClipRange(0L, durationSec)
+    }
+    var draftRange by remember(effectiveRange, durationSec) {
+        mutableStateOf(effectiveRange.startSec.toFloat()..effectiveRange.endSec.toFloat())
+    }
+    val displayRange = remember(draftRange, durationSec) {
+        val rawStart = draftRange.start.roundToLong().coerceIn(0L, durationSec - 1L)
+        val rawEnd = draftRange.endInclusive.roundToLong().coerceIn(rawStart + 1L, durationSec)
+        VideoClipRange(rawStart, rawEnd)
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -158,7 +168,7 @@ fun VideoClipSelector(
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = "${formatClipTimestamp(effectiveRange.startSec)} → ${formatClipTimestamp(effectiveRange.endSec)}",
+                                    text = "${formatClipTimestamp(displayRange.startSec)} → ${formatClipTimestamp(displayRange.endSec)}",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontFeatureSettings = "tnum"
                                     ),
@@ -197,10 +207,13 @@ fun VideoClipSelector(
                     }
 
                     RangeSlider(
-                        value = effectiveRange.startSec.toFloat()..effectiveRange.endSec.toFloat(),
+                        value = draftRange,
                         onValueChange = { rawRange ->
-                            val rawStart = rawRange.start.roundToLong().coerceIn(0L, durationSec - 1L)
-                            val rawEnd = rawRange.endInclusive.roundToLong().coerceIn(rawStart + 1L, durationSec)
+                            draftRange = rawRange
+                        },
+                        onValueChangeFinished = {
+                            val rawStart = draftRange.start.roundToLong().coerceIn(0L, durationSec - 1L)
+                            val rawEnd = draftRange.endInclusive.roundToLong().coerceIn(rawStart + 1L, durationSec)
                             if (rawStart == 0L && rawEnd == durationSec) {
                                 onClipRangeChange(null)
                             } else {
@@ -225,13 +238,13 @@ fun VideoClipSelector(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "00:00",
+                            text = if (durationSec >= 3600L) "0:00:00" else "00:00",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = palette.textSecondary,
                             fontSize = 10.5.sp
                         )
                         Text(
-                            text = "Duración: ${formatClipTimestamp(effectiveRange.endSec - effectiveRange.startSec)}",
+                            text = "Duración: ${formatClipTimestamp(displayRange.endSec - displayRange.startSec)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = palette.textSecondary,
                             fontSize = 10.5.sp
@@ -274,32 +287,67 @@ private fun VideoClipExactTimeDialog(
     onDismiss: () -> Unit
 ) {
     val palette = LocalAuraPalette.current
-    var startMin by remember { mutableStateOf((initialRange.startSec / 60L).toString()) }
+    val showHours = durationSec >= 3600L
+    var startHr by remember { mutableStateOf((initialRange.startSec / 3600L).toString()) }
+    var startMin by remember {
+        mutableStateOf(
+            if (showHours) ((initialRange.startSec % 3600L) / 60L).toString().padStart(2, '0')
+            else (initialRange.startSec / 60L).toString()
+        )
+    }
     var startSec by remember { mutableStateOf((initialRange.startSec % 60L).toString().padStart(2, '0')) }
-    var endMin by remember { mutableStateOf((initialRange.endSec / 60L).toString()) }
+    var endHr by remember { mutableStateOf((initialRange.endSec / 3600L).toString()) }
+    var endMin by remember {
+        mutableStateOf(
+            if (showHours) ((initialRange.endSec % 3600L) / 60L).toString().padStart(2, '0')
+            else (initialRange.endSec / 60L).toString()
+        )
+    }
     var endSec by remember { mutableStateOf((initialRange.endSec % 60L).toString().padStart(2, '0')) }
 
+    val parsedStartHr = if (showHours) startHr.trim().toLongOrNull() else 0L
     val parsedStartMin = startMin.trim().toLongOrNull()
     val parsedStartSec = startSec.trim().toLongOrNull()
+    val parsedEndHr = if (showHours) endHr.trim().toLongOrNull() else 0L
     val parsedEndMin = endMin.trim().toLongOrNull()
     val parsedEndSec = endSec.trim().toLongOrNull()
 
+    val startMinError = showHours && parsedStartMin != null && parsedStartMin !in 0L..59L
+    val endMinError = showHours && parsedEndMin != null && parsedEndMin !in 0L..59L
     val startSecError = parsedStartSec != null && parsedStartSec !in 0L..59L
     val endSecError = parsedEndSec != null && parsedEndSec !in 0L..59L
 
-    val validationError = remember(parsedStartMin, parsedStartSec, parsedEndMin, parsedEndSec, durationSec) {
+    val computedRange = remember(parsedStartHr, parsedStartMin, parsedStartSec, parsedEndHr, parsedEndMin, parsedEndSec, showHours, durationSec) {
+        val sh = parsedStartHr ?: return@remember null
+        val sm = parsedStartMin ?: return@remember null
+        val ss = parsedStartSec ?: return@remember null
+        val eh = parsedEndHr ?: return@remember null
+        val em = parsedEndMin ?: return@remember null
+        val es = parsedEndSec ?: return@remember null
+        if (sh < 0L || eh < 0L || sm < 0L || em < 0L) return@remember null
+        if (showHours && (sm !in 0L..59L || em !in 0L..59L)) return@remember null
+        if (ss !in 0L..59L || es !in 0L..59L) return@remember null
+        val s = sh * 3600L + sm * 60L + ss
+        val e = eh * 3600L + em * 60L + es
+        if (e <= s || e > durationSec) return@remember null
+        VideoClipRange(s, e)
+    }
+
+    val validationError = remember(parsedStartHr, parsedStartMin, parsedStartSec, parsedEndHr, parsedEndMin, parsedEndSec, showHours, durationSec) {
         when {
-            parsedStartMin == null || parsedStartSec == null || parsedEndMin == null || parsedEndSec == null ->
+            parsedStartHr == null || parsedStartMin == null || parsedStartSec == null ||
+                parsedEndHr == null || parsedEndMin == null || parsedEndSec == null ->
                 "Ingresa valores numéricos válidos."
-            parsedStartMin < 0L || parsedEndMin < 0L ->
-                "Los minutos no pueden ser negativos."
+            parsedStartHr < 0L || parsedEndHr < 0L || parsedStartMin < 0L || parsedEndMin < 0L ->
+                "Los valores no pueden ser negativos."
+            showHours && (parsedStartMin !in 0L..59L || parsedEndMin !in 0L..59L) ->
+                "Los minutos deben estar entre 0 y 59."
             parsedStartSec !in 0L..59L || parsedEndSec !in 0L..59L ->
                 "Los segundos deben estar entre 0 y 59."
             else -> {
-                val startTotal = parsedStartMin * 60L + parsedStartSec
-                val endTotal = parsedEndMin * 60L + parsedEndSec
+                val startTotal = parsedStartHr * 3600L + parsedStartMin * 60L + parsedStartSec
+                val endTotal = parsedEndHr * 3600L + parsedEndMin * 60L + parsedEndSec
                 when {
-                    startTotal < 0L -> "El inicio debe ser mayor o igual a 00:00."
                     endTotal <= startTotal -> "El final debe ser mayor que el inicio."
                     endTotal > durationSec -> "El final no puede exceder ${formatClipTimestamp(durationSec)}."
                     else -> null
@@ -341,19 +389,35 @@ private fun VideoClipExactTimeDialog(
                 )
 
                 Text(
-                    text = "Inicio (min : seg)",
+                    text = if (showHours) "Inicio (h : min : seg)" else "Inicio (min : seg)",
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textPrimary
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (showHours) {
+                        OutlinedTextField(
+                            value = startHr,
+                            onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) startHr = it },
+                            label = { Text("Hr") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Next
+                            ),
+                            colors = fieldColors,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(":", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    }
                     OutlinedTextField(
                         value = startMin,
-                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) startMin = it },
+                        onValueChange = { if (it.length <= (if (showHours) 2 else 4) && it.all(Char::isDigit)) startMin = it },
                         label = { Text("Min") },
+                        isError = startMinError,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Number,
@@ -379,19 +443,35 @@ private fun VideoClipExactTimeDialog(
                 }
 
                 Text(
-                    text = "Fin (min : seg)",
+                    text = if (showHours) "Fin (h : min : seg)" else "Fin (min : seg)",
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textPrimary
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (showHours) {
+                        OutlinedTextField(
+                            value = endHr,
+                            onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) endHr = it },
+                            label = { Text("Hr") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Next
+                            ),
+                            colors = fieldColors,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(":", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    }
                     OutlinedTextField(
                         value = endMin,
-                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) endMin = it },
+                        onValueChange = { if (it.length <= (if (showHours) 2 else 4) && it.all(Char::isDigit)) endMin = it },
                         label = { Text("Min") },
+                        isError = endMinError,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Number,
@@ -428,14 +508,10 @@ private fun VideoClipExactTimeDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val s = parsedStartMin!! * 60L + parsedStartSec!!
-                    val e = parsedEndMin!! * 60L + parsedEndSec!!
-                    val range = VideoClipRange(s, e)
-                    if (range.isValid(durationSec)) {
-                        onConfirm(range)
-                    }
+                    val range = computedRange ?: return@Button
+                    onConfirm(range)
                 },
-                enabled = validationError == null,
+                enabled = computedRange != null,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = palette.accent,
                     contentColor = palette.onAccent

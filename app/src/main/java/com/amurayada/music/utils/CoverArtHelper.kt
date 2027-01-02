@@ -19,8 +19,13 @@ object CoverArtHelper {
     private const val TAG = "CoverArtHelper"
 
     private val client = OkHttpClient.Builder()
+        .dns(SafeHttpUrlValidator.safeDns)
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .addInterceptor(SafeHttpUrlValidator.safeRedirectInterceptor(blockHttpsDowngrade = true, allowHttp = false))
         .build()
 
     /**
@@ -62,6 +67,7 @@ object CoverArtHelper {
             if (replaced != coverUrl) candidates.add(replaced)
         }
         for (url in candidates) {
+            if (!SafeHttpUrlValidator.isSafeHttpUrl(url, allowHttp = false)) continue
             try {
                 val req = Request.Builder()
                     .url(url)
@@ -69,7 +75,10 @@ object CoverArtHelper {
                     .build()
 
                 val rawBytes = client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) resp.body?.bytes() else null
+                    if (!resp.isSuccessful) return@use null
+                    val ct = resp.header("Content-Type")?.lowercase().orEmpty()
+                    if (ct.isNotEmpty() && !ct.startsWith("image/")) return@use null
+                    SafeHttpUrlValidator.readBoundedBytes(resp.body, SafeHttpUrlValidator.DEFAULT_MAX_COVER_BYTES)
                 }
                 if (rawBytes != null && rawBytes.isNotEmpty()) {
                     return if (cropToSquare) {
@@ -128,11 +137,7 @@ object CoverArtHelper {
             }
 
             if (w == h && trimTop == 0 && trimBottom == 0) {
-                if (isJpegBytes(bytes) || isPngBytes(bytes)) return bytes
-                val out = ByteArrayOutputStream()
-                source.compress(Bitmap.CompressFormat.JPEG, 92, out)
-                val converted = out.toByteArray()
-                return if (converted.isNotEmpty()) converted else bytes
+                return normalizeCoverToJpegOrPng(bytes)
             }
 
             val rect = computeSquareCropRect(w, h, trimTop, trimBottom)
@@ -150,10 +155,10 @@ object CoverArtHelper {
             if (result.isNotEmpty()) result else normalizeCoverToJpegOrPng(bytes)
         } catch (oom: OutOfMemoryError) {
             AuraLogger.w(TAG, "OOM al recortar carátula a 1:1: ${oom.message}")
-            bytes
+            if (isJpegBytes(bytes) || isPngBytes(bytes)) bytes else ByteArray(0)
         } catch (e: Exception) {
             AuraLogger.w(TAG, "Error al recortar carátula a 1:1: ${e.message}")
-            bytes
+            if (isJpegBytes(bytes) || isPngBytes(bytes)) bytes else ByteArray(0)
         } finally {
             if (cropped != null && cropped !== source && !cropped.isRecycled) {
                 cropped.recycle()
@@ -210,20 +215,32 @@ object CoverArtHelper {
             bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
 
     private fun normalizeCoverToJpegOrPng(bytes: ByteArray): ByteArray {
-        if (isJpegBytes(bytes) || isPngBytes(bytes)) return bytes
+        val needsCompression = bytes.size > 800 * 1024
+        if (!needsCompression && (isJpegBytes(bytes) || isPngBytes(bytes))) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth in 1..1024 && bounds.outHeight in 1..1024) {
+                return bytes
+            }
+        }
 
         var bmp: Bitmap? = null
         return try {
-            bmp = decodeBoundedBitmap(bytes) ?: return bytes
+            bmp = decodeBoundedBitmap(bytes, maxDimensionPx = 1024)
+                ?: return if (isJpegBytes(bytes) || isPngBytes(bytes)) bytes else ByteArray(0)
             val out = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
             val converted = out.toByteArray()
-            if (converted.isNotEmpty()) converted else bytes
+            when {
+                converted.isNotEmpty() -> converted
+                isJpegBytes(bytes) || isPngBytes(bytes) -> bytes
+                else -> ByteArray(0)
+            }
         } catch (oom: OutOfMemoryError) {
             AuraLogger.w(TAG, "OOM al normalizar carátula: ${oom.message}")
-            bytes
+            if (isJpegBytes(bytes) || isPngBytes(bytes)) bytes else ByteArray(0)
         } catch (_: Exception) {
-            bytes
+            if (isJpegBytes(bytes) || isPngBytes(bytes)) bytes else ByteArray(0)
         } finally {
             if (bmp != null && !bmp.isRecycled) {
                 bmp.recycle()
@@ -237,6 +254,7 @@ object CoverArtHelper {
     fun embedCoverInMp3(mp3File: File, coverBytes: ByteArray, title: String, artist: String, lyrics: String? = null): Boolean {
         if (!mp3File.exists() || coverBytes.isEmpty()) return false
         val normalizedCover = normalizeCoverToJpegOrPng(coverBytes)
+        val tempOutput = File(mp3File.parentFile, "${mp3File.name}.tagged")
         return try {
             val isPng = normalizedCover.size > 8 && normalizedCover[0] == 0x89.toByte() && normalizedCover[1] == 0x50.toByte()
             val mime = if (isPng) "image/png" else "image/jpeg"
@@ -318,7 +336,6 @@ object CoverArtHelper {
             writeSyncsafeInt(framesBytes.size, id3Header, 6)
 
             // 5. Leer audio existente omitiendo ID3 antiguo si existía usando streaming seguro (sin agotar memoria RAM)
-            val tempOutput = File(mp3File.parentFile, "${mp3File.name}.tagged")
             java.io.FileInputStream(mp3File).use { fis ->
                 java.io.BufferedInputStream(fis, 65536).use { bis ->
                     bis.mark(10)
@@ -327,17 +344,24 @@ object CoverArtHelper {
                     var skipBytes = 0L
                     if (readLen == 10 && headerProbe[0] == 'I'.code.toByte() && headerProbe[1] == 'D'.code.toByte() && headerProbe[2] == '3'.code.toByte()) {
                         val oldSize = readSyncsafeInt(headerProbe, 6)
-                        skipBytes = oldSize.toLong()
+                        val hasId3v24Footer = headerProbe[3] == 0x04.toByte() && (headerProbe[5].toInt() and 0x10) != 0
+                        skipBytes = oldSize.toLong() + if (hasId3v24Footer) 10L else 0L
                     } else {
                         bis.reset()
                     }
 
                     if (skipBytes > 0) {
                         var skipped = 0L
+                        val discard = ByteArray(8192)
                         while (skipped < skipBytes) {
                             val s = bis.skip(skipBytes - skipped)
-                            if (s <= 0) break
-                            skipped += s
+                            if (s > 0) {
+                                skipped += s
+                            } else {
+                                val r = bis.read(discard, 0, minOf(discard.size.toLong(), skipBytes - skipped).toInt())
+                                if (r <= 0) break
+                                skipped += r
+                            }
                         }
                     }
 
@@ -358,15 +382,8 @@ object CoverArtHelper {
                 }
             }
 
-            if (tempOutput.exists() && tempOutput.length() > mp3File.length() / 2) {
-                val replaced = tempOutput.renameTo(mp3File) || run {
-                    mp3File.delete()
-                    tempOutput.renameTo(mp3File) || try {
-                        tempOutput.copyTo(mp3File, overwrite = true)
-                        tempOutput.delete()
-                        true
-                    } catch (_: Exception) { false }
-                }
+            if (tempOutput.exists() && tempOutput.length() > 0L) {
+                val replaced = atomicReplaceFile(tempOutput, mp3File)
                 if (replaced) {
                     AuraLogger.i(TAG, "Carátula ID3v2.3 incrustada exitosamente en ${mp3File.name}")
                 }
@@ -375,8 +392,46 @@ object CoverArtHelper {
                 tempOutput.delete()
                 false
             }
+        } catch (oom: OutOfMemoryError) {
+            runCatching { tempOutput.delete() }
+            AuraLogger.e(TAG, "OOM al incrustar carátula ID3 en ${mp3File.name}", oom)
+            false
         } catch (e: Exception) {
+            runCatching { tempOutput.delete() }
             AuraLogger.e(TAG, "Error al incrustar carátula ID3 en ${mp3File.name}", e)
+            false
+        }
+    }
+
+    private fun atomicReplaceFile(tempFile: File, targetFile: File): Boolean {
+        if (tempFile.renameTo(targetFile)) return true
+        val backupFile = File(targetFile.parentFile, "${targetFile.name}.bak")
+        return try {
+            if (backupFile.exists()) backupFile.delete()
+            if (!targetFile.renameTo(backupFile)) {
+                tempFile.copyTo(targetFile, overwrite = true)
+                tempFile.delete()
+                return true
+            }
+            if (tempFile.renameTo(targetFile)) {
+                backupFile.delete()
+                true
+            } else {
+                try {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                    backupFile.delete()
+                    true
+                } catch (_: Exception) {
+                    backupFile.renameTo(targetFile)
+                    false
+                }
+            }
+        } catch (_: Exception) {
+            if (backupFile.exists() && !targetFile.exists()) {
+                runCatching { backupFile.renameTo(targetFile) }
+            }
+            runCatching { tempFile.delete() }
             false
         }
     }
@@ -391,14 +446,16 @@ object CoverArtHelper {
         val normalizedCover = normalizeCoverToJpegOrPng(coverBytes)
         val tempFile = File(mediaFile.parentFile, "${mediaFile.name}.tagged")
         return try {
-            val isPng = normalizedCover.size > 8 &&
-                normalizedCover[0] == 0x89.toByte() && normalizedCover[1] == 0x50.toByte()
+            val isPng = isPngBytes(normalizedCover)
             val fileLength = mediaFile.length()
 
-            // 1. Localizar cajas 'moov' y 'mdat' haciendo seek en disco (0 MB en RAM)
+            // 1. Localizar cajas 'moov' y primer 'mdat' haciendo seek en disco (0 MB en RAM)
             var moovPos = -1L
             var moovSize = 0L
-            var mdatPos = -1L
+            var moovIsExtended = false
+            var firstMdatPos = -1L
+            var mdatCount = 0
+            var hasMoof = false
 
             RandomAccessFile(mediaFile, "r").use { raf ->
                 var idx = 0L
@@ -408,26 +465,42 @@ object CoverArtHelper {
                     var size = raf.readInt().toLong() and 0xFFFFFFFFL
                     raf.readFully(typeBuf)
                     val type = String(typeBuf, Charsets.ISO_8859_1)
+                    var extended = false
 
-                    if (size == 1L && idx + 16L <= fileLength) {
+                    if (size == 1L) {
+                        if (idx + 16L > fileLength) break
                         size = raf.readLong()
+                        extended = true
+                        if (size < 16L) break
                     } else if (size == 0L) {
                         size = fileLength - idx
+                        if (size < 8L) break
+                    } else if (size < 8L) {
+                        break
                     }
+                    if (size > fileLength - idx) break
 
-                    if (type == "moov") {
+                    if (type == "moov" && moovPos < 0L) {
                         moovPos = idx
                         moovSize = size
+                        moovIsExtended = extended
                     } else if (type == "mdat") {
-                        mdatPos = idx
+                        if (firstMdatPos < 0L) firstMdatPos = idx
+                        mdatCount++
+                    } else if (type == "moof") {
+                        hasMoof = true
                     }
 
-                    if (size <= 0L) break
                     idx += size
                 }
             }
 
-            if (moovPos < 0L || moovSize <= 8L || moovSize > 32L * 1024L * 1024L) {
+            if (hasMoof || mdatCount > 1) {
+                AuraLogger.w(TAG, "MP4 fragmentado o multi-mdat omitido para evitar corrupción de offsets en ${mediaFile.name}")
+                return false
+            }
+
+            if (moovPos < 0L || moovSize <= (if (moovIsExtended) 16L else 8L) || moovSize > 32L * 1024L * 1024L) {
                 AuraLogger.w(TAG, "Caja moov no válida (pos=$moovPos, size=$moovSize) en ${mediaFile.name}")
                 return false
             }
@@ -439,21 +512,30 @@ object CoverArtHelper {
                 raf.readFully(moovBytes)
             }
 
-            // 3. Construir caja 'udta' con 'ilst' conteniendo 'covr', '©nam', '©ART', '©alb' y '©lyr'
+            // 3. Reemplazar caja 'udta' previa dentro de 'moov' si existe (evita duplicados con yt-dlp --add-metadata)
+            val moovHeaderSize = if (moovIsExtended) 16 else 8
+            val moovWithoutUdta = stripDirectChildBox(moovBytes, moovHeaderSize, "udta")
             val udtaBox = buildUdtaBox(title, artist, normalizedCover, isPng, lyrics)
-            val newMoovSize = moovSize + udtaBox.size
+            val newMoovSize = moovWithoutUdta.size.toLong() + udtaBox.size.toLong()
+            val delta = newMoovSize - moovSize
             val newMoovBytes = ByteArray(newMoovSize.toInt())
-            System.arraycopy(moovBytes, 0, newMoovBytes, 0, moovBytes.size)
-            System.arraycopy(udtaBox, 0, newMoovBytes, moovBytes.size, udtaBox.size)
+            System.arraycopy(moovWithoutUdta, 0, newMoovBytes, 0, moovWithoutUdta.size)
+            System.arraycopy(udtaBox, 0, newMoovBytes, moovWithoutUdta.size, udtaBox.size)
 
-            // Actualizar tamaño de la caja 'moov' (si no usa extended size 64-bit)
-            if (readUInt32(newMoovBytes, 0) != 1L) {
+            // Actualizar tamaño de la caja 'moov' (32-bit o extended 64-bit)
+            if (moovIsExtended) {
+                writeUInt64(newMoovSize, newMoovBytes, 8)
+            } else if (newMoovSize <= 0xFFFFFFFFL) {
                 writeUInt32(newMoovSize, newMoovBytes, 0)
+            } else {
+                return false
             }
 
-            // 4. Si moov estaba antes de mdat, ajustar tablas de offsets 'stco' y 'co64'
-            if (mdatPos >= 0L && moovPos < mdatPos) {
-                adjustChunkOffsets(newMoovBytes, 0, newMoovBytes.size, udtaBox.size.toLong())
+            // 4. Si moov estaba antes del primer mdat, ajustar tablas reales 'stco' y 'co64'
+            if (firstMdatPos >= 0L && moovPos < firstMdatPos && delta != 0L) {
+                if (!adjustChunkOffsetsInContainers(newMoovBytes, moovHeaderSize, newMoovBytes.size, delta)) {
+                    return false
+                }
             }
 
             // 5. Escribir archivo final mediante streaming en bloques de 64 KB
@@ -499,15 +581,8 @@ object CoverArtHelper {
                 }
             }
 
-            if (tempFile.exists() && tempFile.length() > fileLength) {
-                val replaced = tempFile.renameTo(mediaFile) || run {
-                    mediaFile.delete()
-                    tempFile.renameTo(mediaFile) || try {
-                        tempFile.copyTo(mediaFile, overwrite = true)
-                        tempFile.delete()
-                        true
-                    } catch (_: Exception) { false }
-                }
+            if (tempFile.exists() && tempFile.length() > 0L) {
+                val replaced = atomicReplaceFile(tempFile, mediaFile)
                 if (replaced) {
                     AuraLogger.i(TAG, "Carátula 'covr' incrustada con éxito (streaming) en ${mediaFile.name} (${fileLength / (1024 * 1024)} MB)")
                 }
@@ -516,54 +591,88 @@ object CoverArtHelper {
                 tempFile.delete()
                 false
             }
+        } catch (oom: OutOfMemoryError) {
+            runCatching { tempFile.delete() }
+            AuraLogger.e(TAG, "OOM al incrustar átomo covr en ${mediaFile.name}", oom)
+            false
         } catch (e: Exception) {
-            tempFile.delete()
+            runCatching { tempFile.delete() }
             AuraLogger.e(TAG, "Error al incrustar átomo covr en ${mediaFile.name}", e)
             false
         }
     }
 
-    private fun adjustChunkOffsets(data: ByteArray, moovStart: Int, moovLength: Int, delta: Long) {
-        val moovEnd = moovStart + moovLength
-        var i = moovStart + 8
-        while (i + 8 <= moovEnd) {
-            if (data[i] == 's'.code.toByte() && data[i + 1] == 't'.code.toByte() &&
-                data[i + 2] == 'c'.code.toByte() && data[i + 3] == 'o'.code.toByte()) {
-                val stcoBoxStart = i - 4
-                if (stcoBoxStart >= moovStart && stcoBoxStart + 16 <= moovEnd) {
-                    val boxSize = readUInt32(data, stcoBoxStart)
-                    val count = readUInt32(data, stcoBoxStart + 12).toInt()
-                    val entriesStart = stcoBoxStart + 16
-                    if (count >= 0 && boxSize == 16L + count * 4L) {
-                        for (c in 0 until count) {
-                            val pos = entriesStart + c * 4
-                            if (pos + 4 <= moovEnd) {
-                                val oldOff = readUInt32(data, pos)
-                                writeUInt32(oldOff + delta, data, pos)
-                            }
-                        }
+    private fun stripDirectChildBox(moovBytes: ByteArray, headerSize: Int, targetType: String): ByteArray {
+        val out = ByteArrayOutputStream(moovBytes.size)
+        out.write(moovBytes, 0, headerSize)
+        var offset = headerSize
+        while (offset + 8 <= moovBytes.size) {
+            var size = readUInt32(moovBytes, offset)
+            val type = String(moovBytes, offset + 4, 4, Charsets.ISO_8859_1)
+            val hdr = if (size == 1L) 16 else 8
+            if (size == 1L) {
+                if (offset + 16 > moovBytes.size) break
+                size = readUInt64(moovBytes, offset + 8)
+            } else if (size == 0L) {
+                size = (moovBytes.size - offset).toLong()
+            }
+            if (size < hdr || offset + size > moovBytes.size) {
+                return moovBytes
+            }
+            if (type != targetType) {
+                out.write(moovBytes, offset, size.toInt())
+            }
+            offset += size.toInt()
+        }
+        return out.toByteArray()
+    }
+
+    private fun adjustChunkOffsetsInContainers(data: ByteArray, start: Int, end: Int, delta: Long): Boolean {
+        var offset = start
+        while (offset + 8 <= end) {
+            var size = readUInt32(data, offset)
+            val type = String(data, offset + 4, 4, Charsets.ISO_8859_1)
+            val hdr = if (size == 1L) 16 else 8
+            if (size == 1L) {
+                if (offset + 16 > end) return false
+                size = readUInt64(data, offset + 8)
+            } else if (size == 0L) {
+                size = (end - offset).toLong()
+            }
+            if (size < hdr || offset + size > end) return false
+            val boxEnd = (offset + size).toInt()
+            when (type) {
+                "trak", "mdia", "minf", "stbl", "edts", "mvex" -> {
+                    if (!adjustChunkOffsetsInContainers(data, offset + hdr, boxEnd, delta)) return false
+                }
+                "stco" -> {
+                    if (offset + hdr + 8 > boxEnd) return false
+                    val count = readUInt32(data, offset + hdr + 4).toInt()
+                    val entriesStart = offset + hdr + 8
+                    if (count < 0 || entriesStart + count.toLong() * 4L > boxEnd) return false
+                    for (c in 0 until count) {
+                        val pos = entriesStart + c * 4
+                        val updated = readUInt32(data, pos) + delta
+                        if (updated < 0L || updated > 0xFFFFFFFFL) return false
+                        writeUInt32(updated, data, pos)
                     }
                 }
-            } else if (data[i] == 'c'.code.toByte() && data[i + 1] == 'o'.code.toByte() &&
-                       data[i + 2] == '6'.code.toByte() && data[i + 3] == '4'.code.toByte()) {
-                val co64BoxStart = i - 4
-                if (co64BoxStart >= moovStart && co64BoxStart + 16 <= moovEnd) {
-                    val boxSize = readUInt32(data, co64BoxStart)
-                    val count = readUInt32(data, co64BoxStart + 12).toInt()
-                    val entriesStart = co64BoxStart + 16
-                    if (count >= 0 && boxSize == 16L + count * 8L) {
-                        for (c in 0 until count) {
-                            val pos = entriesStart + c * 8
-                            if (pos + 8 <= moovEnd) {
-                                val oldOff = readUInt64(data, pos)
-                                writeUInt64(oldOff + delta, data, pos)
-                            }
-                        }
+                "co64" -> {
+                    if (offset + hdr + 8 > boxEnd) return false
+                    val count = readUInt32(data, offset + hdr + 4).toInt()
+                    val entriesStart = offset + hdr + 8
+                    if (count < 0 || entriesStart + count.toLong() * 8L > boxEnd) return false
+                    for (c in 0 until count) {
+                        val pos = entriesStart + c * 8
+                        val updated = readUInt64(data, pos) + delta
+                        if (updated < 0L) return false
+                        writeUInt64(updated, data, pos)
                     }
                 }
             }
-            i++
+            offset = boxEnd
         }
+        return true
     }
 
     private fun buildUdtaBox(title: String, artist: String, coverBytes: ByteArray, isPng: Boolean, lyrics: String? = null): ByteArray {
@@ -668,6 +777,16 @@ object CoverArtHelper {
         }
     }
 
+    private fun sanitizeCacheItemId(itemId: String): String {
+        val clean = itemId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        if (clean.isBlank() || clean.length > 96) {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(itemId.toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }.take(32)
+        }
+        return clean
+    }
+
     /**
      * Guarda la carátula en la caché para mostrarla de inmediato en la lista del historial.
      */
@@ -675,10 +794,12 @@ object CoverArtHelper {
         return try {
             val cacheDir = File(context.cacheDir, "covers")
             if (!cacheDir.exists()) cacheDir.mkdirs()
-            val coverFile = File(cacheDir, "cover_${itemId}.jpg")
+            val safeId = sanitizeCacheItemId(itemId)
+            val coverFile = File(cacheDir, "cover_${safeId}.jpg")
+            if (!coverFile.canonicalPath.startsWith(cacheDir.canonicalPath + File.separator)) return null
             coverFile.writeBytes(coverBytes)
             coverFile
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }
@@ -688,7 +809,13 @@ object CoverArtHelper {
      */
     fun getCachedCoverFile(context: Context, itemId: String): File {
         val cacheDir = File(context.cacheDir, "covers")
-        return File(cacheDir, "cover_${itemId}.jpg")
+        val safeId = sanitizeCacheItemId(itemId)
+        val coverFile = File(cacheDir, "cover_${safeId}.jpg")
+        return if (runCatching { coverFile.canonicalPath.startsWith(cacheDir.canonicalPath + File.separator) }.getOrDefault(false)) {
+            coverFile
+        } else {
+            File(cacheDir, "cover_invalid.jpg")
+        }
     }
 
     private fun makeId3Frame(id: String, body: ByteArray): ByteArray {

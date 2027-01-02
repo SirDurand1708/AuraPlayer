@@ -51,8 +51,10 @@ internal class DownloadQueueStore(
         processId: String,
         url: String,
         format: MediaFormat,
-        title: String = "En cola…"
+        title: String = "En cola…",
+        clipRange: VideoClipRange? = null
     ) {
+        val validClip = clipRange?.takeIf { it.isValid() }
         downloadQueueDao.upsert(
             DownloadQueueEntity(
                 processId = processId,
@@ -60,7 +62,9 @@ internal class DownloadQueueStore(
                 normalizedUrl = UrlUtils.normalizeMediaUrl(url),
                 formatName = format.name,
                 title = title,
-                status = "QUEUED"
+                status = "QUEUED",
+                clipStartSec = validClip?.startSec,
+                clipEndSec = validClip?.endSec
             )
         )
     }
@@ -72,9 +76,26 @@ internal class DownloadQueueStore(
         if (pending.isEmpty()) return emptyList()
         val settingsPrefs = appContext.getSharedPreferences("music_settings", Context.MODE_PRIVATE)
         val autoResume = settingsPrefs.getBoolean("auto_resume_downloads", false)
+        val currentMap = downloadsState.value
         val updatedStates = mutableMapOf<String, UniversalDownloadState>()
+        val toAutoResume = mutableListOf<DownloadQueueEntity>()
         for (entity in pending) {
+            val existing = currentMap[entity.processId]
+            if (existing != null && (
+                    existing.status == DownloadStatus.QUEUED ||
+                        existing.status == DownloadStatus.FETCHING_METADATA ||
+                        existing.status == DownloadStatus.DOWNLOADING ||
+                        existing.status == DownloadStatus.PROCESSING
+                    )
+            ) {
+                continue
+            }
             val fmt = MediaFormat.entries.firstOrNull { it.name == entity.formatName } ?: MediaFormat.M4A
+            val clipRange = if (entity.clipStartSec != null && entity.clipEndSec != null) {
+                VideoClipRange(entity.clipStartSec, entity.clipEndSec).takeIf { it.isValid() }
+            } else {
+                null
+            }
             val targetStatus = if (autoResume) DownloadStatus.QUEUED else DownloadStatus.PAUSED
             if (!autoResume && entity.status != "ERROR") {
                 downloadQueueDao.updateStatus(entity.processId, "PAUSED", entity.errorReason)
@@ -86,17 +107,37 @@ internal class DownloadQueueStore(
                 format = fmt,
                 status = if (entity.status == "ERROR") DownloadStatus.ERROR else targetStatus,
                 speedText = if (entity.status == "ERROR") "Error" else if (autoResume) "Reanudando…" else "En pausa",
-                errorReason = entity.errorReason
+                errorReason = entity.errorReason,
+                clipRange = clipRange
             )
+            if (autoResume && entity.status != "ERROR") {
+                toAutoResume.add(entity)
+            }
         }
-        downloadsState.update { it + updatedStates }
-        return if (autoResume) pending.filter { it.status != "ERROR" } else emptyList()
+        if (updatedStates.isNotEmpty()) {
+            downloadsState.update { current ->
+                // No sobrescribir tareas que hayan arrancado mientras se consultaba Room
+                val merged = current.toMutableMap()
+                for ((id, state) in updatedStates) {
+                    val live = merged[id]
+                    val liveIsActive = live != null && (
+                        live.status == DownloadStatus.QUEUED ||
+                            live.status == DownloadStatus.FETCHING_METADATA ||
+                            live.status == DownloadStatus.DOWNLOADING ||
+                            live.status == DownloadStatus.PROCESSING
+                        )
+                    if (!liveIsActive) merged[id] = state
+                }
+                merged
+            }
+        }
+        return toAutoResume
     }
 
     suspend fun markActiveDownloadsPaused(
         downloadsState: MutableStateFlow<Map<String, UniversalDownloadState>>,
         reason: String,
-        onCancelProcess: (String) -> Unit
+        onPauseProcess: (String) -> Unit
     ) {
         val current = downloadsState.value.values.filter {
             it.status == DownloadStatus.QUEUED ||
@@ -105,10 +146,27 @@ internal class DownloadQueueStore(
                 it.status == DownloadStatus.PROCESSING
         }
         for (item in current) {
-            onCancelProcess(item.processId)
+            onPauseProcess(item.processId)
+            val currentLive = downloadsState.value[item.processId]
+            if (currentLive != null && (
+                    currentLive.status == DownloadStatus.COMPLETED ||
+                        currentLive.status == DownloadStatus.CANCELLED ||
+                        currentLive.status == DownloadStatus.ERROR
+                    )
+            ) {
+                continue
+            }
             downloadQueueDao.updateStatus(item.processId, "PAUSED", reason)
             downloadsState.update { map ->
-                map + (item.processId to item.copy(status = DownloadStatus.PAUSED, speedText = "En pausa", errorReason = reason))
+                val latest = map[item.processId] ?: return@update map
+                if (latest.status == DownloadStatus.COMPLETED ||
+                    latest.status == DownloadStatus.CANCELLED ||
+                    latest.status == DownloadStatus.ERROR
+                ) {
+                    map
+                } else {
+                    map + (item.processId to latest.copy(status = DownloadStatus.PAUSED, speedText = "En pausa", errorReason = reason))
+                }
             }
         }
     }

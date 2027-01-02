@@ -10,11 +10,13 @@ import com.amurayada.music.data.database.DownloadEntity
 import com.amurayada.music.data.model.DownloadProgress
 import com.amurayada.music.data.model.DownloadStatus
 import com.amurayada.music.data.model.Song
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -90,6 +92,9 @@ class DownloadRepositoryImpl(
             emit(completedProgress)
             removeActiveDownload(song.id)
 
+        } catch (ce: CancellationException) {
+            removeActiveDownload(song.id)
+            throw ce
         } catch (e: Exception) {
             com.amurayada.music.utils.AuraLogger.w("DownloadRepositoryImpl", e.message ?: "Error inesperado", e)
             val failedProgress = DownloadProgress(
@@ -176,7 +181,7 @@ class DownloadRepositoryImpl(
                         fileSize = entity.fileSize
                     )
                 }
-        }
+        }.flowOn(Dispatchers.IO)
     }
     
     override suspend fun deleteDownload(songId: Long): Unit = withContext(Dispatchers.IO) {
@@ -230,6 +235,8 @@ class DownloadRepositoryImpl(
                         downloadDao.deleteDownloadById(entity.songId)
                     }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 com.amurayada.music.utils.AuraLogger.e("DownloadRepo", "Error validating downloads", e)
             }
@@ -245,6 +252,8 @@ class DownloadRepositoryImpl(
             } else {
                 File(path).exists()
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             false
         }

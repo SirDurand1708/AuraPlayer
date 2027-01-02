@@ -782,26 +782,49 @@ class PlaybackViewModel @Inject constructor(
     }
     
     fun removeFromQueue(song: Song) {
-        val index = queue.indexOfFirst { it.id == song.id }
-        if (index != -1) {
-            val newQueue = queue.toMutableList().apply { removeAt(index) }
-            queue = newQueue
-            
-            // If removed current song, skip to next
-            if (currentSong?.id == song.id) {
-                if (newQueue.isNotEmpty()) {
-                    val nextIndex = index.coerceAtMost(newQueue.lastIndex)
-                    playSong(newQueue[nextIndex], newQueue, openPlayer = false)
-                } else {
-                    mediaController?.stop()
-                    mediaController?.clearMediaItems()
-                    currentSong = null
-                    saveQueue()
+        removeSongsFromQueue(setOf(song.id))
+    }
+
+    /**
+     * Elimina de forma atómica uno o varios IDs de la cola sin reproducir pistas intermedias
+     * que también estén siendo eliminadas.
+     */
+    fun removeSongsFromQueue(songIds: Set<Long>) {
+        if (songIds.isEmpty()) return
+        val currentIdx = currentSong?.id?.let { cid -> queue.indexOfFirst { it.id == cid } } ?: -1
+        val removedIndices = queue.indices.filter { queue[it].id in songIds }
+        if (removedIndices.isEmpty() && currentSong?.id !in songIds) return
+
+        val wasCurrentRemoved = currentSong?.id in songIds
+        val newQueue = queue.filterNot { it.id in songIds }
+        queue = newQueue
+
+        if (wasCurrentRemoved) {
+            if (newQueue.isNotEmpty()) {
+                val removedBeforeCurrent = if (currentIdx >= 0) removedIndices.count { it < currentIdx } else 0
+                val targetIndex = (currentIdx - removedBeforeCurrent).coerceIn(0, newQueue.lastIndex)
+                val wasActivelyPlaying = isPlaying
+                playSong(newQueue[targetIndex], newQueue, openPlayer = false)
+                if (!wasActivelyPlaying) {
+                    mediaController?.pause()
                 }
             } else {
-                mediaController?.removeMediaItem(index)
+                mediaController?.stop()
+                mediaController?.clearMediaItems()
+                currentSong = null
+                currentPosition = 0L
+                playbackState = PlaybackState.Idle
                 saveQueue()
             }
+        } else {
+            mediaController?.let { controller ->
+                for (idx in removedIndices.asReversed()) {
+                    if (idx in 0 until controller.mediaItemCount) {
+                        controller.removeMediaItem(idx)
+                    }
+                }
+            }
+            saveQueue()
         }
     }
     

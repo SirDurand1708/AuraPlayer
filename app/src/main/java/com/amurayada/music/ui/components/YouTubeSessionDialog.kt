@@ -3,8 +3,10 @@ package com.amurayada.music.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -16,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,17 +45,18 @@ fun YouTubeSessionDialog(
         textContentColor = palette.textSecondary,
         shape = RoundedCornerShape(24.dp),
         icon = {
+            val iconTint = if (isLoggedIn) palette.accentGreen else accent
             Box(
                 modifier = Modifier
                     .size(52.dp)
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f)),
+                    .background(iconTint.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (isLoggedIn) Icons.Rounded.CheckCircle else Icons.Rounded.PlayCircleOutline,
                     contentDescription = null,
-                    tint = accent,
+                    tint = iconTint,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -67,12 +69,15 @@ fun YouTubeSessionDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 if (isLoggedIn) {
                     Surface(
-                        color = accent.copy(alpha = 0.10f),
+                        color = palette.accentGreen.copy(alpha = 0.10f),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, palette.accentGreen.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -83,7 +88,7 @@ fun YouTubeSessionDialog(
                             Icon(
                                 imageVector = Icons.Rounded.Shield,
                                 contentDescription = null,
-                                tint = accent,
+                                tint = palette.accentGreen,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
@@ -132,11 +137,14 @@ fun YouTubeSessionDialog(
                         onDismiss()
                         onLogin(true)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = accent)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = palette.onAccent
+                    )
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Renovar sesión")
+                    Text("Renovar sesión", maxLines = 1, softWrap = false)
                 }
             } else {
                 Button(
@@ -144,9 +152,12 @@ fun YouTubeSessionDialog(
                         onDismiss()
                         onLogin(false)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = accent)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = palette.onAccent
+                    )
                 ) {
-                    Text("Iniciar sesión")
+                    Text("Iniciar sesión", maxLines = 1, softWrap = false)
                 }
             }
         },
@@ -157,15 +168,15 @@ fun YouTubeSessionDialog(
                         onLogout()
                         onDismiss()
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFF6B6B))
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.danger)
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Cerrar sesión")
+                    Text("Cerrar sesión", maxLines = 1, softWrap = false)
                 }
             } else {
                 TextButton(onClick = onDismiss) {
-                    Text("Ahora no")
+                    Text("Ahora no", color = palette.textSecondary, maxLines = 1, softWrap = false)
                 }
             }
         }

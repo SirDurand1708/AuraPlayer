@@ -28,7 +28,8 @@ object UrlUtils {
         if (text.isNullOrBlank()) return null
         val matcher = URL_REGEX_PATTERN.matcher(text)
         if (matcher.find()) {
-            return matcher.group(1)?.let { cleanUrl(it) }
+            val raw = matcher.group(1)?.trimEnd(',', ';', '.', ')', ']') ?: return null
+            return cleanUrl(raw)
         }
         return null
     }
@@ -52,19 +53,18 @@ object UrlUtils {
 
     fun detectPlatformName(url: String?): String? {
         if (url.isNullOrBlank()) return null
-        val lower = url.lowercase()
         return when {
-            lower.contains("music.youtube.com") -> "YT Music"
-            lower.contains("youtube.com") || lower.contains("youtu.be") -> "YouTube"
-            lower.contains("tiktok.com") -> "TikTok"
-            lower.contains("instagram.com") -> "Instagram"
-            lower.contains("facebook.com") || lower.contains("fb.watch") || lower.contains("fb.me") -> "Facebook"
-            lower.contains("soundcloud.com") -> "SoundCloud"
-            lower.contains("twitter.com") || lower.contains("x.com") -> "X"
-            lower.contains("spotify.com") -> "Spotify"
-            lower.contains("vimeo.com") -> "Vimeo"
-            lower.contains("reddit.com") -> "Reddit"
-            lower.contains("twitch.tv") -> "Twitch"
+            SafeHttpUrlValidator.hostMatches(url, "music.youtube.com") -> "YT Music"
+            SafeHttpUrlValidator.hostMatches(url, "youtube.com", "youtu.be") -> "YouTube"
+            SafeHttpUrlValidator.hostMatches(url, "tiktok.com") -> "TikTok"
+            SafeHttpUrlValidator.hostMatches(url, "instagram.com") -> "Instagram"
+            SafeHttpUrlValidator.hostMatches(url, "facebook.com", "fb.watch", "fb.me") -> "Facebook"
+            SafeHttpUrlValidator.hostMatches(url, "soundcloud.com") -> "SoundCloud"
+            SafeHttpUrlValidator.hostMatches(url, "twitter.com", "x.com") -> "X"
+            SafeHttpUrlValidator.hostMatches(url, "spotify.com") -> "Spotify"
+            SafeHttpUrlValidator.hostMatches(url, "vimeo.com") -> "Vimeo"
+            SafeHttpUrlValidator.hostMatches(url, "reddit.com") -> "Reddit"
+            SafeHttpUrlValidator.hostMatches(url, "twitch.tv") -> "Twitch"
             else -> null
         }
     }
@@ -85,11 +85,55 @@ object UrlUtils {
             !lower.contains("list=rd") // Excluir mixes infinitos auto-generados
     }
 
+    private val YOUTUBE_VIDEO_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
+
     /**
-     * Normaliza la URL para detección de duplicados (elimina tracking y parámetros de playlist/tiempo en videos sueltos).
+     * Extrae el ID de 11 caracteres de cualquier variante de URL de video de YouTube
+     * (`watch?v=`, `youtu.be/`, `shorts/`, `embed/`, `live/`).
      */
+    fun extractYouTubeVideoId(rawUrl: String): String? {
+        return try {
+            val uri = java.net.URI(cleanUrl(rawUrl.trim()))
+            val host = uri.host?.lowercase() ?: return null
+            val path = uri.rawPath.orEmpty()
+            val candidate = when {
+                host == "youtu.be" || host.endsWith(".youtu.be") ->
+                    path.trimStart('/').substringBefore('/').substringBefore('?')
+                host == "youtube.com" || host.endsWith(".youtube.com") -> when {
+                    path.startsWith("/shorts/") -> path.removePrefix("/shorts/").substringBefore('/')
+                    path.startsWith("/embed/") -> path.removePrefix("/embed/").substringBefore('/')
+                    path.startsWith("/live/") -> path.removePrefix("/live/").substringBefore('/')
+                    path.contains("/watch") -> uri.rawQuery
+                        ?.split("&")
+                        ?.firstOrNull { it.startsWith("v=", ignoreCase = true) }
+                        ?.substringAfter("=")
+                    else -> null
+                }
+                else -> null
+            }
+            candidate?.takeIf { YOUTUBE_VIDEO_ID_REGEX.matches(it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Normaliza la URL para detección de duplicados: canonicaliza todas las variantes de YouTube
+     * a `https://www.youtube.com/watch?v=<id>` y elimina tracking/parámetros de playlist/tiempo.
+     */
+    private val CLIP_FRAGMENT_REGEX = Regex("^\\d+-\\d+$")
+
     fun normalizeMediaUrl(rawUrl: String): String {
         val cleaned = cleanUrl(rawUrl.trim())
+        extractYouTubeVideoId(cleaned)?.let { videoId ->
+            val rawFrag = try {
+                java.net.URI(cleaned).rawFragment
+            } catch (_: Exception) {
+                cleaned.substringAfter('#', "").takeIf { it.isNotEmpty() }
+            }
+            val clipSuffix = rawFrag?.takeIf { CLIP_FRAGMENT_REGEX.matches(it) }?.let { "#$it" } ?: ""
+            return "https://www.youtube.com/watch?v=$videoId$clipSuffix"
+        }
         return try {
             val uri = java.net.URI(cleaned)
             val query = uri.rawQuery ?: return cleaned
@@ -127,11 +171,12 @@ object UrlUtils {
             val query = uri.rawQuery
             if (query == null) return rawUrl
 
-            // Filtrar parametros de rastreo comunes
+            // Filtrar parametros de rastreo comunes (incluyendo cualquier variante utm_*)
             val filteredParams = query.split("&")
                 .filterNot { param ->
                     val k = param.substringBefore("=").lowercase()
-                    k in listOf("si", "feature", "fbclid", "igshid", "utm_source", "utm_medium", "utm_campaign")
+                    k.startsWith("utm_") ||
+                        k in listOf("si", "feature", "fbclid", "igshid", "igsh", "gclid", "fb_action_ids")
                 }
 
             val newQuery = if (filteredParams.isNotEmpty()) "?" + filteredParams.joinToString("&") else ""

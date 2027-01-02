@@ -61,6 +61,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
     private val engineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val extractedInfoCache = android.util.LruCache<String, ExtractedMediaInfo>(40)
+    private val extractedInfoCacheTimestamps = ConcurrentHashMap<String, Long>()
     private val enqueueLock = Any()
 
     private val _downloadsState = MutableStateFlow<Map<String, UniversalDownloadState>>(emptyMap())
@@ -70,6 +71,54 @@ class UniversalDownloadEngine private constructor(context: Context) {
     val downloadEvents: SharedFlow<DownloadEvent> = _downloadEvents.asSharedFlow()
 
     private val activeProcesses = ConcurrentHashMap.newKeySet<String>()
+    private val pausedProcessIds = ConcurrentHashMap.newKeySet<String>()
+    private val restoredOnStartup = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun sanitizeProcessIdForPath(processId: String): String {
+        val cleaned = processId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return if (cleaned.isBlank() || cleaned.length > 96) {
+            UUID.nameUUIDFromBytes(processId.toByteArray(Charsets.UTF_8)).toString()
+        } else {
+            cleaned
+        }
+    }
+
+    private fun truncateUtf8Filename(name: String, maxBytes: Int = 180): String {
+        val trimmed = name.trim().trimStart('.')
+        if (trimmed.isEmpty() || trimmed == "." || trimmed == "..") return "media"
+        val bytes = trimmed.toByteArray(Charsets.UTF_8)
+        if (bytes.size <= maxBytes) return trimmed
+        val sb = StringBuilder()
+        var currentBytes = 0
+        var i = 0
+        while (i < trimmed.length) {
+            val cp = trimmed.codePointAt(i)
+            val charBytes = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8).size
+            if (currentBytes + charBytes > maxBytes) break
+            sb.appendCodePoint(cp)
+            currentBytes += charBytes
+            i += Character.charCount(cp)
+        }
+        return sb.toString().trim().trimEnd('.').ifBlank { "media" }
+    }
+
+    private fun cacheExtractedInfo(normalizedUrl: String, info: ExtractedMediaInfo) {
+        extractedInfoCache.put(normalizedUrl, info)
+        extractedInfoCacheTimestamps[normalizedUrl] = System.currentTimeMillis()
+    }
+
+    private fun getFreshExtractedInfo(normalizedUrl: String, format: MediaFormat): ExtractedMediaInfo? {
+        val info = extractedInfoCache[normalizedUrl] ?: return null
+        val cachedAt = extractedInfoCacheTimestamps[normalizedUrl] ?: 0L
+        if (System.currentTimeMillis() - cachedAt > 20L * 60L * 1000L) {
+            extractedInfoCache.remove(normalizedUrl)
+            extractedInfoCacheTimestamps.remove(normalizedUrl)
+            return null
+        }
+        return info.takeIf {
+            if (format.isAudio) it.format.isAudio else !it.format.isAudio && it.format == format
+        }
+    }
 
     fun isActiveStatus(status: DownloadStatus): Boolean =
         status == DownloadStatus.QUEUED ||
@@ -97,14 +146,27 @@ class UniversalDownloadEngine private constructor(context: Context) {
         return queueStore.isAlreadyDownloaded(effectiveUrl, isVideo)
     }
 
-    suspend fun persistQueuedItem(processId: String, url: String, format: MediaFormat, title: String = "En cola…") =
-        queueStore.persistQueuedItem(processId, url, format, title)
+    suspend fun persistQueuedItem(
+        processId: String,
+        url: String,
+        format: MediaFormat,
+        title: String = "En cola…",
+        clipRange: VideoClipRange? = null
+    ) = queueStore.persistQueuedItem(processId, url, format, title, clipRange)
 
-    suspend fun restorePersistedQueueOnStartup(): List<DownloadQueueEntity> =
-        queueStore.restorePersistedQueueOnStartup(_downloadsState)
+    suspend fun restorePersistedQueueOnStartup(): List<DownloadQueueEntity> {
+        if (!restoredOnStartup.compareAndSet(false, true)) {
+            return emptyList()
+        }
+        return queueStore.restorePersistedQueueOnStartup(_downloadsState)
+    }
 
     suspend fun markActiveDownloadsPaused(reason: String = "Pausado por límite de sistema") =
-        queueStore.markActiveDownloadsPaused(_downloadsState, reason) { cancelAnalysisProcess(it) }
+        queueStore.markActiveDownloadsPaused(_downloadsState, reason) { processId ->
+            pausedProcessIds.add(processId)
+            activeJobs.remove(processId)?.cancel()
+            cancelAnalysisProcess(processId)
+        }
 
     suspend fun removePersistedQueueItem(processId: String) =
         queueStore.removePersistedQueueItem(processId, _downloadsState)
@@ -115,7 +177,10 @@ class UniversalDownloadEngine private constructor(context: Context) {
     suspend fun extractPlaylistEntries(playlistUrl: String): List<PlaylistEntryPreview> = withContext(Dispatchers.IO) {
         ensureInitialized()
         val cleanUrl = UrlUtils.extractUrlFromText(playlistUrl)?.trim() ?: playlistUrl.trim()
-        val processId = "pl_extract_${System.currentTimeMillis()}"
+        if (!com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(cleanUrl, allowHttp = true)) {
+            return@withContext emptyList()
+        }
+        val processId = "pl_extract_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
         val request = YoutubeDLRequest(cleanUrl).apply {
             addOption("--flat-playlist")
             addOption("--dump-single-json")
@@ -123,11 +188,29 @@ class UniversalDownloadEngine private constructor(context: Context) {
             addOption("--socket-timeout", 15)
         }
         val tempCookieDir = File(appContext.cacheDir, "ytdl_pl_cookie_$processId").apply { mkdirs() }
+        activeProcesses.add(processId)
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) cancelAnalysisProcess(processId)
+        }
         try {
-            writeAuthCookiesIfAvailable(tempCookieDir)?.let { cookieFile ->
-                request.addOption("--cookies", cookieFile.absolutePath)
+            val siteCookieFile = if (!isYouTubeUrl(cleanUrl)) {
+                SiteCookiesManager.exportNetscapeCookiesForUrl(appContext, cleanUrl, tempCookieDir)
+            } else {
+                null
+            }
+            if (siteCookieFile != null) {
+                request.addOption("--cookies", siteCookieFile.absolutePath)
+                SiteCookiesManager.getSavedUserAgent(appContext)
+                    ?.let { com.amurayada.music.utils.SafeHttpUrlValidator.sanitizeHeaderValue(it) }
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { request.addOption("--add-header", "User-Agent:$it") }
+            } else if (isYouTubeUrl(cleanUrl)) {
+                writeAuthCookiesIfAvailable(tempCookieDir)?.let { cookieFile ->
+                    request.addOption("--cookies", cookieFile.absolutePath)
+                }
             }
             val response = YoutubeDL.getInstance().execute(request, processId, null)
+            coroutineContext.ensureActive()
             val jsonText = response.out.trim()
             if (jsonText.isNotBlank()) {
                 val root = org.json.JSONObject(jsonText)
@@ -152,12 +235,18 @@ class UniversalDownloadEngine private constructor(context: Context) {
                     if (result.isNotEmpty()) return@withContext result
                 }
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
+            coroutineContext.ensureActive()
             com.amurayada.music.utils.AuraLogger.w("UniversalDownloadEngine", "extractPlaylistEntries yt-dlp fallback: ${e.message}")
         } finally {
+            cancelHandle?.dispose()
+            activeProcesses.remove(processId)
             try { tempCookieDir.deleteRecursively() } catch (_: Exception) {}
         }
 
+        coroutineContext.ensureActive()
         // Fallback via MediaExtractor
         val fallbackUrls = MediaExtractor.extractPlaylistVideoUrls(cleanUrl)
         return@withContext fallbackUrls.mapIndexed { idx, u ->
@@ -308,6 +397,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
             }
 
             val targetProcessId = processId ?: "dl_${UUID.randomUUID()}"
+            pausedProcessIds.remove(targetProcessId)
             val cachedTitle = getCachedMetadata(cleanUrl)?.title ?: "Analizando enlace…"
             val initialState = UniversalDownloadState(
                 processId = targetProcessId,
@@ -320,7 +410,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
             )
             _downloadsState.update { it + (targetProcessId to initialState) }
 
-            val job = engineScope.launch {
+            val job = engineScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     executeDownload(
                         url = cleanUrl,
@@ -329,7 +419,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                         clipRange = validClipRange
                     )
                 } catch (_: CancellationException) {
-                    // Cancelación gestionada por cancelDownload / executeDownload
+                    // Cancelación o pausa gestionada por cancelDownload / markActiveDownloadsPaused / executeDownload
                 } catch (_: Exception) {
                     // executeDownload ya actualiza _downloadsState, downloadQueueDao y _downloadEvents
                 } finally {
@@ -337,11 +427,13 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 }
             }
             activeJobs[targetProcessId] = job
+            job.start()
             targetProcessId
         }
     }
 
     fun cancelDownload(processId: String) {
+        pausedProcessIds.remove(processId)
         activeJobs.remove(processId)?.cancel()
         try {
             YoutubeDL.getInstance().destroyProcessById(processId)
@@ -351,6 +443,25 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 queueStore.deleteQueueItem(processId)
             } catch (_: Exception) {}
         }
+        _downloadsState.update { current ->
+            val existing = current[processId]
+            if (existing != null) {
+                current + (processId to existing.copy(status = DownloadStatus.CANCELLED, speedText = "Cancelado"))
+            } else {
+                current
+            }
+        }
+    }
+
+    suspend fun cancelDownloadAndAwait(processId: String) {
+        pausedProcessIds.remove(processId)
+        activeJobs.remove(processId)?.cancel()
+        try {
+            YoutubeDL.getInstance().destroyProcessById(processId)
+        } catch (_: Exception) {}
+        try {
+            queueStore.deleteQueueItem(processId)
+        } catch (_: Exception) {}
         _downloadsState.update { current ->
             val existing = current[processId]
             if (existing != null) {
@@ -371,10 +482,15 @@ class UniversalDownloadEngine private constructor(context: Context) {
         processId: String = "info_${System.currentTimeMillis()}"
     ): UniversalMediaMetadata = withContext(Dispatchers.IO) {
         val cleanUrl = UrlUtils.extractUrlFromText(url)?.trim() ?: url.trim()
+        if (!com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(cleanUrl, allowHttp = true)) {
+            throw IllegalArgumentException("URL no válida o insegura")
+        }
         getCachedMetadata(cleanUrl)?.let { return@withContext it }
 
         ensureInitialized()
-        val tempCookieDir = File(appContext.cacheDir, "ytdl_info_${System.currentTimeMillis()}")
+        val infoDirId = "info_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+        val tempCookieDir = File(appContext.cacheDir, "ytdl_info_$infoDirId")
+        activeProcesses.add(infoDirId)
 
         try {
             val infoRequest = YoutubeDLRequest(cleanUrl).apply {
@@ -385,6 +501,15 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 addOption("--socket-timeout", 6)
                 addOption("--retries", 0)
                 addOption("--extractor-args", "youtube:player_client=android_vr,ios,mweb,default;skip=dash,hls")
+            }
+            if (!isYouTubeUrl(cleanUrl) && SiteCookiesManager.hasCookiesForUrl(appContext, cleanUrl)) {
+                SiteCookiesManager.exportNetscapeCookiesForUrl(appContext, cleanUrl, tempCookieDir)?.let { cookieFile ->
+                    infoRequest.addOption("--cookies", cookieFile.absolutePath)
+                    SiteCookiesManager.getSavedUserAgent(appContext)
+                        ?.let { com.amurayada.music.utils.SafeHttpUrlValidator.sanitizeHeaderValue(it) }
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { infoRequest.addOption("--add-header", "User-Agent:$it") }
+                }
             }
 
             val videoInfo = try {
@@ -443,7 +568,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 "YoutubeDL.getInfo fallback to MediaExtractor for $cleanUrl: ${e.message}"
             )
             val fallback = MediaExtractor.extract(cleanUrl, preferredFormat)
-            extractedInfoCache.put(UrlUtils.normalizeMediaUrl(cleanUrl), fallback)
+            cacheExtractedInfo(UrlUtils.normalizeMediaUrl(cleanUrl), fallback)
             val result = UniversalMediaMetadata(
                 title = FilenameStandardizer.standardizeTitle(fallback.title),
                 artist = fallback.author.ifBlank { "OmniVault" },
@@ -455,6 +580,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
             cacheMetadata(cleanUrl, result)
             return@withContext result
         } finally {
+            activeProcesses.remove(infoDirId)
             if (!coroutineContext.isActive) {
                 cancelAnalysisProcess(processId)
             }
@@ -477,6 +603,10 @@ class UniversalDownloadEngine private constructor(context: Context) {
     ): UniversalDownloadResult = withContext(Dispatchers.IO) {
         ensureInitialized()
         val cleanUrl = UrlUtils.extractUrlFromText(url)?.trim() ?: url.trim()
+        if (!com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(cleanUrl, allowHttp = true)) {
+            throw IllegalArgumentException("URL no válida o insegura")
+        }
+        val safeProcessId = sanitizeProcessIdForPath(processId)
         val validClipRange = clipRange?.takeIf { it.isValid() }
         val effectiveDedupeUrl = if (validClipRange != null) {
             "${cleanUrl.substringBefore('#')}#${validClipRange.startSec}-${validClipRange.endSec}"
@@ -484,7 +614,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
             cleanUrl
         }
         val clipSuffix = validClipRange?.toFilenameSuffix()
-        val tempCacheDir = File(appContext.cacheDir, "ytdl_cache_$processId")
+        val tempCacheDir = File(appContext.cacheDir, "ytdl_cache_$safeProcessId")
 
         var currentState = UniversalDownloadState(
             processId = processId,
@@ -500,19 +630,29 @@ class UniversalDownloadEngine private constructor(context: Context) {
             onStateChanged?.invoke(state)
         }
 
+        coroutineContext.ensureActive()
+        if (processId in pausedProcessIds || _downloadsState.value[processId]?.status == DownloadStatus.CANCELLED) {
+            throw CancellationException("Download aborted before enqueue")
+        }
         publishState(currentState)
-        persistQueuedItem(processId, cleanUrl, format, currentState.title)
+        persistQueuedItem(processId, cleanUrl, format, currentState.title, validClipRange)
 
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) cancelAnalysisProcess(processId)
+        }
+        try {
         downloadSemaphore.withPermit {
         coroutineContext.ensureActive()
-        if (_downloadsState.value[processId]?.status == DownloadStatus.CANCELLED) {
-            throw CancellationException("Download cancelled while queued")
+        val preStatus = _downloadsState.value[processId]?.status
+        if (processId in pausedProcessIds || preStatus == DownloadStatus.PAUSED || preStatus == DownloadStatus.CANCELLED) {
+            throw CancellationException("Download paused or cancelled while queued")
         }
         try {
             if (!StorageHelper.hasEnoughFreeSpace(appContext)) {
                 throw IllegalStateException("Espacio insuficiente en el dispositivo (mínimo 250 MB libres)")
             }
 
+            activeProcesses.add(safeProcessId)
             activeProcesses.add(processId)
             cleanupOrphanCacheDirs()
             if (tempCacheDir.exists()) tempCacheDir.deleteRecursively()
@@ -545,15 +685,20 @@ class UniversalDownloadEngine private constructor(context: Context) {
             // PASO B: Descarga en Caché con YoutubeDLRequest + FFmpeg
             // =========================================================================
             var safeBaseName = if (cachedMeta != null) {
-                val base = StorageHelper.sanitizeFilename(metadata.title).ifBlank { "media_$processId" }
-                if (clipSuffix != null) "$base $clipSuffix" else base
+                val base = truncateUtf8Filename(
+                    StorageHelper.sanitizeFilename(metadata.title).ifBlank { "media_$safeProcessId" }
+                )
+                if (clipSuffix != null) truncateUtf8Filename("$base $clipSuffix") else base
             } else {
                 ""
             }
-            val outTemplate = when {
-                safeBaseName.isNotBlank() -> File(tempCacheDir, "$safeBaseName.%(ext)s").absolutePath
-                clipSuffix != null -> File(tempCacheDir, "%(title).100B $clipSuffix.%(ext)s").absolutePath
-                else -> File(tempCacheDir, "%(title).120B.%(ext)s").absolutePath
+            // Usar nombre fijo en caché cuando ya conocemos el título para evitar inyección '%' y ENAMETOOLONG
+            val outTemplate = if (safeBaseName.isNotBlank()) {
+                File(tempCacheDir, "media.%(ext)s").absolutePath
+            } else if (clipSuffix != null) {
+                File(tempCacheDir, "%(title).100B ${clipSuffix.replace("%", "%%")}.%(ext)s").absolutePath
+            } else {
+                File(tempCacheDir, "%(title).120B.%(ext)s").absolutePath
             }
 
             val prepStartMs = System.currentTimeMillis()
@@ -692,7 +837,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                     cleanUrl = cleanUrl,
                     format = format,
                     tempCacheDir = tempCacheDir,
-                    safeBaseName = safeBaseName.ifBlank { "media_$processId" },
+                    safeBaseName = safeBaseName.ifBlank { "media_$safeProcessId" },
                     fallbackDurationMs = metadata.durationMs,
                     preferH264 = preferH264,
                     sponsorBlockEnabled = sponsorBlockEnabled,
@@ -748,6 +893,10 @@ class UniversalDownloadEngine private constructor(context: Context) {
                         } catch (ce: CancellationException) {
                             throw ce
                         } catch (firstErr: Exception) {
+                            coroutineContext.ensureActive()
+                            if (processId in pausedProcessIds) {
+                                throw CancellationException("Download paused")
+                            }
                             var lastErr: Exception = firstErr
                             var retrySucceeded = false
                             val firstMsg = firstErr.message ?: firstErr.localizedMessage ?: ""
@@ -771,7 +920,8 @@ class UniversalDownloadEngine private constructor(context: Context) {
                                     publishState(currentState)
                                 }
                                 val updated = com.amurayada.music.MusicApplication.getInstance()?.updateYoutubeDLIfNeeded(force = true)
-                                if (updated != null) {
+                                coroutineContext.ensureActive()
+                                if (updated == com.yausername.youtubedl_android.YoutubeDL.UpdateStatus.DONE) {
                                     try {
                                         hasStartedBytes.set(false)
                                         runWithSponsorBlockFallback(false, "android_vr,ios,mweb,default", initialSiteCookies, initialSiteUserAgent)
@@ -779,6 +929,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                                     } catch (ce: CancellationException) {
                                         throw ce
                                     } catch (retryErr: Exception) {
+                                        coroutineContext.ensureActive()
                                         lastErr = retryErr
                                     }
                                 }
@@ -859,9 +1010,16 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 val rawResolvedTitle = fastResult?.resolvedTitle?.takeIf { it.isNotBlank() }
                     ?: downloadedCacheFile.nameWithoutExtension.ifBlank { "OmniVault Media" }
                 val resolvedTitle = FilenameStandardizer.standardizeTitle(rawResolvedTitle)
-                metadata = metadata.copy(title = resolvedTitle)
-                val base = StorageHelper.sanitizeFilename(resolvedTitle).ifBlank { "media_$processId" }
-                safeBaseName = if (clipSuffix != null && !base.contains(clipSuffix)) "$base $clipSuffix" else base
+                metadata = metadata.copy(
+                    title = resolvedTitle,
+                    artist = fastResult?.resolvedAuthor?.takeIf { it.isNotBlank() } ?: metadata.artist,
+                    durationMs = fastResult?.resolvedDurationMs?.takeIf { it > 0L } ?: metadata.durationMs,
+                    thumbnailUrl = fastResult?.resolvedThumbUrl?.takeIf { it.isNotBlank() } ?: metadata.thumbnailUrl
+                )
+                val base = truncateUtf8Filename(
+                    StorageHelper.sanitizeFilename(resolvedTitle).ifBlank { "media_$safeProcessId" }
+                )
+                safeBaseName = if (clipSuffix != null && !base.contains(clipSuffix)) truncateUtf8Filename("$base $clipSuffix") else base
             }
 
             // =========================================================================
@@ -874,14 +1032,27 @@ class UniversalDownloadEngine private constructor(context: Context) {
             )
             publishState(currentState)
 
+            val sourceExtLower = downloadedCacheFile.extension.lowercase()
             val finalExt = when (format) {
                 MediaFormat.MP3_320 -> "mp3"
-                MediaFormat.M4A -> if (downloadedCacheFile.extension.equals("mp3", ignoreCase = true)) "mp3" else "m4a"
-                MediaFormat.MP4_MAX, MediaFormat.MP4_1080, MediaFormat.MP4_720, MediaFormat.MP4_480 -> "mp4"
+                MediaFormat.M4A -> when (sourceExtLower) {
+                    "mp3", "ogg", "flac", "wav", "aac", "opus" -> sourceExtLower
+                    else -> "m4a"
+                }
+                MediaFormat.MP4_MAX, MediaFormat.MP4_1080, MediaFormat.MP4_720, MediaFormat.MP4_480 -> when (sourceExtLower) {
+                    "mkv", "webm", "mov" -> sourceExtLower
+                    else -> "mp4"
+                }
             }
             val finalMimeType = when (finalExt) {
                 "mp3" -> "audio/mpeg"
-                "m4a" -> "audio/mp4"
+                "m4a", "aac" -> "audio/mp4"
+                "ogg", "opus" -> "audio/ogg"
+                "flac" -> "audio/flac"
+                "wav" -> "audio/wav"
+                "mkv" -> "video/x-matroska"
+                "webm" -> "video/webm"
+                "mov" -> "video/quicktime"
                 else -> "video/mp4"
             }
             val displayName = "$safeBaseName.$finalExt"
@@ -908,7 +1079,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 if (coverBytes != null && coverBytes.isNotEmpty()) {
                     if (finalExt == "mp3") {
                         CoverArtHelper.embedCoverInMp3(downloadedCacheFile, coverBytes, metadata.title, metadata.artist, null)
-                    } else {
+                    } else if (finalExt == "m4a" || finalExt == "mp4") {
                         CoverArtHelper.embedCoverInM4a(downloadedCacheFile, coverBytes, metadata.title, metadata.artist, null)
                     }
                 }
@@ -918,7 +1089,8 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 sourceFile = downloadedCacheFile,
                 displayName = displayName,
                 mimeType = finalMimeType,
-                isAudio = format.isAudio
+                isAudio = format.isAudio,
+                isCancelled = { !coroutineContext.isActive || processId in pausedProcessIds }
             )
 
             if (shouldDownloadSubtitles && !embedSubtitles) {
@@ -926,17 +1098,22 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 tempCacheDir.listFiles()
                     ?.filter { it.isFile && it.length() > 0L && it.extension.lowercase() in subExts }
                     ?.forEach { subFile ->
-                        val subMime = when (subFile.extension.lowercase()) {
+                        val extLower = subFile.extension.lowercase()
+                        val subMime = when (extLower) {
                             "vtt" -> "text/vtt"
                             "srt" -> "application/x-subrip"
                             else -> "text/plain"
                         }
+                        val subLangPart = subFile.nameWithoutExtension.substringAfterLast(".", "").takeIf { it.isNotBlank() && it.length <= 16 }
+                        val subDisplayName = if (subLangPart != null) "$safeBaseName.$subLangPart.$extLower" else "$safeBaseName.$extLower"
                         try {
                             exportToStorage(
                                 sourceFile = subFile,
-                                displayName = subFile.name,
+                                displayName = subDisplayName,
                                 mimeType = subMime,
-                                isAudio = false
+                                isAudio = false,
+                                isSubtitle = true,
+                                isCancelled = { !coroutineContext.isActive || processId in pausedProcessIds }
                             )
                         } catch (subErr: Exception) {
                             com.amurayada.music.utils.AuraLogger.w(
@@ -948,6 +1125,11 @@ class UniversalDownloadEngine private constructor(context: Context) {
             }
 
             val entitySongId = preloadedSongId ?: computeStableSongId(effectiveDedupeUrl, !format.isAudio)
+            val savedDurationMs = if (validClipRange != null) {
+                (validClipRange.endSec - validClipRange.startSec).coerceAtLeast(0L) * 1000L
+            } else {
+                metadata.durationMs
+            }
             // Registrar en DownloadDatabase (Room SQLite) sin revertir el éxito si el archivo ya fue exportado
             try {
                 val entity = DownloadEntity(
@@ -955,7 +1137,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
                     title = metadata.title,
                     artist = metadata.artist,
                     album = if (format.isAudio) metadata.album else "Video",
-                    duration = metadata.durationMs,
+                    duration = savedDurationMs,
                     youtubeUrl = effectiveDedupeUrl,
                     localPath = exported.first,
                     thumbnailUrl = localCoverPath ?: metadata.thumbnailUrl,
@@ -967,13 +1149,14 @@ class UniversalDownloadEngine private constructor(context: Context) {
                     unmarkDeletedFromPrefs(entitySongId, exported.first, exported.second?.absolutePath)
                 }
                 downloadDao.insertDownload(entity)
-                queueStore.deleteQueueItem(processId)
             } catch (dbErr: Exception) {
                 com.amurayada.music.utils.LocalCrashLogger.logError(
                     "DownloadEngine",
                     "Archivo exportado pero error registrando en BD ($displayName)",
                     dbErr
                 )
+            } finally {
+                try { queueStore.deleteQueueItem(processId) } catch (_: Exception) {}
             }
 
             currentState = currentState.copy(
@@ -985,8 +1168,9 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 fileSizeBytes = exported.third,
                 thumbnailUrl = localCoverPath ?: metadata.thumbnailUrl
             )
-            publishState(currentState)
+            // Emitir evento ANTES de publicar estado terminal para evitar que el servicio se destruya sin notificar
             _downloadEvents.tryEmit(DownloadEvent.Completed(currentState))
+            publishState(currentState)
 
             if (format.isAudio) {
                 val lyricsTitle = metadata.title
@@ -1031,10 +1215,36 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 localThumbnailPath = localCoverPath
             )
         } catch (e: CancellationException) {
-            try { queueStore.deleteQueueItem(processId) } catch (_: Exception) {}
-            cancelDownload(processId)
+            withContext(kotlinx.coroutines.NonCancellable) {
+                if (pausedProcessIds.remove(processId)) {
+                    try {
+                        queueStore.updateQueueStatus(processId, "PAUSED", currentState.errorReason ?: "En pausa")
+                    } catch (_: Exception) {}
+                    _downloadsState.update { current ->
+                        val existing = current[processId]
+                        if (existing != null && existing.status != DownloadStatus.PAUSED) {
+                            current + (processId to existing.copy(status = DownloadStatus.PAUSED, speedText = "En pausa"))
+                        } else {
+                            current
+                        }
+                    }
+                } else {
+                    try { queueStore.deleteQueueItem(processId) } catch (_: Exception) {}
+                    cancelDownload(processId)
+                }
+            }
             throw e
         } catch (e: Exception) {
+            if (!coroutineContext.isActive || processId in pausedProcessIds) {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    if (pausedProcessIds.remove(processId)) {
+                        try { queueStore.updateQueueStatus(processId, "PAUSED", "En pausa") } catch (_: Exception) {}
+                    } else {
+                        try { queueStore.deleteQueueItem(processId) } catch (_: Exception) {}
+                    }
+                }
+                throw CancellationException("Download interrupted", e)
+            }
             val errMsg = extractCleanYtDlpError(e)
             com.amurayada.music.utils.LocalCrashLogger.logError(
                 "DownloadEngine",
@@ -1049,21 +1259,29 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 speedText = "Error",
                 errorReason = errMsg
             )
-            publishState(failedState)
+            // Emitir evento ANTES de publicar estado terminal para evitar que el servicio se destruya sin notificar
             _downloadEvents.tryEmit(DownloadEvent.Failed(failedState))
+            publishState(failedState)
             throw e
         } finally {
+            activeProcesses.remove(safeProcessId)
             activeProcesses.remove(processId)
             try {
                 if (tempCacheDir.exists()) tempCacheDir.deleteRecursively()
             } catch (_: Exception) {}
         }
         }
+        } finally {
+            cancelHandle?.dispose()
+        }
     }
 
     private data class FastDownloadResult(
         val file: File,
-        val resolvedTitle: String? = null
+        val resolvedTitle: String? = null,
+        val resolvedAuthor: String? = null,
+        val resolvedDurationMs: Long = 0L,
+        val resolvedThumbUrl: String? = null
     )
 
     private suspend fun tryFastDirectDownload(
@@ -1082,9 +1300,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
         if (sponsorBlockEnabled && isYouTube) return null
 
         val normalizedUrl = UrlUtils.normalizeMediaUrl(cleanUrl)
-        val cachedInfo = extractedInfoCache[normalizedUrl]?.takeIf { info ->
-            if (format.isAudio) info.format.isAudio else !info.format.isAudio && info.format == format
-        }
+        val cachedInfo = getFreshExtractedInfo(normalizedUrl, format)
 
         val info = cachedInfo ?: try {
             onStateUpdate {
@@ -1097,7 +1313,7 @@ class UniversalDownloadEngine private constructor(context: Context) {
             }
             withTimeoutOrNull(10_000L) {
                 MediaExtractor.extract(cleanUrl, format)
-            }?.also { extractedInfoCache.put(normalizedUrl, it) }
+            }?.also { cacheExtractedInfo(normalizedUrl, it) }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -1194,7 +1410,13 @@ class UniversalDownloadEngine private constructor(context: Context) {
                     }
                 }
             )
-            FastDownloadResult(destFile, resolvedTitle = info.title)
+            FastDownloadResult(
+                file = destFile,
+                resolvedTitle = info.title,
+                resolvedAuthor = info.author,
+                resolvedDurationMs = info.durationSeconds.coerceAtLeast(0L) * 1000L,
+                resolvedThumbUrl = info.thumbnailUrl
+            )
         } catch (ce: CancellationException) {
             FastParallelDownloader.safeDelete(destFile)
             throw ce
@@ -1282,11 +1504,35 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 )
             }
 
-            val (videoProbe, audioProbe) = coroutineScope {
-                val vp = async { FastParallelDownloader.probe(videoUrl, headers) }
-                val ap = async { FastParallelDownloader.probe(audioUrl, headers) }
+            val (videoResult, audioResult) = coroutineScope {
+                val vp = async {
+                    try {
+                        Triple(videoUrl, headers, FastParallelDownloader.probe(videoUrl, headers))
+                    } catch (hse: FastParallelDownloader.HttpStatusException) {
+                        if (isYouTube && (hse.statusCode == 403 || hse.statusCode == 410)) {
+                            val refreshed = MediaExtractor.refreshYouTubeStreamUrl(cleanUrl, format, false, true, videoItag)
+                            if (refreshed != null) {
+                                Triple(refreshed.first, refreshed.second, FastParallelDownloader.probe(refreshed.first, refreshed.second))
+                            } else throw hse
+                        } else throw hse
+                    }
+                }
+                val ap = async {
+                    try {
+                        Triple(audioUrl, headers, FastParallelDownloader.probe(audioUrl, headers))
+                    } catch (hse: FastParallelDownloader.HttpStatusException) {
+                        if (isYouTube && (hse.statusCode == 403 || hse.statusCode == 410)) {
+                            val refreshed = MediaExtractor.refreshYouTubeStreamUrl(cleanUrl, format, true, true, audioItag)
+                            if (refreshed != null) {
+                                Triple(refreshed.first, refreshed.second, FastParallelDownloader.probe(refreshed.first, refreshed.second))
+                            } else throw hse
+                        } else throw hse
+                    }
+                }
                 vp.await() to ap.await()
             }
+            val (effectiveVideoUrl, effectiveVideoHeaders, videoProbe) = videoResult
+            val (effectiveAudioUrl, effectiveAudioHeaders, audioProbe) = audioResult
 
             if (videoProbe.contentLength > 0L) videoTotal.set(videoProbe.contentLength)
             if (audioProbe.contentLength > 0L) audioTotal.set(audioProbe.contentLength)
@@ -1320,10 +1566,10 @@ class UniversalDownloadEngine private constructor(context: Context) {
             coroutineScope {
                 val videoJob = async(Dispatchers.IO) {
                     FastParallelDownloader.download(
-                        url = videoUrl,
+                        url = effectiveVideoUrl,
                         destinationFile = videoFile,
                         maxConnections = videoConns,
-                        headers = headers,
+                        headers = effectiveVideoHeaders,
                         knownProbe = videoProbe,
                         onUrlExpired = if (isYouTube) {
                             { _ ->
@@ -1347,10 +1593,10 @@ class UniversalDownloadEngine private constructor(context: Context) {
                 }
                 val audioJob = async(Dispatchers.IO) {
                     FastParallelDownloader.download(
-                        url = audioUrl,
+                        url = effectiveAudioUrl,
                         destinationFile = audioFile,
                         maxConnections = audioConns,
-                        headers = headers,
+                        headers = effectiveAudioHeaders,
                         knownProbe = audioProbe,
                         onUrlExpired = if (isYouTube) {
                             { _ ->
@@ -1452,10 +1698,10 @@ class UniversalDownloadEngine private constructor(context: Context) {
 
     private class InsufficientStorageException(message: String) : IllegalStateException(message)
 
-    internal fun isYouTubeUrl(url: String): Boolean {
-        val lower = url.lowercase()
-        return lower.contains("youtube.com") || lower.contains("youtu.be")
-    }
+    internal fun isYouTubeUrl(url: String): Boolean =
+        com.amurayada.music.utils.SafeHttpUrlValidator.hostMatches(
+            url, "youtube.com", "youtu.be", "youtube-nocookie.com"
+        )
 
     internal fun isLikelyH264StreamUrl(url: String, isYouTube: Boolean): Boolean {
         val lower = url.lowercase()
@@ -1555,8 +1801,8 @@ class UniversalDownloadEngine private constructor(context: Context) {
             return when (format) {
                 MediaFormat.MP4_MAX -> null
                 MediaFormat.MP4_1080 -> if (itag == 37) primary else null
-                MediaFormat.MP4_720 -> if (itag == 22 || itag == 37) primary else null
-                MediaFormat.MP4_480 -> if (itag == 22 || itag == 37) primary else null
+                MediaFormat.MP4_720 -> if (itag == 22) primary else null
+                MediaFormat.MP4_480 -> null
                 else -> null
             }
         }
@@ -1612,14 +1858,18 @@ class UniversalDownloadEngine private constructor(context: Context) {
         sourceFile: File,
         displayName: String,
         mimeType: String,
-        isAudio: Boolean
+        isAudio: Boolean,
+        isSubtitle: Boolean = false,
+        isCancelled: () -> Boolean = { false }
     ): Triple<String, File?, Long> = MediaExportHelper.exportToStorage(
         appContext = appContext,
         publicFolderName = PUBLIC_FOLDER_NAME,
         sourceFile = sourceFile,
         displayName = displayName,
         mimeType = mimeType,
-        isAudio = isAudio
+        isAudio = isAudio,
+        isSubtitle = isSubtitle,
+        isCancelled = isCancelled
     )
 
     private fun findDownloadedFile(dir: File): File? =

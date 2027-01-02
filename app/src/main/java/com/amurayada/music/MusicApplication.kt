@@ -149,13 +149,19 @@ class MusicApplication : Application(), SingletonImageLoader.Factory {
             .apply()
     }
 
+    private val ytDlpUpdateMutex = kotlinx.coroutines.sync.Mutex()
+
     /**
      * Actualiza el motor yt-dlp de forma automática o manual (desde Ajustes con force = true)
      * cuando la versión instalada es antigua (2025.x) o han transcurrido más de 7 días.
+     * Protegido con Mutex para evitar actualizaciones concurrentes.
      */
     suspend fun updateYoutubeDLIfNeeded(
         force: Boolean = false
     ): com.yausername.youtubedl_android.YoutubeDL.UpdateStatus? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!ytDlpUpdateMutex.tryLock()) {
+            return@withContext null
+        }
         try {
             val ytdl = com.yausername.youtubedl_android.YoutubeDL.getInstance()
             try {
@@ -196,6 +202,8 @@ class MusicApplication : Application(), SingletonImageLoader.Factory {
             com.amurayada.music.utils.AuraLogger.w("MusicApp", "yt-dlp update failed: ${e.message}")
             com.amurayada.music.utils.LocalCrashLogger.logError("MusicApp", "Error actualizando motor yt-dlp", e)
             null
+        } finally {
+            ytDlpUpdateMutex.unlock()
         }
     }
     

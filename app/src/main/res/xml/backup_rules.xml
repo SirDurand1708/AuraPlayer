@@ -9,4 +9,6 @@
     <exclude domain="sharedpref" path="youtube_auth.xml"/>
     <exclude domain="sharedpref" path="youtube_auth_fallback.xml"/>
     <exclude domain="sharedpref" path="site_cookies_auth.xml"/>
+    <exclude domain="root" path="app_webview"/>
+    <exclude domain="database" path="download_database"/>
 </full-backup-content>

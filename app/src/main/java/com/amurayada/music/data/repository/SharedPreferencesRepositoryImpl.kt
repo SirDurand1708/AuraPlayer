@@ -57,18 +57,24 @@ class SharedPreferencesRepositoryImpl(context: Context) : PreferencesRepository 
         }.apply()
     }
 
-    override fun getBackgroundImageOpacity(): Float =
-        musicPrefs.getFloat("custom_bg_opacity", 0.35f).coerceIn(0.10f, 0.90f)
-
-    override fun setBackgroundImageOpacity(opacity: Float) {
-        musicPrefs.edit().putFloat("custom_bg_opacity", opacity.coerceIn(0.10f, 0.90f)).apply()
+    override fun getBackgroundImageOpacity(): Float {
+        val raw = musicPrefs.getFloat("custom_bg_opacity", 0.35f)
+        return (if (raw.isFinite()) raw else 0.35f).coerceIn(0.10f, 0.90f)
     }
 
-    override fun getBackgroundImageBlur(): Float =
-        musicPrefs.getFloat("custom_bg_blur", 0f).coerceIn(0f, 25f)
+    override fun setBackgroundImageOpacity(opacity: Float) {
+        val safe = (if (opacity.isFinite()) opacity else 0.35f).coerceIn(0.10f, 0.90f)
+        musicPrefs.edit().putFloat("custom_bg_opacity", safe).apply()
+    }
+
+    override fun getBackgroundImageBlur(): Float {
+        val raw = musicPrefs.getFloat("custom_bg_blur", 0f)
+        return (if (raw.isFinite()) raw else 0f).coerceIn(0f, 25f)
+    }
 
     override fun setBackgroundImageBlur(blurDp: Float) {
-        musicPrefs.edit().putFloat("custom_bg_blur", blurDp.coerceIn(0f, 25f)).apply()
+        val safe = (if (blurDp.isFinite()) blurDp else 0f).coerceIn(0f, 25f)
+        musicPrefs.edit().putFloat("custom_bg_blur", safe).apply()
     }
 
     override fun getPlayerBackgroundType(): String =
@@ -87,11 +93,14 @@ class SharedPreferencesRepositoryImpl(context: Context) : PreferencesRepository 
         }.apply()
     }
 
-    override fun getPlayerAlbumArtScale(): Float =
-        musicPrefs.getFloat("player_art_scale", 1.0f)
+    override fun getPlayerAlbumArtScale(): Float {
+        val raw = musicPrefs.getFloat("player_art_scale", 1.0f)
+        return (if (raw.isFinite()) raw else 1.0f).coerceIn(0.6f, 1.4f)
+    }
 
     override fun setPlayerAlbumArtScale(scale: Float) {
-        musicPrefs.edit().putFloat("player_art_scale", scale).apply()
+        val safe = (if (scale.isFinite()) scale else 1.0f).coerceIn(0.6f, 1.4f)
+        musicPrefs.edit().putFloat("player_art_scale", safe).apply()
     }
 
     override fun getAmoledMode(): Boolean =
@@ -154,6 +163,7 @@ class SharedPreferencesRepositoryImpl(context: Context) : PreferencesRepository 
             remove("filter_short_audio")
             remove("auto_resume_downloads")
         }.apply()
+        omniPrefs.edit().remove("filter_short_audio").apply()
     }
 
     override fun getClipboardMonitorEnabled(): Boolean =

@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -52,23 +54,23 @@ import com.amurayada.music.utils.BulkMediaStandardizer
 import com.amurayada.music.utils.LocalCrashLogger
 import com.amurayada.music.utils.StandardizeCandidate
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 @Composable
 internal fun SettingsDialogsHost(
     settingsViewModel: SettingsViewModel,
     scope: CoroutineScope,
     themeMode: String,
-    sleepTimerMinutes: Int,
     showCrashLogDialog: Boolean,
     onDismissCrashLog: () -> Unit,
     crashLogText: String,
     onClearCrashLog: () -> Unit,
     showThemeDialog: Boolean,
     onDismissThemeDialog: () -> Unit,
-    showSleepTimerDialog: Boolean,
-    onDismissSleepTimerDialog: () -> Unit,
     showRescanDialog: Boolean,
     onDismissRescanDialog: () -> Unit,
     onRescanLibrary: () -> Unit,
@@ -128,17 +130,21 @@ internal fun SettingsDialogsHost(
                     if (crashLogText.isNotBlank()) {
                         TextButton(
                             onClick = {
-                                LocalCrashLogger.clearLogs(context)
-                                onClearCrashLog()
-                                Toast.makeText(context, "Registro limpiado", Toast.LENGTH_SHORT).show()
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        LocalCrashLogger.clearLogs(context)
+                                    }
+                                    onClearCrashLog()
+                                    Toast.makeText(context, "Registro limpiado", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         ) {
                             Text("Limpiar")
                         }
                         Button(
                             onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("AuraPlayerCrashLog", crashLogText))
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("AuraPlayerCrashLog", crashLogText))
                                 Toast.makeText(context, "Log copiado al portapapeles", Toast.LENGTH_SHORT).show()
                             }
                         ) {
@@ -166,7 +172,7 @@ internal fun SettingsDialogsHost(
             onDismissRequest = onDismissThemeDialog,
             title = { Text("Seleccionar tema") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     listOf(
                         "system" to "Sistema",
                         "light" to "Claro",
@@ -175,61 +181,20 @@ internal fun SettingsDialogsHost(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    settingsViewModel.setThemeMode(value)
-                                    onDismissThemeDialog()
-                                }
+                                .selectable(
+                                    selected = themeMode == value,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        settingsViewModel.setThemeMode(value)
+                                        onDismissThemeDialog()
+                                    }
+                                )
                                 .padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
                                 selected = themeMode == value,
-                                onClick = {
-                                    settingsViewModel.setThemeMode(value)
-                                    onDismissThemeDialog()
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(label)
-                        }
-                    }
-                }
-            },
-            confirmButton = { }
-        )
-    }
-
-    if (showSleepTimerDialog) {
-        AlertDialog(
-            onDismissRequest = onDismissSleepTimerDialog,
-            title = { Text("Temporizador de sueño") },
-            text = {
-                Column {
-                    listOf(
-                        0 to "Desactivado",
-                        15 to "15 minutos",
-                        30 to "30 minutos",
-                        45 to "45 minutos",
-                        60 to "1 hora",
-                        90 to "1 hora 30 min",
-                        120 to "2 horas"
-                    ).forEach { (minutes, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    settingsViewModel.setSleepTimer(minutes)
-                                    onDismissSleepTimerDialog()
-                                }
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = sleepTimerMinutes == minutes,
-                                onClick = {
-                                    settingsViewModel.setSleepTimer(minutes)
-                                    onDismissSleepTimerDialog()
-                                }
+                                onClick = null
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(label)
@@ -279,7 +244,10 @@ internal fun SettingsDialogsHost(
             icon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
             title = { Text(if (isApplying) "Estandarizando…" else "Estandarizar nombres", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (isApplying) {
                         val progress = if (totalCount > 0) (doneCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
                         LinearProgressIndicator(
@@ -332,17 +300,17 @@ internal fun SettingsDialogsHost(
                         doneCount = 0
                         totalCount = batch.size
                         scope.launch {
-                            val result = BulkMediaStandardizer.applyBatch(
-                                context = context,
-                                candidates = batch,
-                                onProgress = { done, total, currentName ->
-                                    doneCount = done
-                                    totalCount = total
-                                    currentFileName = currentName
-                                }
-                            )
-                            val undoBatch = if (result.renamedCount > 0) {
-                                batch.map { item ->
+                            try {
+                                val result = BulkMediaStandardizer.applyBatch(
+                                    context = context,
+                                    candidates = batch,
+                                    onProgress = { done, total, currentName ->
+                                        doneCount = done
+                                        totalCount = total
+                                        currentFileName = currentName
+                                    }
+                                )
+                                val undoBatch = result.renamedCandidates.map { item ->
                                     val parent = File(item.currentPath).parentFile
                                     val newPath = if (parent != null) File(parent, "${item.targetBaseName}.${item.extension}").absolutePath else item.currentPath
                                     item.copy(
@@ -352,10 +320,17 @@ internal fun SettingsDialogsHost(
                                         newTitle = item.currentBaseName
                                     )
                                 }
-                            } else emptyList()
-                            isApplying = false
-                            onDismissStandardize()
-                            onStandardizeSuccess(result.renamedCount, undoBatch, result.pendingPermissionChunks)
+                                onDismissStandardize()
+                                onStandardizeSuccess(result.renamedCount, undoBatch, result.pendingPermissionChunks)
+                            } catch (_: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(com.amurayada.music.R.string.settings_standardize_fail),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } finally {
+                                isApplying = false
+                            }
                         }
                     }
                 ) {
@@ -377,14 +352,17 @@ internal fun SettingsDialogsHost(
             icon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
             title = { Text("Videos duplicados (${duplicates.size})") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = String.format("Se conservará 1 copia de cada video y puedes eliminar ${duplicates.size} copias repetidas para liberar %.1f MB:", totalMb),
+                        text = String.format(Locale.getDefault(), "Se conservará 1 copia de cada video y puedes eliminar ${duplicates.size} copias repetidas para liberar %.1f MB:", totalMb),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     duplicates.take(4).forEach { item ->
                         Text(
-                            text = String.format("• %s (%.1f MB)", item.title, item.fileSizeBytes / (1024.0 * 1024.0)),
+                            text = String.format(Locale.getDefault(), "• %s (%.1f MB)", item.title, item.fileSizeBytes / (1024.0 * 1024.0)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2
@@ -426,14 +404,17 @@ internal fun SettingsDialogsHost(
             icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null) },
             title = { Text("Canciones duplicadas (${duplicates.size})") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = String.format("Se conservará 1 copia de cada canción y puedes eliminar ${duplicates.size} copias repetidas para liberar %.1f MB:", totalMb),
+                        text = String.format(Locale.getDefault(), "Se conservará 1 copia de cada canción y puedes eliminar ${duplicates.size} copias repetidas para liberar %.1f MB:", totalMb),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     duplicates.take(4).forEach { (song, len) ->
                         Text(
-                            text = String.format("• %s (%.1f MB)", song.title, len / (1024.0 * 1024.0)),
+                            text = String.format(Locale.getDefault(), "• %s (%.1f MB)", song.title, len / (1024.0 * 1024.0)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2

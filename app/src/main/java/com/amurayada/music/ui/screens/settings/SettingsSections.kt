@@ -15,10 +15,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.BatteryAlert
@@ -69,7 +72,7 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
     crashLogSizeKb: Long,
     onCrashLogLoaded: (sizeKb: Long, text: String?) -> Unit
 ) {
-    if (!isIgnoringBatteryOptimizations) {
+    if (!isIgnoringBatteryOptimizations && com.amurayada.music.BuildConfig.ENABLE_SELF_UPDATER) {
         item {
             Card(
                 colors = CardDefaults.cardColors(
@@ -132,7 +135,9 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
         LaunchedEffect(updateStatus) {
             if (updateStatus is SettingsViewModel.UpdateStatus.ReadyToInstall) {
                 val apk = (updateStatus as SettingsViewModel.UpdateStatus.ReadyToInstall).apkFile
-                settingsViewModel.installApk(context, apk)
+                if (settingsViewModel.consumeAutoInstallPrompt(apk.absolutePath)) {
+                    settingsViewModel.installApk(context, apk)
+                }
             }
         }
 
@@ -144,7 +149,12 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                     icon = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
                     title = { Text(stringResource(R.string.settings_update_available_title, release.versionName)) },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
                                 text = stringResource(R.string.settings_update_current, settingsViewModel.CURRENT_VERSION),
                                 style = MaterialTheme.typography.bodySmall,
@@ -163,11 +173,15 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                                 if (release.downloadUrl.endsWith(".apk", ignoreCase = true)) {
                                     settingsViewModel.downloadAndInstallApk(release.downloadUrl)
                                 } else {
+                                if (settingsViewModel.isTrustedUpdateDownloadUrl(release.downloadUrl)) {
                                     try {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl)))
                                     } catch (_: Exception) {
                                         Toast.makeText(context, context.getString(R.string.settings_no_app_for_link), Toast.LENGTH_SHORT).show()
                                     }
+                                } else {
+                                    Toast.makeText(context, context.getString(R.string.settings_no_app_for_link), Toast.LENGTH_SHORT).show()
+                                }
                                 }
                             }
                         ) {
@@ -184,10 +198,13 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
         }
 
         SettingsSection(title = stringResource(R.string.settings_updates_section), icon = Icons.Rounded.SystemUpdate) {
+            val isUpdateBusy = updateStatus is SettingsViewModel.UpdateStatus.Checking ||
+                updateStatus is SettingsViewModel.UpdateStatus.Downloading
             SettingsItem(
                 title = stringResource(R.string.settings_update_check),
                 subtitle = stringResource(R.string.settings_update_installed, settingsViewModel.CURRENT_VERSION),
                 icon = Icons.Rounded.Refresh,
+                enabled = !isUpdateBusy,
                 onClick = {
                     onResetDismissedUpdateDialog()
                     settingsViewModel.checkForUpdates()
@@ -225,9 +242,13 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                                     if (status.release.downloadUrl.endsWith(".apk", ignoreCase = true)) {
                                         settingsViewModel.downloadAndInstallApk(status.release.downloadUrl)
                                     } else {
-                                        try {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(status.release.downloadUrl)))
-                                        } catch (_: Exception) {
+                                        if (settingsViewModel.isTrustedUpdateDownloadUrl(status.release.downloadUrl)) {
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(status.release.downloadUrl)))
+                                            } catch (_: Exception) {
+                                                Toast.makeText(context, context.getString(R.string.settings_no_app_for_link), Toast.LENGTH_SHORT).show()
+                                            }
+                                        } else {
                                             Toast.makeText(context, context.getString(R.string.settings_no_app_for_link), Toast.LENGTH_SHORT).show()
                                         }
                                     }
@@ -310,7 +331,7 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                 showChevron = true,
                 onClick = {
                     try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/SirDurand1708/UniversalMediaDownloader"))
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/SirDurand1708/AuraPlayer"))
                         context.startActivity(intent)
                     } catch (_: Exception) {
                         Toast.makeText(context, context.getString(R.string.settings_no_app_for_link), Toast.LENGTH_SHORT).show()
@@ -323,17 +344,21 @@ internal fun LazyListScope.settingsBatteryUpdatesAndAboutSections(
                 icon = Icons.Rounded.BugReport,
                 showChevron = false,
                 onClick = {
-                    val stat = StatFs(context.filesDir.absolutePath)
-                    val freeMb = stat.availableBytes / (1024L * 1024L)
-                    val diag = buildString {
-                        appendLine("App: Aura Player / OmniVault v${settingsViewModel.CURRENT_VERSION}")
-                        appendLine("Dispositivo: ${Build.MANUFACTURER} ${Build.MODEL}")
-                        appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-                        appendLine("Espacio libre interno: $freeMb MB")
+                    try {
+                        val stat = StatFs(context.filesDir.absolutePath)
+                        val freeMb = stat.availableBytes / (1024L * 1024L)
+                        val diag = buildString {
+                            appendLine("App: Aura Player / OmniVault v${settingsViewModel.CURRENT_VERSION}")
+                            appendLine("Dispositivo: ${Build.MANUFACTURER} ${Build.MODEL}")
+                            appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                            appendLine("Espacio libre interno: $freeMb MB")
+                        }
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("AuraPlayerDiag", diag))
+                        Toast.makeText(context, context.getString(R.string.settings_about_diag_copied), Toast.LENGTH_SHORT).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(context, context.getString(R.string.settings_export_fail), Toast.LENGTH_SHORT).show()
                     }
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("AuraPlayerDiag", diag))
-                    Toast.makeText(context, context.getString(R.string.settings_about_diag_copied), Toast.LENGTH_SHORT).show()
                 }
             )
             LaunchedEffect(showCrashLogDialog) {

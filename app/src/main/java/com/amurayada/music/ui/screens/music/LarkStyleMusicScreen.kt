@@ -79,6 +79,24 @@ internal val MusicCardActive @Composable get() = com.amurayada.music.ui.theme.Lo
 internal val MusicBorder @Composable get() = com.amurayada.music.ui.theme.LocalAuraPalette.current.border
 internal val MusicTextPrimary @Composable get() = com.amurayada.music.ui.theme.LocalAuraPalette.current.textPrimary
 
+internal fun normalizeDateAddedToSeconds(raw: Long): Long =
+    if (raw > 10_000_000_000L) raw / 1000L else raw
+
+private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+
+internal fun normalizeSortKey(text: String): String {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return ""
+    val nfd = java.text.Normalizer.normalize(trimmed, java.text.Normalizer.Form.NFD)
+    return COMBINING_MARKS_REGEX.replace(nfd, "").lowercase(java.util.Locale.ROOT)
+}
+
+internal fun normalizeSortInitial(text: String): String {
+    val normalized = normalizeSortKey(text)
+    val first = normalized.firstOrNull()?.uppercaseChar()
+    return if (first != null && first in 'A'..'Z') first.toString() else "#"
+}
+
 enum class LarkCategory(@androidx.annotation.StringRes val labelRes: Int) {
     CANCIONES(com.amurayada.music.R.string.tab_songs),
     PLAYLISTS(com.amurayada.music.R.string.tab_playlists),
@@ -106,8 +124,8 @@ fun LarkStyleMusicScreen(
     val isPlaying = playbackViewModel.isPlaying
 
     var selectedCategory by rememberSaveable { mutableStateOf(LarkCategory.CANCIONES) }
-    var searchQuery by remember { mutableStateOf("") }
-    var isSearchActive by remember { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var isPlaylistsManualReorder by remember { mutableStateOf(false) }
     val currentSort = libraryViewModel.songSortOrder
     var showSortDialog by remember { mutableStateOf(false) }
@@ -140,10 +158,7 @@ fun LarkStyleMusicScreen(
         val normDeletedPaths = libraryViewModel.deletedSongPaths.mapTo(HashSet()) { it.lowercase() }
         libraryViewModel.songs.filter {
             val lower = it.path.lowercase()
-            val isVideo = it.mimeType?.startsWith("video/", ignoreCase = true) == true ||
-                it.album.equals("Video", ignoreCase = true) ||
-                it.path.contains("/video/", ignoreCase = true) ||
-                lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm")
+            val isVideo = com.amurayada.music.ui.screens.downloads.isDownloadedVideoSong(it)
             val passesDuration = !libraryViewModel.filterShortAudio || it.duration <= 0L || it.duration >= 15_000L
             !isVideo &&
                 passesDuration &&
@@ -167,18 +182,18 @@ fun LarkStyleMusicScreen(
         val filtered = if (searchQuery.isBlank()) {
             rawSongs
         } else {
-            val q = searchQuery.lowercase().trim()
+            val q = normalizeSortKey(searchQuery)
             rawSongs.filter {
-                it.title.lowercase().contains(q) ||
-                it.artist.lowercase().contains(q) ||
-                it.album.lowercase().contains(q)
+                normalizeSortKey(it.title).contains(q) ||
+                    normalizeSortKey(it.artist).contains(q) ||
+                    normalizeSortKey(it.album).contains(q)
             }
         }
         when (currentSort) {
-            SongSort.RECENT -> filtered.sortedByDescending { it.dateAdded }
-            SongSort.NAME_ASC -> filtered.sortedBy { it.title.lowercase() }
-            SongSort.NAME_DESC -> filtered.sortedByDescending { it.title.lowercase() }
-            SongSort.ARTIST_ASC -> filtered.sortedBy { it.artist.lowercase() }
+            SongSort.RECENT -> filtered.sortedByDescending { normalizeDateAddedToSeconds(it.dateAdded) }
+            SongSort.NAME_ASC -> filtered.sortedBy { normalizeSortKey(it.title) }
+            SongSort.NAME_DESC -> filtered.sortedByDescending { normalizeSortKey(it.title) }
+            SongSort.ARTIST_ASC -> filtered.sortedBy { normalizeSortKey(it.artist) }
             SongSort.DURATION_DESC -> filtered.sortedByDescending { it.duration }
         }
     }
@@ -325,7 +340,7 @@ fun LarkStyleMusicScreen(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .height(44.dp),
                     shape = CircleShape,
                     color = titaniumCard,
                     border = BorderStroke(
@@ -359,10 +374,20 @@ fun LarkStyleMusicScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            val searchFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
                             BasicTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
                                 singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Search
+                                ),
+                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                    onSearch = {
+                                        if (searchQuery.isNotBlank()) saveSearchQuery(searchQuery)
+                                        searchFocusManager.clearFocus()
+                                    }
+                                ),
                                 textStyle = TextStyle(
                                     color = MusicTextPrimary,
                                     fontSize = 14.sp
@@ -376,18 +401,24 @@ fun LarkStyleMusicScreen(
                         if (searchQuery.isNotEmpty()) {
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(MusicTextPrimary.copy(alpha = 0.10f))
+                                    .size(44.dp)
                                     .clickable { searchQuery = "" },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.action_clear),
-                                    tint = MusicTextPrimary.copy(alpha = 0.75f),
-                                    modifier = Modifier.size(14.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(MusicTextPrimary.copy(alpha = 0.10f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.action_clear),
+                                        tint = MusicTextPrimary.copy(alpha = 0.75f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -490,6 +521,8 @@ fun LarkStyleMusicScreen(
                     currentSong = currentSong,
                     isPlaying = isPlaying,
                     currentSort = currentSort,
+                    searchQuery = searchQuery,
+                    onClearSearch = { searchQuery = "" },
                     isGridView = isSongsGridView,
                     onToggleGridView = {
                         val next = !isSongsGridView
@@ -541,7 +574,8 @@ fun LarkStyleMusicScreen(
                         songsForPlaylist = songsBatch
                     },
                     onHideMultiple = { songsBatch ->
-                        songsBatch.forEach { libraryViewModel.hideSong(it.id) }
+                        val ids = songsBatch.map { it.id }
+                        libraryViewModel.hideSongs(ids)
                         rootScope.launch {
                             val res = snackbarHostState.showSnackbar(
                                 message = "${songsBatch.size} canciones ocultadas",
@@ -549,7 +583,7 @@ fun LarkStyleMusicScreen(
                                 duration = SnackbarDuration.Short
                             )
                             if (res == SnackbarResult.ActionPerformed) {
-                                songsBatch.forEach { libraryViewModel.unhideSong(it.id) }
+                                libraryViewModel.unhideSongs(ids)
                             }
                         }
                     },
@@ -566,14 +600,34 @@ fun LarkStyleMusicScreen(
                                     "Archivo no encontrado"
                                 } else {
                                     val clean = FilenameStandardizer.standardizeTitle(f.nameWithoutExtension)
-                                    if (clean == f.nameWithoutExtension) {
+                                        .replace(Regex("[\\\\/:*?\"<>|]"), " ")
+                                        .replace(Regex("\\s+"), " ")
+                                        .trim()
+                                    val parent = f.parentFile
+                                    if (parent == null || clean.isBlank() || clean == f.nameWithoutExtension) {
                                         "El nombre ya está estandarizado"
                                     } else {
-                                        val target = File(f.parentFile, "$clean.${f.extension}")
-                                        if (target.exists() && target.absolutePath != f.absolutePath) {
-                                            "Ya existe un archivo llamado $clean.${f.extension}"
+                                        val targetName = if (f.extension.isNotBlank()) "$clean.${f.extension}" else clean
+                                        val target = File(parent, targetName)
+                                        val isCaseOnlyRename = target.absolutePath.equals(f.absolutePath, ignoreCase = true)
+                                        if (!isCaseOnlyRename && target.exists()) {
+                                            "Ya existe un archivo llamado $targetName"
                                         } else if (f.renameTo(target)) {
-                                            MediaScannerConnection.scanFile(context, arrayOf(f.absolutePath, target.absolutePath), null, null)
+                                            val scanPaths = mutableListOf(f.absolutePath, target.absolutePath)
+                                            val oldLrc = File(parent, "${f.nameWithoutExtension}.lrc")
+                                            val newLrc = File(parent, "$clean.lrc")
+                                            if (oldLrc.exists() && oldLrc.renameTo(newLrc)) {
+                                                scanPaths.add(oldLrc.absolutePath)
+                                                scanPaths.add(newLrc.absolutePath)
+                                            }
+                                            val oldJpg = File(parent, "${f.nameWithoutExtension}.jpg")
+                                            val newJpg = File(parent, "$clean.jpg")
+                                            if (oldJpg.exists() && oldJpg.renameTo(newJpg)) {
+                                                scanPaths.add(oldJpg.absolutePath)
+                                                scanPaths.add(newJpg.absolutePath)
+                                            }
+                                            libraryViewModel.updateDownloadedPathAndTitle(f.absolutePath, target.absolutePath, clean)
+                                            MediaScannerConnection.scanFile(context, scanPaths.toTypedArray(), null, null)
                                             libraryViewModel.loadLibrary()
                                             "Nombre estandarizado: $clean"
                                         } else {
@@ -602,9 +656,14 @@ fun LarkStyleMusicScreen(
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "audio/*"
                                 putExtra(Intent.EXTRA_STREAM, uri)
+                                clipData = android.content.ClipData.newRawUri(song.title, uri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
-                            context.startActivity(Intent.createChooser(shareIntent, "Compartir canción"))
+                            val chooser = Intent.createChooser(shareIntent, "Compartir canción").apply {
+                                clipData = android.content.ClipData.newRawUri(song.title, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(chooser)
                         } catch (e: Exception) {
                             Toast.makeText(context, "Error al compartir: ${e.message}", Toast.LENGTH_SHORT).show()
                         }
@@ -627,13 +686,7 @@ fun LarkStyleMusicScreen(
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && !isPrivateFile) {
                             val title = song.title
                             libraryViewModel.deleteSong(song, context) {
-                                if (playbackViewModel.currentSong?.id == song.id) {
-                                    if (playbackViewModel.queue.size > 1) {
-                                        playbackViewModel.skipToNext()
-                                    } else {
-                                        playbackViewModel.pause()
-                                    }
-                                }
+                                playbackViewModel.removeFromQueue(song)
                                 playlistViewModel.playlists.value.forEach { playlist ->
                                     if (playlist.songIds.contains(song.id)) {
                                         playlistViewModel.removeSongFromPlaylist(playlist.id, song.id)

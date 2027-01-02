@@ -3,6 +3,7 @@ package com.amurayada.music.utils
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -14,11 +15,14 @@ import androidx.core.content.FileProvider
 import com.amurayada.music.R
 import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.model.MediaFormat
+import com.amurayada.music.service.DownloadActionReceiver
 import com.amurayada.music.service.MediaDownloadService
 import com.amurayada.music.MainActivity
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 object NotificationHelper {
     const val CHANNEL_DOWNLOADS_ID = "omnivault_downloads"
@@ -33,6 +37,12 @@ object NotificationHelper {
     private const val AURA_ACCENT_COLOR = 0xFF00E5FF.toInt()
     private const val AURA_ERROR_COLOR = 0xFFFF5252.toInt()
     const val NOTIFICATION_ID_BASE = 5000
+    private const val NOTIFICATION_ID_BUCKETS = 100_000
+    private const val MAX_THUMB_BYTES = 4_000_000
+    private val channelsCreated = AtomicBoolean(false)
+
+    private fun notificationIdFor(id: String): Int =
+        NOTIFICATION_ID_BASE + ((id.hashCode() and 0x7FFFFFFF) % NOTIFICATION_ID_BUCKETS)
 
     /**
      * Descarga o decodifica en background una miniatura pequeña para `setLargeIcon`.
@@ -42,15 +52,16 @@ object NotificationHelper {
         if (source.isNullOrBlank()) return null
         return try {
             val bytes = if (source.startsWith("http://") || source.startsWith("https://")) {
+                if (!SafeHttpUrlValidator.isSafeHttpUrl(source, allowHttp = false)) return null
                 val conn = (URL(source).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 3000
                     readTimeout = 3000
-                    instanceFollowRedirects = true
+                    instanceFollowRedirects = false
                 }
                 conn.useInputStreamBytes()
             } else {
                 val f = File(source)
-                if (f.exists() && f.length() in 1L..5_000_000L) f.readBytes() else null
+                if (f.exists() && f.length() in 1L..MAX_THUMB_BYTES.toLong()) f.readBytes() else null
             } ?: return null
 
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -68,14 +79,28 @@ object NotificationHelper {
 
     private fun HttpURLConnection.useInputStreamBytes(): ByteArray? = try {
         if (responseCode in 200..299) {
-            inputStream.use { it.readBytes() }
+            val len = contentLengthLong
+            if (len > MAX_THUMB_BYTES) return null
+            inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > MAX_THUMB_BYTES) return null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
         } else null
     } finally {
         disconnect()
     }
 
     fun createNotificationChannels(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && channelsCreated.compareAndSet(false, true)) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
             // Canal 1: Progreso de descargas (silencioso para no molestar continuamente)
@@ -201,11 +226,11 @@ object NotificationHelper {
             )
             builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancelar todas", cancelAllPendingIntent)
         } else if (!cancelTaskId.isNullOrBlank()) {
-            val cancelIntent = Intent(context, MediaDownloadService::class.java).apply {
-                action = MediaDownloadService.ACTION_CANCEL_DOWNLOAD
+            val cancelIntent = Intent(context, DownloadActionReceiver::class.java).apply {
+                action = DownloadActionReceiver.ACTION_CANCEL_SINGLE
                 putExtra(MediaDownloadService.EXTRA_TASK_ID, cancelTaskId)
             }
-            val cancelPendingIntent = PendingIntent.getService(
+            val cancelPendingIntent = PendingIntent.getBroadcast(
                 context,
                 cancelTaskId.hashCode(),
                 cancelIntent,
@@ -226,11 +251,11 @@ object NotificationHelper {
      */
     fun buildProgressNotification(context: Context, item: DownloadItem): NotificationCompat.Builder {
         createNotificationChannels(context)
-        val cancelIntent = Intent(context, MediaDownloadService::class.java).apply {
-            action = MediaDownloadService.ACTION_CANCEL_DOWNLOAD
+        val cancelIntent = Intent(context, DownloadActionReceiver::class.java).apply {
+            action = DownloadActionReceiver.ACTION_CANCEL_SINGLE
             putExtra(MediaDownloadService.EXTRA_TASK_ID, item.id)
         }
-        val cancelPendingIntent = PendingIntent.getService(
+        val cancelPendingIntent = PendingIntent.getBroadcast(
             context,
             item.id.hashCode(),
             cancelIntent,
@@ -274,7 +299,7 @@ object NotificationHelper {
     ) {
         createNotificationChannels(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val notifId = NOTIFICATION_ID_BASE + Math.abs(item.id.hashCode() % 1000)
+        val notifId = notificationIdFor(item.id)
 
         val localPath = item.localFilePath
         val mediaUri: Uri? = when {
@@ -333,15 +358,17 @@ object NotificationHelper {
                 builder.setContentIntent(playPendingIntent)
                 builder.addAction(android.R.drawable.ic_media_play, "Reproducir", playPendingIntent)
 
-                // Acción de Compartir
-                val shareIntent = Intent.createChooser(
-                    Intent(Intent.ACTION_SEND).apply {
-                        type = item.format.mimeType
-                        putExtra(Intent.EXTRA_STREAM, mediaUri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    },
-                    "Compartir ${item.title}"
-                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                // Acción de Compartir con ClipData y permisos propagados en API 29–36
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = item.format.mimeType
+                    putExtra(Intent.EXTRA_STREAM, mediaUri)
+                    clipData = ClipData.newRawUri(item.title, mediaUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val shareIntent = Intent.createChooser(sendIntent, "Compartir ${item.title}").apply {
+                    clipData = ClipData.newRawUri(item.title, mediaUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
                 val sharePendingIntent = PendingIntent.getActivity(
                     context, notifId * 10 + 2, shareIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -384,12 +411,17 @@ object NotificationHelper {
     // =========================================================================
 
     /**
-     * Muestra la notificación de error en caso de fallo con botón real de Reintentar.
+     * Muestra la notificación de error en caso de fallo con botón real de Reintentar vía BroadcastReceiver.
      */
-    fun showErrorNotification(context: Context, item: DownloadItem) {
+    fun showErrorNotification(
+        context: Context,
+        item: DownloadItem,
+        clipStartSec: Long? = null,
+        clipEndSec: Long? = null
+    ) {
         createNotificationChannels(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val notifId = NOTIFICATION_ID_BASE + Math.abs(item.id.hashCode() % 1000)
+        val notifId = notificationIdFor(item.id)
 
         val shortReason = (item.errorReason ?: "Error de red o enlace no soportado")
             .lineSequence()
@@ -398,7 +430,7 @@ object NotificationHelper {
             ?.take(120)
             ?: "Error de red o enlace no soportado"
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETED_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS_ID)
             .setSmallIcon(R.drawable.ic_notification_download)
             .setColor(AURA_ERROR_COLOR)
             .setSubText("Error al descargar")
@@ -410,26 +442,23 @@ object NotificationHelper {
             .setContentIntent(openMainActivityPendingIntent(context, notifId * 10 + 4))
 
         if (item.url.isNotBlank()) {
-            val retryIntent = Intent(context, MediaDownloadService::class.java).apply {
-                action = MediaDownloadService.ACTION_START_DOWNLOAD
+            val retryIntent = Intent(context, DownloadActionReceiver::class.java).apply {
+                action = DownloadActionReceiver.ACTION_RETRY_DOWNLOAD
                 putExtra(MediaDownloadService.EXTRA_URL, item.url)
                 putExtra(MediaDownloadService.EXTRA_FORMAT, item.format.name)
+                putExtra(MediaDownloadService.EXTRA_PROCESS_ID, item.id)
+                putExtra(DownloadActionReceiver.EXTRA_NOTIF_ID, notifId)
+                if (clipStartSec != null && clipEndSec != null && clipStartSec >= 0L && clipEndSec > clipStartSec) {
+                    putExtra(MediaDownloadService.EXTRA_CLIP_START_SEC, clipStartSec)
+                    putExtra(MediaDownloadService.EXTRA_CLIP_END_SEC, clipEndSec)
+                }
             }
-            val retryPendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                PendingIntent.getForegroundService(
-                    context,
-                    notifId * 10 + 5,
-                    retryIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            } else {
-                PendingIntent.getService(
-                    context,
-                    notifId * 10 + 5,
-                    retryIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            }
+            val retryPendingIntent = PendingIntent.getBroadcast(
+                context,
+                notifId * 10 + 5,
+                retryIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             builder.addAction(android.R.drawable.ic_popup_sync, "Reintentar", retryPendingIntent)
         }
 
@@ -541,6 +570,7 @@ object NotificationHelper {
      * Notificación cuando hay una nueva versión oficial de OmniVault disponible.
      */
     fun showUpdateNotification(context: Context, version: String, apkUrl: String, changelog: String) {
+        createNotificationChannels(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -573,6 +603,7 @@ object NotificationHelper {
      * Progreso de la descarga de actualización del APK.
      */
     fun showUpdateProgressNotification(context: Context, progress: Int, speed: String) {
+        createNotificationChannels(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES_ID)

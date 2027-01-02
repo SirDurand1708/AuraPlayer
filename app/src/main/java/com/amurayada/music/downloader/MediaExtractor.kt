@@ -2,6 +2,7 @@ package com.amurayada.music.downloader
 
 import com.amurayada.music.model.MediaFormat
 import com.amurayada.music.model.PlatformType
+import com.amurayada.music.utils.SafeHttpUrlValidator
 import com.amurayada.music.utils.UrlUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,16 +16,23 @@ import java.util.regex.Pattern
  */
 object MediaExtractor {
     internal val client = OkHttpClient.Builder()
+        .dns(SafeHttpUrlValidator.safeDns)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(true)
+        .callTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .addInterceptor(SafeHttpUrlValidator.safeRedirectInterceptor(blockHttpsDowngrade = true, allowHttp = true))
         .build()
 
     internal val previewClient = OkHttpClient.Builder()
+        .dns(SafeHttpUrlValidator.safeDns)
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(3, TimeUnit.SECONDS)
         .callTimeout(4, TimeUnit.SECONDS)
-        .followRedirects(true)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .addInterceptor(SafeHttpUrlValidator.safeRedirectInterceptor(blockHttpsDowngrade = true, allowHttp = true))
         .build()
 
     internal val YT_API_KEY: String
@@ -46,7 +54,10 @@ object MediaExtractor {
         YouTubeStreamExtractor.extractPlaylistVideoUrls(playlistUrl)
 
     suspend fun analyze(url: String): MediaPreview = withContext(Dispatchers.IO) {
-        val clean = UrlUtils.extractUrlFromText(url) ?: url
+        val clean = UrlUtils.extractUrlFromText(url) ?: url.trim()
+        if (!SafeHttpUrlValidator.isSafeHttpUrl(clean, allowHttp = true)) {
+            throw IllegalArgumentException("URL no válida o no permitida")
+        }
         val resolved = UniversalWebExtractor.resolveRedirect(clean)
         val platform = PlatformType.fromUrl(resolved)
 
@@ -60,15 +71,21 @@ object MediaExtractor {
     }
 
     suspend fun extract(url: String, requestedFormat: MediaFormat): ExtractedMediaInfo = withContext(Dispatchers.IO) {
-        val clean = UrlUtils.extractUrlFromText(url) ?: url
+        val clean = UrlUtils.extractUrlFromText(url) ?: url.trim()
+        if (!SafeHttpUrlValidator.isSafeHttpUrl(clean, allowHttp = true)) {
+            throw IllegalArgumentException("URL no válida o no permitida")
+        }
         val resolved = UniversalWebExtractor.resolveRedirect(clean)
-        val lower = resolved.lowercase()
 
         when {
-            lower.contains("youtube.com") || lower.contains("youtu.be") -> YouTubeStreamExtractor.extractYouTube(resolved, requestedFormat)
-            lower.contains("tiktok.com") -> SocialMediaExtractor.extractTikTok(resolved, requestedFormat)
-            lower.contains("facebook.com") || lower.contains("fb.watch") || lower.contains("fb.me") -> SocialMediaExtractor.extractFacebook(resolved, requestedFormat)
-            lower.contains("twitter.com") || lower.contains("x.com") || lower.contains("instagram.com") -> SocialMediaExtractor.extractSocial(resolved, requestedFormat)
+            SafeHttpUrlValidator.hostMatches(resolved, "youtube.com", "youtu.be", "youtube-nocookie.com") ->
+                YouTubeStreamExtractor.extractYouTube(resolved, requestedFormat)
+            SafeHttpUrlValidator.hostMatches(resolved, "tiktok.com") ->
+                SocialMediaExtractor.extractTikTok(resolved, requestedFormat)
+            SafeHttpUrlValidator.hostMatches(resolved, "facebook.com", "fb.watch", "fb.me") ->
+                SocialMediaExtractor.extractFacebook(resolved, requestedFormat)
+            SafeHttpUrlValidator.hostMatches(resolved, "twitter.com", "x.com", "instagram.com") ->
+                SocialMediaExtractor.extractSocial(resolved, requestedFormat)
             else -> UniversalWebExtractor.extractUniversal(resolved, requestedFormat)
         }
     }

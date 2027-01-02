@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,8 +66,10 @@ fun OmniVaultDownloaderScreen(
     }
     var pendingMeteredAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var errorReportTarget by remember { mutableStateOf<UniversalDownloadState?>(null) }
-    var showYtSessionDialog by remember { mutableStateOf(false) }
-    var showYtPlaylistsSheet by remember { mutableStateOf(false) }
+    var showYtSessionDialog by rememberSaveable { mutableStateOf(false) }
+    var showYtPlaylistsSheet by rememberSaveable { mutableStateOf(false) }
+    var showClearHistoryConfirmDialog by rememberSaveable { mutableStateOf(false) }
+    var showCancelAllConfirmDialog by rememberSaveable { mutableStateOf(false) }
     val ytPlaylistsState by downloadViewModel.ytPlaylistsState.collectAsState()
     val ytPlaylistTracksState by downloadViewModel.ytPlaylistTracksState.collectAsState()
     var isIgnoringBatteryOptimizations by remember {
@@ -115,6 +118,7 @@ fun OmniVaultDownloaderScreen(
     val duplicateWarning by downloadViewModel.duplicateWarning.collectAsState()
     val lastQueuedUrl by downloadViewModel.lastQueuedUrl.collectAsState()
     val batchFeedbackMessage by downloadViewModel.batchFeedbackMessage.collectAsState()
+    val pendingSwitchToNewTab by downloadViewModel.pendingSwitchToNewTab.collectAsState()
 
     LaunchedEffect(batchFeedbackMessage) {
         batchFeedbackMessage?.let { msg ->
@@ -138,19 +142,13 @@ fun OmniVaultDownloaderScreen(
         universalDownloadStates.values.filter { it.status == DownloadStatus.ERROR }
     }
 
-    var completedFilter by remember { mutableStateOf(0) } // 0 = Todos, 1 = Audios, 2 = Videos
-    var completedSearchQuery by remember { mutableStateOf("") }
+    var completedFilter by rememberSaveable { mutableIntStateOf(0) } // 0 = Todos, 1 = Audios, 2 = Videos
+    var completedSearchQuery by rememberSaveable { mutableStateOf("") }
 
     val filteredCompletedSongs = remember(downloadedSongs, completedFilter, completedSearchQuery) {
         val query = completedSearchQuery.trim()
         downloadedSongs.filter { song ->
-            val mimeType = song.mimeType
-            val isVideo = mimeType?.startsWith("video/") == true ||
-                song.album.contains("Video", ignoreCase = true) ||
-                song.path.contains("/video/", ignoreCase = true) ||
-                song.path.endsWith(".mp4", ignoreCase = true) ||
-                song.path.endsWith(".mkv", ignoreCase = true) ||
-                song.path.endsWith(".webm", ignoreCase = true)
+            val isVideo = isDownloadedVideoSong(song)
 
             val matchesTab = when (completedFilter) {
                 1 -> !isVideo
@@ -170,14 +168,21 @@ fun OmniVaultDownloaderScreen(
     val darkOnAccent = palette.onAccent
     val cardBg = palette.cardBg
     val borderCol = palette.border
-    var selectedDownloadTab by remember { mutableIntStateOf(0) } // 0 = Nuevo, 1 = Completadas
+    var selectedDownloadTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Nuevo, 1 = Completadas
     val listState = rememberLazyListState()
     LaunchedEffect(selectedDownloadTab) {
         listState.scrollToItem(0)
     }
+    LaunchedEffect(pendingSwitchToNewTab) {
+        if (pendingSwitchToNewTab) {
+            selectedDownloadTab = 0
+            downloadViewModel.pendingSwitchToNewTab.value = false
+        }
+    }
     var isAudioFormatTab by remember(selectedFormat) { mutableStateOf(selectedFormat.isAudio) }
 
     var detectedClipboardUrl by remember { mutableStateOf<String?>(null) }
+    var lastDismissedClipboardUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var clipboardTick by remember { mutableIntStateOf(0) }
 
     fun readClipboardUrl(): String {
@@ -214,14 +219,16 @@ fun OmniVaultDownloaderScreen(
         }
     }
 
-    LaunchedEffect(urlInput, lastQueuedUrl, clipboardTick) {
+    LaunchedEffect(urlInput, lastQueuedUrl, lastDismissedClipboardUrl, clipboardTick) {
         if (urlInput.isBlank()) {
-            val clipText = readClipboardUrl()
-            if ((clipText.startsWith("http://", ignoreCase = true) ||
-                    clipText.startsWith("https://", ignoreCase = true)) &&
-                clipText != lastQueuedUrl
+            val rawClip = readClipboardUrl()
+            val extractedClip = com.amurayada.music.utils.UrlUtils.extractUrlFromText(rawClip)
+            if (extractedClip != null &&
+                com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(extractedClip) &&
+                extractedClip != lastQueuedUrl &&
+                extractedClip != lastDismissedClipboardUrl
             ) {
-                detectedClipboardUrl = clipText
+                detectedClipboardUrl = extractedClip
             } else {
                 detectedClipboardUrl = null
             }
@@ -234,7 +241,8 @@ fun OmniVaultDownloaderScreen(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .imePadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -254,7 +262,9 @@ fun OmniVaultDownloaderScreen(
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
                         maxLines = 1,
-                        softWrap = false
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
 
                     // Botón compacto Playlists YT
@@ -297,47 +307,6 @@ fun OmniVaultDownloaderScreen(
                                 softWrap = false
                             )
                         }
-                    }
-
-                    if (showYtSessionDialog) {
-                        com.amurayada.music.ui.components.YouTubeSessionDialog(
-                            isLoggedIn = isYtLoggedIn,
-                            onDismiss = { showYtSessionDialog = false },
-                            onLogin = { clearCookies -> onOpenYouTubeLogin(clearCookies) },
-                            onLogout = { authManager.logout() }
-                        )
-                    }
-
-                    if (showYtPlaylistsSheet) {
-                        YouTubePlaylistsSheet(
-                            playlistsState = ytPlaylistsState,
-                            tracksState = ytPlaylistTracksState,
-                            selectedFormat = selectedFormat,
-                            onSelectPlaylist = { playlist -> downloadViewModel.loadPlaylistTracks(playlist) },
-                            onBackToPlaylists = { downloadViewModel.clearYtPlaylistTracks() },
-                            onRetryPlaylists = { downloadViewModel.loadUserPlaylists() },
-                            onReconnectSession = {
-                                showYtPlaylistsSheet = false
-                                onOpenYouTubeLogin(true)
-                            },
-                            onDownloadMissing = { urls ->
-                                val targetFormat = if (selectedFormat.isAudio) selectedFormat else MediaFormat.M4A
-                                runWithNetworkGuard {
-                                    downloadViewModel.enqueueBatch(
-                                        urls = urls,
-                                        format = targetFormat,
-                                        skipDuplicates = true
-                                    ) {
-                                        showYtPlaylistsSheet = false
-                                        downloadViewModel.clearYtPlaylistTracks()
-                                    }
-                                }
-                            },
-                            onDismiss = {
-                                showYtPlaylistsSheet = false
-                                downloadViewModel.clearYtPlaylistTracks()
-                            }
-                        )
                     }
                 }
 
@@ -415,8 +384,8 @@ fun OmniVaultDownloaderScreen(
 
         if (selectedDownloadTab == 0) {
 
-        // Escudo Anti-Doze (Optimización de batería)
-        if (!isIgnoringBatteryOptimizations) {
+        // Escudo Anti-Doze (Optimización de batería) — solo en flavor GitHub donde el permiso está declarado
+        if (!isIgnoringBatteryOptimizations && com.amurayada.music.BuildConfig.ENABLE_SELF_UPDATER) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -539,12 +508,19 @@ fun OmniVaultDownloaderScreen(
                             value = urlInput,
                             onValueChange = {
                                 if (downloadViewModel.urlInput.value != it) {
+                                    // Invalidar preview/análisis/recorte previo para evitar descargar el enlace anterior
+                                    downloadViewModel.abortAnalysis()
+                                    downloadViewModel.mediaPreview.value = null
+                                    downloadViewModel.analyzeTimeoutMessage.value = null
                                     downloadViewModel.clipRange.value = null
                                 }
                                 downloadViewModel.urlInput.value = it
                                 val multi = com.amurayada.music.utils.UrlUtils.extractAllUrlsFromText(it)
                                 if (multi.size > 1) {
-                                    downloadViewModel.batchUrls.value = multi
+                                    val safeMulti = multi.filter { u ->
+                                        com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(u)
+                                    }
+                                    downloadViewModel.batchUrls.value = if (safeMulti.size > 1) safeMulti else emptyList()
                                 } else if (downloadViewModel.batchUrls.value.isNotEmpty()) {
                                     downloadViewModel.batchUrls.value = emptyList()
                                 }
@@ -594,13 +570,38 @@ fun OmniVaultDownloaderScreen(
                                         onClick = {
                                             val clipText = readClipboardUrl()
                                             if (clipText.isNotBlank()) {
-                                                if (downloadViewModel.urlInput.value != clipText) {
-                                                    downloadViewModel.mediaPreview.value = null
-                                                    downloadViewModel.clipRange.value = null
+                                                val allUrls = com.amurayada.music.utils.UrlUtils.extractAllUrlsFromText(clipText)
+                                                downloadViewModel.abortAnalysis()
+                                                downloadViewModel.analyzeTimeoutMessage.value = null
+                                                downloadViewModel.mediaPreview.value = null
+                                                downloadViewModel.clipRange.value = null
+                                                if (allUrls.size > 1) {
+                                                    val safeBatch = allUrls.filter { com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(it) }
+                                                    when {
+                                                        safeBatch.size > 1 -> {
+                                                            downloadViewModel.urlInput.value = clipText
+                                                            downloadViewModel.batchUrls.value = safeBatch
+                                                            detectedClipboardUrl = null
+                                                        }
+                                                        safeBatch.size == 1 -> {
+                                                            val onlySafe = safeBatch.first()
+                                                            downloadViewModel.batchUrls.value = emptyList()
+                                                            downloadViewModel.urlInput.value = onlySafe
+                                                            downloadViewModel.analyzeUrl(onlySafe)
+                                                            detectedClipboardUrl = null
+                                                        }
+                                                        else -> {
+                                                            downloadViewModel.batchUrls.value = emptyList()
+                                                            Toast.makeText(context, "Los enlaces pegados no son URLs públicas válidas", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                } else {
+                                                    val extracted = allUrls.firstOrNull() ?: com.amurayada.music.utils.UrlUtils.extractUrlFromText(clipText) ?: clipText
+                                                    downloadViewModel.batchUrls.value = emptyList()
+                                                    downloadViewModel.urlInput.value = extracted
+                                                    downloadViewModel.analyzeUrl(extracted)
+                                                    detectedClipboardUrl = null
                                                 }
-                                                downloadViewModel.urlInput.value = clipText
-                                                downloadViewModel.analyzeUrl(clipText)
-                                                detectedClipboardUrl = null
                                             } else {
                                                 Toast.makeText(context, context.getString(R.string.downloads_clipboard_empty), Toast.LENGTH_SHORT).show()
                                             }
@@ -620,7 +621,8 @@ fun OmniVaultDownloaderScreen(
                                     }
                                 }
                             },
-                            singleLine = true,
+                            singleLine = batchUrls.isEmpty(),
+                            maxLines = if (batchUrls.isEmpty()) 1 else 3,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -712,7 +714,11 @@ fun OmniVaultDownloaderScreen(
                         }
                         Surface(
                             onClick = {
-                                val freshClip = readClipboardUrl().ifBlank { clipUrl }
+                                val rawFresh = readClipboardUrl()
+                                val freshClip = com.amurayada.music.utils.UrlUtils.extractUrlFromText(rawFresh) ?: clipUrl
+                                downloadViewModel.abortAnalysis()
+                                downloadViewModel.analyzeTimeoutMessage.value = null
+                                downloadViewModel.batchUrls.value = emptyList()
                                 if (downloadViewModel.urlInput.value != freshClip) {
                                     downloadViewModel.mediaPreview.value = null
                                     downloadViewModel.clipRange.value = null
@@ -748,8 +754,11 @@ fun OmniVaultDownloaderScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 IconButton(
-                                    onClick = { detectedClipboardUrl = null },
-                                    modifier = Modifier.size(24.dp)
+                                    onClick = {
+                                        lastDismissedClipboardUrl = clipUrl
+                                        detectedClipboardUrl = null
+                                    },
+                                    modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
                                         Icons.Rounded.Clear,
@@ -759,6 +768,38 @@ fun OmniVaultDownloaderScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = isExtractingPlaylist) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = accentColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = accentColor,
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = "Extrayendo elementos de la playlist…",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -844,9 +885,62 @@ fun OmniVaultDownloaderScreen(
             onCompletedSearchQueryChange = { completedSearchQuery = it },
             onBeforeStartDownload = runWithNetworkGuard,
             onShowErrorReport = { errorReportTarget = it },
+            onRequestCancelAll = {
+                if (activeDownloadList.isNotEmpty() || pausedDownloadList.isNotEmpty() || failedDownloadList.isNotEmpty()) {
+                    showCancelAllConfirmDialog = true
+                }
+            },
+            onRequestClearHistory = { showClearHistoryConfirmDialog = true },
             onPlayMedia = onPlayMedia
         )
         }
+    }
+
+    if (showYtSessionDialog) {
+        com.amurayada.music.ui.components.YouTubeSessionDialog(
+            isLoggedIn = isYtLoggedIn,
+            onDismiss = { showYtSessionDialog = false },
+            onLogin = { clearCookies -> onOpenYouTubeLogin(clearCookies) },
+            onLogout = { authManager.logout() }
+        )
+    }
+
+    if (showYtPlaylistsSheet) {
+        YouTubePlaylistsSheet(
+            playlistsState = ytPlaylistsState,
+            tracksState = ytPlaylistTracksState,
+            selectedFormat = selectedFormat,
+            onSelectPlaylist = { playlist -> downloadViewModel.loadPlaylistTracks(playlist) },
+            onBackToPlaylists = { downloadViewModel.clearYtPlaylistTracks() },
+            onRetryPlaylists = { downloadViewModel.loadUserPlaylists() },
+            onReconnectSession = {
+                showYtPlaylistsSheet = false
+                onOpenYouTubeLogin(true)
+            },
+            onDownloadMissing = { urls ->
+                val targetFormat = if (selectedFormat.isAudio) selectedFormat else MediaFormat.M4A
+                runWithNetworkGuard {
+                    downloadViewModel.enqueueBatch(
+                        urls = urls,
+                        format = targetFormat,
+                        skipDuplicates = true
+                    ) {
+                        showYtPlaylistsSheet = false
+                        downloadViewModel.clearYtPlaylistTracks()
+                        selectedDownloadTab = 1
+                    }
+                }
+            },
+            onManageSession = {
+                showYtPlaylistsSheet = false
+                downloadViewModel.clearYtPlaylistTracks()
+                showYtSessionDialog = true
+            },
+            onDismiss = {
+                showYtPlaylistsSheet = false
+                downloadViewModel.clearYtPlaylistTracks()
+            }
+        )
     }
 
     DownloadDialogsHost(
@@ -885,16 +979,84 @@ fun OmniVaultDownloaderScreen(
             state = failedState,
             onRetry = {
                 runWithNetworkGuard {
-                    downloadViewModel.cancelOmniDownload(failedState.processId)
                     downloadViewModel.startUniversalDownload(
                         url = failedState.url,
                         format = failedState.format,
+                        forceDuplicate = true,
                         useExplicitClipRange = true,
                         explicitClipRange = failedState.clipRange
-                    )
+                    ) {
+                        downloadViewModel.cancelOmniDownload(failedState.processId)
+                    }
                 }
             },
             onDismiss = { errorReportTarget = null }
+        )
+    }
+
+    val dangerOnContainer = if (palette.isDark) Color(0xFF1A0505) else Color.White
+    if (showClearHistoryConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryConfirmDialog = false },
+            containerColor = cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = { Text("Limpiar historial", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Se borrará la lista de descargas completadas de Aura Player. Los archivos guardados en tu dispositivo no se eliminarán.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearHistoryConfirmDialog = false
+                        downloadViewModel.clearCompletedHistory()
+                        Toast.makeText(context, "Historial limpiado (los archivos siguen en tu dispositivo)", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = dangerOnContainer)
+                ) {
+                    Text("Limpiar", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryConfirmDialog = false }) {
+                    Text("Cancelar", color = palette.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (showCancelAllConfirmDialog) {
+        val pendingCount = pausedDownloadList.size + failedDownloadList.size
+        val cancelMessage = if (activeDownloadList.isNotEmpty()) {
+            "Tienes ${activeDownloadList.size} descarga(s) en curso" +
+                (if (pendingCount > 0) " y $pendingCount en pausa o con error" else "") +
+                ". ¿Deseas cancelarlas todas?"
+        } else {
+            "Se descartarán $pendingCount descarga(s) en pausa o con error. ¿Deseas continuar?"
+        }
+        AlertDialog(
+            onDismissRequest = { showCancelAllConfirmDialog = false },
+            containerColor = cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = { Text("Cancelar todas las descargas", fontWeight = FontWeight.Bold) },
+            text = { Text(cancelMessage) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showCancelAllConfirmDialog = false
+                        downloadViewModel.cancelAllDownloads()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = dangerOnContainer)
+                ) {
+                    Text("Cancelar todas", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelAllConfirmDialog = false }) {
+                    Text("Volver", color = palette.textSecondary)
+                }
+            }
         )
     }
 }

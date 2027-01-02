@@ -11,10 +11,14 @@ import com.amurayada.music.data.repository.MediaCleanupRepository
 import com.amurayada.music.data.repository.PreferencesRepository
 import com.amurayada.music.data.repository.ReleaseInfo
 import com.amurayada.music.data.repository.UpdateRepository
-import com.amurayada.music.data.repository.UpdateRepositoryImpl
 import com.amurayada.music.model.DownloadItem
+import com.amurayada.music.utils.SafeHttpUrlValidator
+import com.amurayada.music.utils.StandardizeCandidate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +28,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 
 /**
  * ViewModel encargado de la gestión de configuraciones globales de la aplicación,
@@ -43,7 +48,57 @@ class SettingsViewModel @Inject constructor(
     @Named("appVersion") private val currentVersion: String
 ) : ViewModel() {
 
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .dns(SafeHttpUrlValidator.safeDns)
+        .addInterceptor(
+            SafeHttpUrlValidator.safeRedirectInterceptor(
+                maxRedirects = 6,
+                blockHttpsDowngrade = true,
+                allowHttp = false
+            )
+        )
+        .addNetworkInterceptor { chain ->
+            val req = chain.request()
+            if (!isTrustedUpdateDownloadUrl(req.url.toString())) {
+                throw java.io.IOException("Host de actualización no confiable bloqueado")
+            }
+            chain.proceed(req)
+        }
+        .build()
+
+    private var checkUpdatesJob: Job? = null
+    private var apkDownloadJob: Job? = null
+    private var lastAutoInstallPromptPath: String? = null
+
+    // Estado persistente durante la recreación de la Activity al pedir permisos de escritura
+    var pendingStandardizeChunks: List<List<StandardizeCandidate>> = emptyList()
+    var totalStandardizedSoFar: Int = 0
+    var isStandardizeUndoMode: Boolean = false
+    private val _lastStandardizedUndoBatch = MutableStateFlow<List<StandardizeCandidate>>(emptyList())
+    val lastStandardizedUndoBatch: StateFlow<List<StandardizeCandidate>> = _lastStandardizedUndoBatch.asStateFlow()
+
+    fun setLastStandardizedUndoBatch(batch: List<StandardizeCandidate>) {
+        _lastStandardizedUndoBatch.value = batch
+    }
+
+    fun appendStandardizedUndoBatch(extra: List<StandardizeCandidate>) {
+        if (extra.isEmpty()) return
+        _lastStandardizedUndoBatch.value = _lastStandardizedUndoBatch.value + extra
+    }
+
+    internal fun isTrustedUpdateDownloadUrl(url: String): Boolean =
+        SafeHttpUrlValidator.isSafeHttpUrl(url, allowHttp = false) &&
+            SafeHttpUrlValidator.hostMatches(url, "github.com", "githubusercontent.com")
+
+    fun consumeAutoInstallPrompt(apkPath: String): Boolean {
+        if (apkPath.isBlank() || lastAutoInstallPromptPath == apkPath) return false
+        lastAutoInstallPromptPath = apkPath
+        return true
+    }
 
     val CURRENT_VERSION: String
         get() = currentVersion
@@ -115,7 +170,8 @@ class SettingsViewModel @Inject constructor(
     )
     val isDarkThemeOverride: StateFlow<Boolean?> = _isDarkThemeOverride.asStateFlow()
 
-    val isDarkTheme: StateFlow<Boolean> = MutableStateFlow(_isDarkThemeOverride.value ?: false)
+    private val _isDarkTheme = MutableStateFlow(_isDarkThemeOverride.value ?: false)
+    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
 
     private val _isAmoledMode = MutableStateFlow(preferencesRepository.getAmoledMode())
     val isAmoledMode: StateFlow<Boolean> = _isAmoledMode.asStateFlow()
@@ -156,30 +212,46 @@ class SettingsViewModel @Inject constructor(
 
     fun checkForUpdates() {
         if (!BuildConfig.ENABLE_SELF_UPDATER) return
-        viewModelScope.launch {
+        if (checkUpdatesJob?.isActive == true || apkDownloadJob?.isActive == true) return
+        checkUpdatesJob = viewModelScope.launch {
             _updateStatus.value = UpdateStatus.Checking
-            val result = updateRepository.getLatestRelease()
-
-            result.onSuccess { release ->
-                latestRelease = release
-                if (isNewerVersion(CURRENT_VERSION, release.versionName)) {
-                    _updateStatus.value = UpdateStatus.UpdateAvailable(release)
-                } else {
-                    _updateStatus.value = UpdateStatus.UpToDate
+            try {
+                val result = updateRepository.getLatestRelease()
+                result.onSuccess { release ->
+                    latestRelease = release
+                    if (isNewerVersion(CURRENT_VERSION, release.versionName)) {
+                        _updateStatus.value = UpdateStatus.UpdateAvailable(release)
+                    } else {
+                        _updateStatus.value = UpdateStatus.UpToDate
+                    }
+                }.onFailure { error ->
+                    _updateStatus.value = UpdateStatus.Error(error.message ?: "Error desconocido")
                 }
-            }.onFailure { error ->
-                _updateStatus.value = UpdateStatus.Error(error.message ?: "Error desconocido")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _updateStatus.value = UpdateStatus.Error(e.message ?: "Error desconocido")
             }
         }
     }
 
     fun downloadAndInstallApk(downloadUrl: String) {
         if (!BuildConfig.ENABLE_SELF_UPDATER) return
+        if (!isTrustedUpdateDownloadUrl(downloadUrl)) {
+            _updateStatus.value = UpdateStatus.Error("URL de actualización no válida o no confiable")
+            return
+        }
+        if (apkDownloadJob?.isActive == true) return
+        checkUpdatesJob?.cancel()
         val cacheDir = appCacheDir ?: run {
             _updateStatus.value = UpdateStatus.Error("Directorio de caché no disponible")
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
+        lastAutoInstallPromptPath = null
+        apkDownloadJob = viewModelScope.launch(Dispatchers.IO) {
+            val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+            val apkFile = File(updatesDir, "omnivault_update.apk")
+            val tmpFile = File(updatesDir, "omnivault_update.apk.tmp")
             try {
                 _updateStatus.value = UpdateStatus.Downloading(0f)
                 val request = Request.Builder().url(downloadUrl).build()
@@ -188,24 +260,27 @@ class SettingsViewModel @Inject constructor(
                         _updateStatus.value = UpdateStatus.Error("Error al descargar APK (${response.code})")
                         return@launch
                     }
-                    val body = response.body ?: run {
-                        _updateStatus.value = UpdateStatus.Error("Respuesta vacía del servidor")
+                    val body = response.body
+                    val totalBytes = body.contentLength()
+                    if (totalBytes > MAX_APK_BYTES) {
+                        _updateStatus.value = UpdateStatus.Error("El APK excede el tamaño máximo permitido")
                         return@launch
                     }
-                    val totalBytes = body.contentLength()
-                    val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
-                    val apkFile = File(updatesDir, "omnivault_update.apk")
-                    if (apkFile.exists()) apkFile.delete()
+                    if (tmpFile.exists()) tmpFile.delete()
 
                     body.byteStream().use { input ->
-                        FileOutputStream(apkFile).use { output ->
+                        FileOutputStream(tmpFile).use { output ->
                             val buffer = ByteArray(65_536)
                             var bytesRead: Int
                             var downloaded = 0L
                             var lastReportedPct = -1
                             while (input.read(buffer).also { bytesRead = it } != -1) {
-                                output.write(buffer, 0, bytesRead)
+                                ensureActive()
                                 downloaded += bytesRead
+                                if (downloaded > MAX_APK_BYTES) {
+                                    throw java.io.IOException("El APK excede el tamaño máximo permitido")
+                                }
+                                output.write(buffer, 0, bytesRead)
                                 if (totalBytes > 0) {
                                     val progress = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
                                     val pct = (progress * 100).toInt()
@@ -225,13 +300,27 @@ class SettingsViewModel @Inject constructor(
                         }
                     }
 
-                    if (!apkFile.exists() || apkFile.length() == 0L) {
+                    if (!tmpFile.exists() || tmpFile.length() <= 0L) {
+                        tmpFile.delete()
                         _updateStatus.value = UpdateStatus.Error("El archivo APK descargado está vacío")
+                        return@launch
+                    }
+                    val moved = tmpFile.renameTo(apkFile) || run {
+                        if (apkFile.exists()) apkFile.delete()
+                        tmpFile.renameTo(apkFile)
+                    }
+                    if (!moved) {
+                        tmpFile.delete()
+                        _updateStatus.value = UpdateStatus.Error("No se pudo guardar el APK descargado")
                         return@launch
                     }
                     _updateStatus.value = UpdateStatus.ReadyToInstall(apkFile)
                 }
+            } catch (ce: CancellationException) {
+                if (tmpFile.exists()) tmpFile.delete()
+                throw ce
             } catch (e: Exception) {
+                if (tmpFile.exists()) tmpFile.delete()
                 _updateStatus.value = UpdateStatus.Error(e.localizedMessage ?: "Error al descargar la actualización")
             }
         }
@@ -247,13 +336,20 @@ class SettingsViewModel @Inject constructor(
     // --- Métodos de Setter con Persistencia ---
 
     fun setThemeMode(mode: String) {
-        _themeMode.value = mode
-        _isDarkThemeOverride.value = when (mode) {
+        val normalized = when (mode.trim().lowercase()) {
+            "dark" -> "dark"
+            "light" -> "light"
+            else -> "system"
+        }
+        _themeMode.value = normalized
+        val override = when (normalized) {
             "dark" -> true
             "light" -> false
             else -> null
         }
-        preferencesRepository.setThemeMode(mode)
+        _isDarkThemeOverride.value = override
+        _isDarkTheme.value = override ?: false
+        preferencesRepository.setThemeMode(normalized)
     }
 
     fun setDynamicColors(enabled: Boolean) {
@@ -267,8 +363,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setSleepTimer(minutes: Int) {
-        _sleepTimerMinutes.value = minutes
-        preferencesRepository.setSleepTimerMinutes(minutes)
+        val clamped = minutes.coerceIn(0, 480)
+        _sleepTimerMinutes.value = clamped
+        preferencesRepository.setSleepTimerMinutes(clamped)
     }
 
     fun setCustomPrimaryColor(color: Int?) {
@@ -282,20 +379,23 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setBackgroundImageOpacity(opacity: Float) {
-        val clamped = opacity.coerceIn(0.10f, 0.90f)
+        val safe = if (opacity.isFinite()) opacity else 0.35f
+        val clamped = safe.coerceIn(0.10f, 0.90f)
         _backgroundImageOpacity.value = clamped
         preferencesRepository.setBackgroundImageOpacity(clamped)
     }
 
     fun setBackgroundImageBlur(blurDp: Float) {
-        val clamped = blurDp.coerceIn(0f, 25f)
+        val safe = if (blurDp.isFinite()) blurDp else 0f
+        val clamped = safe.coerceIn(0f, 25f)
         _backgroundImageBlur.value = clamped
         preferencesRepository.setBackgroundImageBlur(clamped)
     }
 
     fun setPlayerBackgroundType(type: String) {
-        _playerBackgroundType.value = type
-        preferencesRepository.setPlayerBackgroundType(type)
+        val normalized = if (type.trim().equals("custom", ignoreCase = true)) "custom" else "auto"
+        _playerBackgroundType.value = normalized
+        preferencesRepository.setPlayerBackgroundType(normalized)
     }
 
     fun setPlayerBackgroundColor(color: Int) {
@@ -304,8 +404,10 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setPlayerAlbumArtScale(scale: Float) {
-        _playerAlbumArtScale.value = scale
-        preferencesRepository.setPlayerAlbumArtScale(scale)
+        val safe = if (scale.isFinite()) scale else 1.0f
+        val clamped = safe.coerceIn(0.6f, 1.4f)
+        _playerAlbumArtScale.value = clamped
+        preferencesRepository.setPlayerAlbumArtScale(clamped)
     }
 
     fun copyImageToInternalStorage(context: Context, uri: Uri): String? {
@@ -313,9 +415,19 @@ class SettingsViewModel @Inject constructor(
         val targetFile = File(context.filesDir, fileName)
         return try {
             val inputStream = context.contentResolver.openInputStream(uri) ?: return null
+            var totalBytes = 0L
             inputStream.use { input ->
                 FileOutputStream(targetFile).use { output ->
-                    input.copyTo(output)
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        totalBytes += read
+                        if (totalBytes > MAX_BG_IMAGE_BYTES) {
+                            throw java.io.IOException("La imagen excede el límite máximo permitido")
+                        }
+                        output.write(buffer, 0, read)
+                    }
                     output.flush()
                 }
             }
@@ -384,7 +496,12 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setSubtitleLanguages(languages: String) {
-        val value = languages.ifBlank { "es.*,en.*,.*-orig" }
+        val value = languages
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(",")
+            .ifBlank { "es.*,en.*,.*-orig" }
         _subtitleLanguages.value = value
         preferencesRepository.setSubtitleLanguages(value)
     }
@@ -396,26 +513,54 @@ class SettingsViewModel @Inject constructor(
 
     fun findDuplicateVideos(onResult: (List<DownloadItem>) -> Unit) {
         viewModelScope.launch {
-            onResult(mediaCleanupRepository.findDuplicateVideos())
+            val found = try {
+                mediaCleanupRepository.findDuplicateVideos()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                com.amurayada.music.utils.AuraLogger.w("SettingsViewModel", e.message ?: "Error buscando videos duplicados", e)
+                emptyList()
+            }
+            onResult(found)
         }
     }
 
     fun findDuplicateAudios(songs: List<Song>, onResult: (List<Pair<Song, Long>>) -> Unit) {
         viewModelScope.launch {
-            onResult(mediaCleanupRepository.findDuplicateAudios(songs))
+            val found = try {
+                mediaCleanupRepository.findDuplicateAudios(songs)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                com.amurayada.music.utils.AuraLogger.w("SettingsViewModel", e.message ?: "Error buscando audios duplicados", e)
+                emptyList()
+            }
+            onResult(found)
         }
     }
 
     fun deleteDuplicateVideos(items: List<DownloadItem>) {
         viewModelScope.launch {
-            val result = mediaCleanupRepository.deleteDuplicateVideos(items)
+            val result = try {
+                mediaCleanupRepository.deleteDuplicateVideos(items)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                DuplicateDeletionResult.Error(e.message ?: "Error al eliminar duplicados")
+            }
             _duplicateDeletionEvents.send(result)
         }
     }
 
     fun deleteDuplicateAudios(songs: List<Song>) {
         viewModelScope.launch {
-            val result = mediaCleanupRepository.deleteDuplicateAudios(songs)
+            val result = try {
+                mediaCleanupRepository.deleteDuplicateAudios(songs)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                DuplicateDeletionResult.Error(e.message ?: "Error al eliminar duplicados")
+            }
             _duplicateDeletionEvents.send(result)
         }
     }
@@ -436,24 +581,37 @@ class SettingsViewModel @Inject constructor(
     fun resetPersonalization() {
         _customPrimaryColor.value = null
         _customBackgroundImageUri.value = null
+        _applyBackgroundToPlayer.value = false
         _backgroundImageOpacity.value = 0.35f
         _backgroundImageBlur.value = 0f
         _playerBackgroundType.value = "auto"
         _playerBackgroundColor.value = null
         _playerAlbumArtScale.value = 1.0f
 
-        try {
-            appFilesDir
-                ?.listFiles { _, name -> name.startsWith("custom_bg_") && name.endsWith(".jpg") }
-                ?.forEach { it.delete() }
-        } catch (_: Exception) {}
+        val dir = appFilesDir
+        if (dir != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    val activeName = _customBackgroundImageUri.value?.let { File(it).name }
+                    dir.listFiles { _, name ->
+                        name.startsWith("custom_bg_") && name.endsWith(".jpg") && name != activeName
+                    }?.forEach { it.delete() }
+                } catch (_: Exception) {}
+            }
+        }
 
         preferencesRepository.setCustomPrimaryColor(null)
         preferencesRepository.setCustomBackgroundImageUri(null)
+        preferencesRepository.setApplyBackgroundToPlayer(false)
         preferencesRepository.setBackgroundImageOpacity(0.35f)
         preferencesRepository.setBackgroundImageBlur(0f)
         preferencesRepository.setPlayerBackgroundType("auto")
         preferencesRepository.setPlayerBackgroundColor(null)
         preferencesRepository.setPlayerAlbumArtScale(1.0f)
+    }
+
+    private companion object {
+        const val MAX_APK_BYTES = 250L * 1024L * 1024L
+        const val MAX_BG_IMAGE_BYTES = 20L * 1024L * 1024L
     }
 }

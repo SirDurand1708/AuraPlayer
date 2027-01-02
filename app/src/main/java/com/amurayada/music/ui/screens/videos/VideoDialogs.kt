@@ -1,60 +1,32 @@
 package com.amurayada.music.ui.screens.videos
 
-import android.app.Activity
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items as lazyItems
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import com.amurayada.music.ui.viewmodel.VideoPlaylist
-import com.amurayada.music.ui.viewmodel.VideosViewModel
+import com.amurayada.music.R
 import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.model.SortOption
-import com.amurayada.music.utils.BulkMediaStandardizer
+import com.amurayada.music.ui.viewmodel.VideoPlaylist
+import com.amurayada.music.ui.viewmodel.VideosViewModel
 import com.amurayada.music.utils.StandardizeCandidate
-import kotlinx.coroutines.launch
-import java.io.File
-
-import com.amurayada.music.ui.theme.LocalAuraPalette
 
 @Composable
 internal fun VideoDialogsHost(
@@ -75,9 +47,15 @@ internal fun VideoDialogsHost(
     onPendingPlaylistInitialVideosChange: (List<String>) -> Unit,
     renameTargetPlaylist: com.amurayada.music.ui.viewmodel.VideoPlaylist?,
     onDismissRenamePlaylist: () -> Unit,
-    deleteTargetPlaylist: com.amurayada.music.ui.viewmodel.VideoPlaylist?,
+    deleteTargetPlaylist: VideoPlaylist?,
     onDismissDeletePlaylist: () -> Unit,
-    onClearOpenedPlaylistIfMatches: (String) -> Unit
+    onClearOpenedPlaylistIfMatches: (String) -> Unit,
+    confirmDeleteSingleVideo: DownloadItem? = null,
+    onDismissDeleteSingleVideo: () -> Unit = {},
+    onConfirmDeleteSingleVideo: (DownloadItem) -> Unit = {},
+    confirmDeleteBatchVideos: List<DownloadItem>? = null,
+    onDismissDeleteBatchVideos: () -> Unit = {},
+    onConfirmDeleteBatchVideos: (List<DownloadItem>) -> Unit = {}
 ) {
     val context = LocalContext.current
     if (showSortDialog) {
@@ -88,7 +66,7 @@ internal fun VideoDialogsHost(
             textContentColor = VideoTextPrimary,
             title = { Text("Ordenar videos por", fontWeight = FontWeight.Bold) },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     SortOptionRow("Más reciente (Fecha)", currentSort == SortOption.DATE_DESC) {
                         videosViewModel.setSortOption(SortOption.DATE_DESC)
                         onDismissSortDialog()
@@ -136,7 +114,10 @@ internal fun VideoDialogsHost(
             icon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = VideoNeonCyan) },
             title = { Text("Estandarizar videos", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         text = "Se encontraron ${candidates.size} videos para limpiar etiquetas (se omiten WhatsApp y cámara).",
                         style = MaterialTheme.typography.bodyMedium
@@ -215,7 +196,7 @@ internal fun VideoDialogsHost(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             videoPlaylists.forEach { pl ->
-                                val validCount = pl.videoIds.count { it in validRawIds }
+                                val validCount = pl.videoIds.asSequence().distinct().count { it in validRawIds }
                                 Surface(
                                     onClick = {
                                         videosViewModel.addVideosToPlaylist(pl.id, pendingIds)
@@ -254,7 +235,7 @@ internal fun VideoDialogsHost(
     }
 
     if (showCreatePlaylistDialog) {
-        var newName by remember { mutableStateOf("") }
+        var newName by rememberSaveable { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = {
                 onShowCreatePlaylistDialogChange(false)
@@ -270,6 +251,19 @@ internal fun VideoDialogsHost(
                     onValueChange = { newName = it },
                     label = { Text("Nombre de la carpeta/playlist") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (newName.isNotBlank()) {
+                                val created = videosViewModel.createVideoPlaylist(newName, pendingPlaylistInitialVideos)
+                                if (created != null) {
+                                    Toast.makeText(context, "Playlist \"${created.name}\" creada", Toast.LENGTH_SHORT).show()
+                                }
+                                onShowCreatePlaylistDialogChange(false)
+                                onPendingPlaylistInitialVideosChange(emptyList())
+                            }
+                        }
+                    ),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = VideoNeonCyan,
                         unfocusedBorderColor = VideoBorderSlate,
@@ -313,7 +307,7 @@ internal fun VideoDialogsHost(
     }
 
     renameTargetPlaylist?.let { target ->
-        var updatedName by remember(target.id) { mutableStateOf(target.name) }
+        var updatedName by rememberSaveable(target.id) { mutableStateOf(target.name) }
         AlertDialog(
             onDismissRequest = { onDismissRenamePlaylist() },
             containerColor = VideoTitaniumCard,
@@ -326,6 +320,15 @@ internal fun VideoDialogsHost(
                     onValueChange = { updatedName = it },
                     label = { Text("Nuevo nombre") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (updatedName.isNotBlank()) {
+                                videosViewModel.renameVideoPlaylist(target.id, updatedName)
+                                onDismissRenamePlaylist()
+                            }
+                        }
+                    ),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = VideoNeonCyan,
                         unfocusedBorderColor = VideoBorderSlate,
@@ -387,6 +390,60 @@ internal fun VideoDialogsHost(
                     colors = ButtonDefaults.textButtonColors(contentColor = VideoTextSecondary)
                 ) {
                     Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    confirmDeleteSingleVideo?.let { target ->
+        AlertDialog(
+            onDismissRequest = onDismissDeleteSingleVideo,
+            containerColor = VideoTitaniumCard,
+            titleContentColor = VideoTextPrimary,
+            textContentColor = VideoTextSecondary,
+            title = { Text(stringResource(R.string.videos_delete_confirm_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.videos_delete_confirm_single, target.title)) },
+            confirmButton = {
+                Button(
+                    onClick = { onConfirmDeleteSingleVideo(target) },
+                    colors = ButtonDefaults.buttonColors(containerColor = VideoDangerRed, contentColor = Color.White)
+                ) {
+                    Text(stringResource(R.string.videos_action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissDeleteSingleVideo,
+                    colors = ButtonDefaults.textButtonColors(contentColor = VideoTextSecondary)
+                ) {
+                    Text(stringResource(R.string.videos_action_cancel))
+                }
+            }
+        )
+    }
+
+    confirmDeleteBatchVideos?.let { batch ->
+        AlertDialog(
+            onDismissRequest = onDismissDeleteBatchVideos,
+            containerColor = VideoTitaniumCard,
+            titleContentColor = VideoTextPrimary,
+            textContentColor = VideoTextSecondary,
+            title = { Text(stringResource(R.string.videos_delete_confirm_batch_title, batch.size), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.videos_delete_confirm_batch_body, batch.size)) },
+            confirmButton = {
+                Button(
+                    onClick = { onConfirmDeleteBatchVideos(batch) },
+                    colors = ButtonDefaults.buttonColors(containerColor = VideoDangerRed, contentColor = Color.White)
+                ) {
+                    Text(stringResource(R.string.videos_action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissDeleteBatchVideos,
+                    colors = ButtonDefaults.textButtonColors(contentColor = VideoTextSecondary)
+                ) {
+                    Text(stringResource(R.string.videos_action_cancel))
                 }
             }
         )

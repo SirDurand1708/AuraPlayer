@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -94,30 +96,43 @@ internal fun LarkMusicDialogsHost(
     onDismissHiddenSongsDialog: () -> Unit
 ) {
     val context = LocalContext.current
+    val palette = com.amurayada.music.ui.theme.LocalAuraPalette.current
+    val dangerOnContainer = if (palette.isDark) Color(0xFF1A0505) else Color.White
 
     if (songsToDeleteBatch.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = onClearSongsToDeleteBatch,
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("¿Eliminar ${songsToDeleteBatch.size} canciones?", fontWeight = FontWeight.Bold) },
             text = { Text("Se eliminarán permanentemente los archivos seleccionados de tu dispositivo.") },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3333)),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = dangerOnContainer),
                     onClick = {
                         val batch = songsToDeleteBatch
                         onClearSongsToDeleteBatch()
-                        batch.forEach { song ->
-                            libraryViewModel.deleteSong(song, context) {}
+                        libraryViewModel.deleteSongsBatch(batch, context) { deletedList ->
+                            if (deletedList.isNotEmpty()) {
+                                val deletedIds = deletedList.mapTo(HashSet()) { it.id }
+                                playbackViewModel.removeSongsFromQueue(deletedIds)
+                                playlistViewModel.playlists.value.forEach { playlist ->
+                                    playlist.songIds.filter { it in deletedIds }.forEach { sid ->
+                                        playlistViewModel.removeSongFromPlaylist(playlist.id, sid)
+                                    }
+                                }
+                                Toast.makeText(context, "${deletedList.size} canciones eliminadas", Toast.LENGTH_SHORT).show()
+                            }
                         }
-                        Toast.makeText(context, "${batch.size} canciones eliminadas", Toast.LENGTH_SHORT).show()
                     }
                 ) {
-                    Text("Eliminar", color = Color.White)
+                    Text("Eliminar", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = onClearSongsToDeleteBatch) {
-                    Text("Cancelar")
+                    Text("Cancelar", color = palette.textSecondary)
                 }
             }
         )
@@ -127,9 +142,12 @@ internal fun LarkMusicDialogsHost(
     if (showSortDialog) {
         AlertDialog(
             onDismissRequest = onDismissSortDialog,
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Ordenar música por", fontWeight = FontWeight.Bold) },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     SongSort.entries.forEach { sort ->
                         Row(
                             modifier = Modifier
@@ -163,7 +181,7 @@ internal fun LarkMusicDialogsHost(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Ocultar audios cortos", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Filtra tonos y notas (< 15 s)", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                            Text("Filtra tonos y notas (< 15 s)", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                         }
                         Switch(
                             checked = libraryViewModel.filterShortAudio,
@@ -180,7 +198,7 @@ internal fun LarkMusicDialogsHost(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Ocultar llamadas y notas de voz", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Filtra grabaciones de llamadas y WhatsApp", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                            Text("Filtra grabaciones de llamadas y WhatsApp", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                         }
                         Switch(
                             checked = libraryViewModel.filterCallRecordings,
@@ -251,6 +269,9 @@ internal fun LarkMusicDialogsHost(
                 onClearCreatePlaylistParentId()
                 onNewPlaylistNameChange("")
             },
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = {
                 Text(
                     when {
@@ -261,7 +282,10 @@ internal fun LarkMusicDialogsHost(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     if (allowFolderOption) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
@@ -275,7 +299,7 @@ internal fun LarkMusicDialogsHost(
                                 Spacer(Modifier.width(8.dp))
                                 Column {
                                     Text("Playlist de canciones", fontWeight = FontWeight.SemiBold)
-                                    Text("Guarda canciones directamente", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                                    Text("Guarda canciones directamente", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                                 }
                             }
                             Row(
@@ -289,7 +313,7 @@ internal fun LarkMusicDialogsHost(
                                 Spacer(Modifier.width(8.dp))
                                 Column {
                                     Text("Carpeta de subplaylists", fontWeight = FontWeight.SemiBold)
-                                    Text("Ej: Rock → Queen, Soda Stereo…", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                                    Text("Ej: Rock → Queen, Soda Stereo…", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                                 }
                             }
                         }
@@ -354,6 +378,9 @@ internal fun LarkMusicDialogsHost(
     playlistToMove?.let { pl ->
         AlertDialog(
             onDismissRequest = onClearPlaylistToMove,
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Mover \"${pl.name}\"", fontWeight = FontWeight.Bold) },
             text = {
                 LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
@@ -383,7 +410,7 @@ internal fun LarkMusicDialogsHost(
                             Text(
                                 "Crea una carpeta de subplaylists primero para mover esta lista.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.Gray,
+                                color = palette.textSecondary,
                                 modifier = Modifier.padding(vertical = 8.dp)
                             )
                         }
@@ -424,6 +451,9 @@ internal fun LarkMusicDialogsHost(
     playlistToRename?.let { pl ->
         AlertDialog(
             onDismissRequest = onClearPlaylistToRename,
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Renombrar Playlist", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
@@ -463,6 +493,9 @@ internal fun LarkMusicDialogsHost(
         if (pl.isFolder && childCount > 0) {
             AlertDialog(
                 onDismissRequest = onClearPlaylistToDelete,
+                containerColor = palette.cardBg,
+                titleContentColor = palette.textPrimary,
+                textContentColor = palette.textSecondary,
                 title = { Text("¿Eliminar carpeta \"${pl.name}\"?", fontWeight = FontWeight.Bold) },
                 text = {
                     Text("Esta carpeta contiene $childCount ${if (childCount == 1) "subplaylist" else "subplaylists"}. ¿Qué deseas hacer con ellas? Tus canciones originales no se borrarán del teléfono.")
@@ -483,7 +516,7 @@ internal fun LarkMusicDialogsHost(
                             Text("Mover subplaylists a la raíz")
                         }
                         Button(
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3333)),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = dangerOnContainer),
                             onClick = {
                                 playlistViewModel.deleteFolder(pl.id, deleteChildren = true)
                                 onClearPlaylistToDelete()
@@ -491,7 +524,7 @@ internal fun LarkMusicDialogsHost(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Eliminar todo", color = Color.White)
+                            Text("Eliminar todo", fontWeight = FontWeight.Bold)
                         }
                         TextButton(
                             onClick = onClearPlaylistToDelete,
@@ -505,13 +538,16 @@ internal fun LarkMusicDialogsHost(
         } else {
             AlertDialog(
                 onDismissRequest = onClearPlaylistToDelete,
+                containerColor = palette.cardBg,
+                titleContentColor = palette.textPrimary,
+                textContentColor = palette.textSecondary,
                 title = { Text(if (pl.isFolder) "¿Eliminar carpeta?" else "¿Eliminar Playlist?", fontWeight = FontWeight.Bold) },
                 text = {
                     Text("¿Deseas eliminar \"${pl.name}\"? Las canciones originales no se borrarán de tu dispositivo.")
                 },
                 confirmButton = {
                     Button(
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3333)),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = dangerOnContainer),
                         onClick = {
                             val name = pl.name
                             playlistViewModel.deletePlaylist(pl.id)
@@ -519,7 +555,7 @@ internal fun LarkMusicDialogsHost(
                             Toast.makeText(context, if (pl.isFolder) "Carpeta \"$name\" eliminada" else "Playlist \"$name\" eliminada", Toast.LENGTH_SHORT).show()
                         }
                     ) {
-                        Text("Eliminar", color = Color.White)
+                        Text("Eliminar", fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
@@ -535,39 +571,36 @@ internal fun LarkMusicDialogsHost(
     songToDelete?.let { song ->
         AlertDialog(
             onDismissRequest = onClearSongToDelete,
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("¿Eliminar canción del dispositivo?", fontWeight = FontWeight.Bold) },
             text = {
                 Text("Se eliminará permanentemente \"${song.title}\" de la memoria de tu dispositivo. Esta acción no se puede deshacer.")
             },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3333)),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = dangerOnContainer),
                     onClick = {
                         val title = song.title
-                        if (playbackViewModel.currentSong?.id == song.id) {
-                            if (playbackViewModel.queue.size > 1) {
-                                playbackViewModel.skipToNext()
-                            } else {
-                                playbackViewModel.pause()
-                            }
-                        }
-                        playlistViewModel.playlists.value.forEach { playlist ->
-                            if (playlist.songIds.contains(song.id)) {
-                                playlistViewModel.removeSongFromPlaylist(playlist.id, song.id)
-                            }
-                        }
+                        onClearSongToDelete()
                         libraryViewModel.deleteSong(song, context) {
+                            playbackViewModel.removeFromQueue(song)
+                            playlistViewModel.playlists.value.forEach { playlist ->
+                                if (playlist.songIds.contains(song.id)) {
+                                    playlistViewModel.removeSongFromPlaylist(playlist.id, song.id)
+                                }
+                            }
                             Toast.makeText(context, "Canción eliminada: $title", Toast.LENGTH_SHORT).show()
                         }
-                        onClearSongToDelete()
                     }
                 ) {
-                    Text("Eliminar", color = Color.White)
+                    Text("Eliminar", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = onClearSongToDelete) {
-                    Text("Cancelar")
+                    Text("Cancelar", color = palette.textSecondary)
                 }
             }
         )
@@ -589,16 +622,22 @@ internal fun LarkMusicDialogsHost(
         }
         AlertDialog(
             onDismissRequest = onClearSongToEditTags,
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Editar etiquetas", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         AsyncImage(
-                            model = pickedArtUri ?: song.albumArtUri,
+                            model = pickedArtUri ?: com.amurayada.music.ui.utils.toArtModel(song),
                             contentDescription = "Portada de la canción",
                             modifier = Modifier
                                 .size(56.dp)
@@ -671,6 +710,7 @@ internal fun LarkMusicDialogsHost(
             },
             confirmButton = {
                 Button(
+                    enabled = editTitle.isNotBlank(),
                     onClick = {
                         val target = song
                         val chosenArt = pickedArtUri
@@ -705,16 +745,22 @@ internal fun LarkMusicDialogsHost(
         val sizeLabel = if (song.fileSize > 0L) com.amurayada.music.utils.StorageHelper.formatFileSize(song.fileSize) else "No disponible"
         AlertDialog(
             onDismissRequest = onClearSongForDetails,
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Detalles del archivo", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text("Título: ${song.title}", style = MaterialTheme.typography.bodySmall)
                     Text("Artista: ${song.artist}", style = MaterialTheme.typography.bodySmall)
                     Text("Álbum: ${song.album}", style = MaterialTheme.typography.bodySmall)
                     Text("Formato: $fmtLabel${song.mimeType?.let { " ($it)" } ?: ""}", style = MaterialTheme.typography.bodySmall)
                     Text("Duración: $durLabel", style = MaterialTheme.typography.bodySmall)
                     Text("Tamaño: $sizeLabel", style = MaterialTheme.typography.bodySmall)
-                    Text("Ubicación: ${song.path}", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                    Text("Ubicación: ${song.path}", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                 }
             },
             confirmButton = {
@@ -730,6 +776,9 @@ internal fun LarkMusicDialogsHost(
         val hiddenList = libraryViewModel.hiddenSongs
         AlertDialog(
             onDismissRequest = onDismissHiddenSongsDialog,
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Canciones ocultas (${hiddenList.size})", fontWeight = FontWeight.Bold) },
             text = {
                 if (hiddenList.isEmpty()) {
@@ -746,7 +795,7 @@ internal fun LarkMusicDialogsHost(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(hSong.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(hSong.artist, style = MaterialTheme.typography.labelSmall, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(hSong.artist, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 TextButton(onClick = { libraryViewModel.unhideSong(hSong.id) }) {
                                     Text("Restaurar")

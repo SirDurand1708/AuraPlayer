@@ -1,11 +1,12 @@
 package com.amurayada.music.ui.screens.downloads
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,11 +41,16 @@ fun YouTubePlaylistsSheet(
     onRetryPlaylists: () -> Unit,
     onReconnectSession: () -> Unit,
     onDownloadMissing: (List<String>) -> Unit,
+    onManageSession: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val palette = LocalAuraPalette.current
     val accent = palette.accent
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    BackHandler(enabled = tracksState !is DownloadViewModel.YtPlaylistTracksUiState.Idle) {
+        onBackToPlaylists()
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -56,6 +63,7 @@ fun YouTubePlaylistsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 280.dp, max = 560.dp)
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -69,7 +77,7 @@ fun YouTubePlaylistsSheet(
                 if (tracksState !is DownloadViewModel.YtPlaylistTracksUiState.Idle) {
                     IconButton(
                         onClick = onBackToPlaylists,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
@@ -119,6 +127,19 @@ fun YouTubePlaylistsSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                if (tracksState is DownloadViewModel.YtPlaylistTracksUiState.Idle) {
+                    IconButton(
+                        onClick = onManageSession,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ManageAccounts,
+                            contentDescription = "Gestionar sesión de YouTube",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
 
             HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
@@ -153,7 +174,14 @@ fun YouTubePlaylistsSheet(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(Icons.Rounded.ErrorOutline, null, tint = palette.textSecondary, modifier = Modifier.size(36.dp))
-                            Text(tracksState.message, color = palette.textSecondary, fontSize = 13.sp)
+                            Text(
+                                text = tracksState.message,
+                                color = palette.textSecondary,
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             TextButton(onClick = { onSelectPlaylist(tracksState.playlist) }) {
                                 Text("Reintentar", color = accent)
                             }
@@ -162,8 +190,9 @@ fun YouTubePlaylistsSheet(
                 }
 
                 is DownloadViewModel.YtPlaylistTracksUiState.Success -> {
-                    val missing = tracksState.tracks.filter { !it.alreadyDownloaded }
+                    val missing = remember(tracksState.tracks) { tracksState.tracks.filter { !it.alreadyDownloaded } }
                     val alreadyCount = tracksState.tracks.size - missing.size
+                    var lastDispatchMs by remember(tracksState.playlist.remoteId) { mutableLongStateOf(0L) }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -193,7 +222,7 @@ fun YouTubePlaylistsSheet(
                                 .weight(1f, fill = false),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(tracksState.tracks, key = { it.url }) { item ->
+                            itemsIndexed(tracksState.tracks, key = { idx, it -> "${it.url}_$idx" }) { _, item ->
                                 Surface(
                                     color = if (item.alreadyDownloaded) palette.accent.copy(alpha = 0.08f) else palette.cardBg,
                                     shape = RoundedCornerShape(12.dp),
@@ -237,9 +266,18 @@ fun YouTubePlaylistsSheet(
                         }
 
                         Button(
-                            onClick = { onDownloadMissing(missing.map { it.url }) },
+                            onClick = {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - lastDispatchMs >= 500L && missing.isNotEmpty()) {
+                                    lastDispatchMs = now
+                                    onDownloadMissing(missing.map { it.url })
+                                }
+                            },
                             enabled = missing.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(containerColor = accent),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = palette.onAccent
+                            ),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -299,7 +337,10 @@ fun YouTubePlaylistsSheet(
                                     )
                                     Button(
                                         onClick = onReconnectSession,
-                                        colors = ButtonDefaults.buttonColors(containerColor = accent)
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = accent,
+                                            contentColor = palette.onAccent
+                                        )
                                     ) {
                                         Text("Renovar sesión")
                                     }
@@ -339,7 +380,14 @@ fun YouTubePlaylistsSheet(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(Icons.Rounded.WifiOff, null, tint = palette.textSecondary, modifier = Modifier.size(36.dp))
-                                    Text(playlistsState.message, color = palette.textSecondary, fontSize = 13.sp)
+                                    Text(
+                                        text = playlistsState.message,
+                                        color = palette.textSecondary,
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     TextButton(onClick = onRetryPlaylists) {
                                         Text("Reintentar", color = accent)
                                     }
@@ -354,7 +402,10 @@ fun YouTubePlaylistsSheet(
                                     .weight(1f, fill = false),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(playlistsState.playlists, key = { it.remoteId ?: it.id.toString() }) { playlist ->
+                                itemsIndexed(
+                                    playlistsState.playlists,
+                                    key = { idx, it -> "${it.remoteId ?: it.id}_$idx" }
+                                ) { _, playlist ->
                                     Surface(
                                         color = palette.cardBg,
                                         shape = RoundedCornerShape(16.dp),

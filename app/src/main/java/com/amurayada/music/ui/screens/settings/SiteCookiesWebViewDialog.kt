@@ -336,6 +336,17 @@ fun SiteLoginWebViewDialog(
     var isSaving by remember { mutableStateOf(false) }
     var webViewCanGoBack by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var currentHost by remember { mutableStateOf(site.domains.firstOrNull().orEmpty()) }
+    var loadErrorMessage by remember { mutableStateOf<String?>(null) }
+    val allowedHosts = remember(site) {
+        (site.domains + listOf("accounts.google.com", "appleid.apple.com", "m.facebook.com", "www.facebook.com", "oauth.vk.com"))
+            .map { it.lowercase() }
+            .toSet()
+    }
+    fun isHostAllowed(host: String?): Boolean {
+        val h = host?.lowercase()?.trimEnd('.') ?: return false
+        return allowedHosts.any { d -> h == d || h.endsWith(".$d") }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -365,34 +376,28 @@ fun SiteLoginWebViewDialog(
                             }
                         },
                         title = {
-                            Text(
-                                text = site.displayName,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column {
+                                Text(
+                                    text = site.displayName,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (currentHost.isNotBlank()) {
+                                    Text(
+                                        text = "https://$currentHost",
+                                        fontSize = 11.sp,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         },
                         actions = {
                             Button(
                                 onClick = {
                                     if (isSaving) return@Button
-                                    val cm = CookieManager.getInstance()
-                                    cm.flush()
-                                    val cookiesByDomain = linkedMapOf<String, String>()
-                                    for (domain in site.domains) {
-                                        val cookie = cm.getCookie("https://$domain")
-                                        if (!cookie.isNullOrBlank()) {
-                                            cookiesByDomain[domain] = cookie
-                                        }
-                                    }
-                                    if (cookiesByDomain.isEmpty()) {
-                                        Toast.makeText(
-                                            context,
-                                            "Inicia sesión antes de guardar",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        return@Button
-                                    }
                                     val userAgent = try {
                                         webViewRef?.settings?.userAgentString
                                     } catch (_: Exception) {
@@ -400,16 +405,34 @@ fun SiteLoginWebViewDialog(
                                     }
                                     isSaving = true
                                     scope.launch {
-                                        val saved = withContext(Dispatchers.IO) {
-                                            SiteCookiesManager.saveSiteCookies(
+                                        val saveResult = withContext(Dispatchers.IO) {
+                                            val cm = CookieManager.getInstance()
+                                            try { cm.flush() } catch (_: Exception) {}
+                                            val cookiesByDomain = linkedMapOf<String, String>()
+                                            for (domain in site.domains) {
+                                                val cookie = cm.getCookie("https://$domain")
+                                                if (!cookie.isNullOrBlank()) {
+                                                    cookiesByDomain[domain] = cookie
+                                                }
+                                            }
+                                            if (cookiesByDomain.isEmpty() || !SiteCookiesManager.hasValidSessionCookies(site, cookiesByDomain)) {
+                                                return@withContext false
+                                            }
+                                            val ok = SiteCookiesManager.saveSiteCookies(
                                                 context = context,
                                                 siteId = site.id,
                                                 cookiesByDomain = cookiesByDomain,
                                                 userAgent = userAgent
                                             )
+                                            if (ok) {
+                                                // Purgar cookies del WebView global y WebStorage para no dejar sesión en SQLite plano
+                                                SiteCookiesManager.clearWebViewCookiesForSite(site, cookiesByDomain)
+                                                runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
+                                            }
+                                            ok
                                         }
                                         isSaving = false
-                                        if (saved) {
+                                        if (saveResult) {
                                             Toast.makeText(
                                                 context,
                                                 "Sesión de ${site.displayName} guardada",
@@ -419,7 +442,7 @@ fun SiteLoginWebViewDialog(
                                         } else {
                                             Toast.makeText(
                                                 context,
-                                                "Inicia sesión antes de guardar",
+                                                "Inicia sesión completa en ${site.displayName} antes de guardar",
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         }
@@ -456,10 +479,10 @@ fun SiteLoginWebViewDialog(
                     )
                     HorizontalDivider(color = palette.border)
                     Text(
-                        text = "Inicia sesión y luego pulsa Guardar sesión",
-                        color = palette.textSecondary,
+                        text = loadErrorMessage ?: "Inicia sesión y luego pulsa Guardar sesión",
+                        color = if (loadErrorMessage != null) palette.danger else palette.textSecondary,
                         fontSize = 12.sp,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -485,28 +508,73 @@ fun SiteLoginWebViewDialog(
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
+                            settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                            @Suppress("DEPRECATION")
+                            settings.saveFormData = false
 
                             val cm = CookieManager.getInstance()
                             cm.setAcceptCookie(true)
-                            cm.setAcceptThirdPartyCookies(this, true)
+                            cm.setAcceptThirdPartyCookies(this, false)
 
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(
                                     view: WebView?,
                                     request: WebResourceRequest?
                                 ): Boolean {
-                                    val scheme = request?.url?.scheme?.lowercase() ?: return true
-                                    return scheme != "http" && scheme != "https"
+                                    val target = request?.url ?: return true
+                                    val safeHost = com.amurayada.music.utils.SafeHttpUrlValidator.extractSafeHost(
+                                        target.toString(),
+                                        requireHttps = true
+                                    ) ?: return true
+                                    return !isHostAllowed(safeHost)
                                 }
 
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                     isLoading = true
+                                    loadErrorMessage = null
+                                    url?.let {
+                                        com.amurayada.music.utils.SafeHttpUrlValidator.extractSafeHost(it, requireHttps = true)?.let { h ->
+                                            currentHost = h
+                                        }
+                                    }
                                     webViewCanGoBack = view?.canGoBack() == true
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     isLoading = false
                                     webViewCanGoBack = view?.canGoBack() == true
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: android.webkit.WebResourceError?
+                                ) {
+                                    if (request?.isForMainFrame == true) {
+                                        isLoading = false
+                                        loadErrorMessage = "No se pudo cargar la página de inicio de sesión"
+                                    }
+                                }
+
+                                override fun onReceivedHttpError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    errorResponse: android.webkit.WebResourceResponse?
+                                ) {
+                                    if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
+                                        isLoading = false
+                                        loadErrorMessage = "Error HTTP ${errorResponse?.statusCode} al cargar ${site.displayName}"
+                                    }
+                                }
+
+                                override fun onReceivedSslError(
+                                    view: WebView?,
+                                    handler: android.webkit.SslErrorHandler?,
+                                    error: android.net.http.SslError?
+                                ) {
+                                    handler?.cancel()
+                                    isLoading = false
+                                    loadErrorMessage = "Certificado SSL no confiable; navegación bloqueada"
                                 }
 
                                 override fun doUpdateVisitedHistory(
@@ -526,7 +594,13 @@ fun SiteLoginWebViewDialog(
                     onRelease = { wv ->
                         try {
                             wv.stopLoading()
+                            wv.webViewClient = WebViewClient()
+                            wv.onPause()
+                            wv.clearHistory()
+                            wv.clearCache(true)
+                            runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
                             wv.loadUrl("about:blank")
+                            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
                             wv.removeAllViews()
                             wv.destroy()
                         } catch (e: Exception) {

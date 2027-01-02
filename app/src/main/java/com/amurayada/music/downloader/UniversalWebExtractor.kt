@@ -3,35 +3,41 @@ package com.amurayada.music.downloader
 import com.google.gson.JsonParser
 import com.amurayada.music.model.MediaFormat
 import com.amurayada.music.model.PlatformType
+import com.amurayada.music.utils.SafeHttpUrlValidator
 import com.amurayada.music.utils.UrlUtils
-import com.amurayada.music.data.newpipe.NewPipeDownloader
-import org.schabi.newpipe.extractor.NewPipe
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.stream.StreamExtractor
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.FormBody
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
-import java.util.regex.Matcher
+import java.util.Locale
 import java.util.regex.Pattern
 
 /**
  * Extractor web genérico (resolución de redirecciones, OpenGraph y streams progresivos HTML5).
  */
 internal object UniversalWebExtractor {
+    private val DIRECT_MEDIA_EXTS = listOf(".mp4", ".mp3", ".m4a", ".webm", ".wav", ".aac", ".flv", ".mov", ".ogg", ".m3u8")
+    private val ADULT_AGE_COOKIE_DOMAINS = arrayOf(
+        "xvideos.com", "xnxx.com", "pornhub.com", "spankbang.com", "redtube.com", "youporn.com", "xhamster.com"
+    )
+    private const val ADULT_AGE_COOKIES =
+        "age_verified=1; has_age_verified=1; accessAgeDisclaimerPH=1; platform=pc; consent=1; mature_content=1; over18=1; il=es"
+
+    private fun isDirectMediaUrl(url: String): Boolean {
+        val path = url.toHttpUrlOrNull()?.encodedPath?.lowercase(Locale.ROOT) ?: return false
+        return DIRECT_MEDIA_EXTS.any { path.endsWith(it) }
+    }
+
+    private fun requiresAdultAgeCookie(url: String): Boolean =
+        SafeHttpUrlValidator.hostMatches(url, *ADULT_AGE_COOKIE_DOMAINS)
+
     /**
      * Resuelve redirecciones para enlaces acortados (vm.tiktok.com, vt.tiktok.com, fb.watch, ig.me, t.co).
      */
     fun resolveRedirect(url: String): String {
-        val lower = url.lowercase()
-        val isShortener = lower.contains("vm.tiktok.com") || lower.contains("vt.tiktok.com") ||
-            lower.contains("fb.watch") || lower.contains("ig.me") || lower.contains("t.co/") ||
-            lower.contains("bit.ly/") || lower.contains("tinyurl.com/") || lower.contains("on.soundcloud.com")
+        val isShortener = SafeHttpUrlValidator.hostMatches(
+            url,
+            "vm.tiktok.com", "vt.tiktok.com", "fb.watch", "ig.me", "t.co",
+            "bit.ly", "tinyurl.com", "on.soundcloud.com"
+        )
         if (!isShortener) return url
         return try {
             val req = Request.Builder()
@@ -49,12 +55,11 @@ internal object UniversalWebExtractor {
 
     fun analyzeUniversal(url: String, platform: PlatformType): MediaPreview {
         val cleanUrl = url.trim()
-        val lower = cleanUrl.lowercase()
 
-        // 1. Enlace directo a archivo multimedia
-        val directExtensions = listOf(".mp4", ".mp3", ".m4a", ".webm", ".m3u8", ".wav", ".aac", ".flv", ".mov", ".ogg")
-        if (directExtensions.any { lower.contains(it) }) {
-            val fileName = cleanUrl.substringAfterLast("/").substringBefore("?").ifBlank { "Archivo Multimedia" }
+        // 1. Enlace directo a archivo multimedia (solo contra encodedPath)
+        if (isDirectMediaUrl(cleanUrl)) {
+            val fileName = cleanUrl.toHttpUrlOrNull()?.pathSegments?.lastOrNull()
+                ?.takeIf { it.isNotBlank() } ?: "Archivo Multimedia"
             return MediaPreview(
                 title = fileName,
                 author = "Enlace Directo",
@@ -64,16 +69,18 @@ internal object UniversalWebExtractor {
             )
         }
 
-        // 2. Rastreo profundo de la página con bypass para adultos (+18) y web players
+        // 2. Rastreo profundo de la página (cookies +18 solo en dominios adultos conocidos)
         try {
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(cleanUrl)
                 .header("User-Agent", MediaExtractor.DESKTOP_USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 .header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
-                .header("Cookie", "age_verified=1; has_age_verified=1; accessAgeDisclaimerPH=1; platform=pc; consent=1; mature_content=1; over18=1; il=es")
                 .header("Referer", cleanUrl)
-                .build()
+            if (requiresAdultAgeCookie(cleanUrl)) {
+                reqBuilder.header("Cookie", ADULT_AGE_COOKIES)
+            }
+            val req = reqBuilder.build()
 
             MediaExtractor.client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
@@ -157,12 +164,11 @@ internal object UniversalWebExtractor {
 
     fun extractUniversal(url: String, requestedFormat: MediaFormat): ExtractedMediaInfo {
         val cleanUrl = url.trim()
-        val lower = cleanUrl.lowercase()
 
-        // 1. Si la URL ya apunta directamente a un archivo de video/audio
-        val directExts = listOf(".mp4", ".mp3", ".m4a", ".webm", ".wav", ".aac", ".flv", ".mov", ".ogg", ".m3u8")
-        if (directExts.any { lower.contains(it) }) {
-            val fileName = cleanUrl.substringAfterLast("/").substringBefore("?").ifBlank { "Media_Download" }
+        // 1. Si la URL ya apunta directamente a un archivo de video/audio (solo contra encodedPath)
+        if (isDirectMediaUrl(cleanUrl) && SafeHttpUrlValidator.isSafeHttpUrl(cleanUrl, allowHttp = true)) {
+            val fileName = cleanUrl.toHttpUrlOrNull()?.pathSegments?.lastOrNull()
+                ?.takeIf { it.isNotBlank() } ?: "Media_Download"
             return ExtractedMediaInfo(
                 title = fileName,
                 directStreamUrl = cleanUrl,
@@ -171,16 +177,18 @@ internal object UniversalWebExtractor {
             )
         }
 
-        // 2. Rastreo profundo de HTML con cookies para adultos (+18) y emulando navegador de escritorio
+        // 2. Rastreo profundo de HTML (cookies +18 solo en dominios adultos conocidos)
         try {
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(cleanUrl)
                 .header("User-Agent", MediaExtractor.DESKTOP_USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,video/*,*/*;q=0.8")
                 .header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
-                .header("Cookie", "age_verified=1; has_age_verified=1; accessAgeDisclaimerPH=1; platform=pc; consent=1; mature_content=1; over18=1; il=es")
                 .header("Referer", cleanUrl)
-                .build()
+            if (requiresAdultAgeCookie(cleanUrl)) {
+                reqBuilder.header("Cookie", ADULT_AGE_COOKIES)
+            }
+            val req = reqBuilder.build()
 
             MediaExtractor.client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
@@ -257,9 +265,11 @@ internal object UniversalWebExtractor {
                         }
                     }
 
-                    // Si se encontró un flujo directo
-                    if (!streamUrl.isNullOrBlank()) {
-                        val cleanFinalStream = MediaExtractorHelpers.cleanStreamUrl(streamUrl)
+                    // Si se encontró un flujo directo válido (nunca file://, content://, javascript: ni IPs privadas)
+                    val cleanFinalStream = streamUrl
+                        ?.let { MediaExtractorHelpers.cleanStreamUrl(it) }
+                        ?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = true) }
+                    if (!cleanFinalStream.isNullOrBlank()) {
 
                         // Título
                         var title: String? = null
@@ -298,32 +308,37 @@ internal object UniversalWebExtractor {
                             "Web"
                         }
 
+                        val headers = buildMap {
+                            put("User-Agent", MediaExtractor.DESKTOP_USER_AGENT)
+                            put("Referer", cleanUrl)
+                            if (requiresAdultAgeCookie(cleanUrl)) {
+                                put("Cookie", "age_verified=1; platform=pc")
+                            }
+                        }
                         return ExtractedMediaInfo(
                             title = cleanTitle,
                             directStreamUrl = cleanFinalStream,
                             format = requestedFormat,
                             author = domain,
-                            thumbnailUrl = thumbUrl?.let { MediaExtractorHelpers.cleanStreamUrl(it) } ?: "",
-                            requestHeaders = mapOf(
-                                "User-Agent" to MediaExtractor.DESKTOP_USER_AGENT,
-                                "Referer" to cleanUrl,
-                                "Cookie" to "age_verified=1; platform=pc"
-                            )
+                            thumbnailUrl = thumbUrl?.let { MediaExtractorHelpers.cleanStreamUrl(it) }
+                                ?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) } ?: "",
+                            requestHeaders = headers
                         )
                     }
                 }
             }
         } catch (_: Exception) {}
 
-        // Fallback OpenGraph
+        // Fallback OpenGraph — solo si existe un og:video válido (nunca devolver la página HTML como stream)
         val og = parseOpenGraph(cleanUrl)
+        val stream = og["video"]?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = true) }
+            ?: throw Exception("No se encontró ningún stream multimedia válido en esta página")
         val defaultName = og["title"] ?: cleanUrl.substringAfterLast("/").substringBefore("?").ifBlank { "Media_Download" }
-        val stream = og["video"] ?: cleanUrl
         return ExtractedMediaInfo(
             title = defaultName,
             directStreamUrl = stream,
             format = requestedFormat,
-            thumbnailUrl = og["image"] ?: "",
+            thumbnailUrl = og["image"]?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) } ?: "",
             requestHeaders = mapOf(
                 "User-Agent" to MediaExtractor.DESKTOP_USER_AGENT,
                 "Referer" to cleanUrl
@@ -348,11 +363,21 @@ internal object UniversalWebExtractor {
 
                     // Regex para og:video
                     val videoMatcher = Pattern.compile("<meta\\s+(?:property|name)=[\"']og:video[\"']\\s+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html)
-                    if (videoMatcher.find()) videoMatcher.group(1)?.let { result["video"] = it.replace("&amp;", "&") }
+                    if (videoMatcher.find()) {
+                        videoMatcher.group(1)
+                            ?.let { MediaExtractorHelpers.cleanStreamUrl(it) }
+                            ?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = true) }
+                            ?.let { result["video"] = it }
+                    }
 
                     // Regex para og:image
                     val imageMatcher = Pattern.compile("<meta\\s+(?:property|name)=[\"']og:image[\"']\\s+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html)
-                    if (imageMatcher.find()) imageMatcher.group(1)?.let { result["image"] = it.replace("&amp;", "&") }
+                    if (imageMatcher.find()) {
+                        imageMatcher.group(1)
+                            ?.let { MediaExtractorHelpers.cleanStreamUrl(it) }
+                            ?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) }
+                            ?.let { result["image"] = it }
+                    }
 
                     // Regex para og:title
                     val titleMatcher = Pattern.compile("<meta\\s+(?:property|name)=[\"']og:title[\"']\\s+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html)

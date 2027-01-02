@@ -74,6 +74,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +103,8 @@ internal fun SongsListContent(
     currentSong: Song?,
     isPlaying: Boolean,
     currentSort: SongSort = SongSort.RECENT,
+    searchQuery: String = "",
+    onClearSearch: () -> Unit = {},
     isGridView: Boolean = false,
     onToggleGridView: () -> Unit = {},
     lrcKeys: Set<String> = emptySet(),
@@ -204,11 +208,20 @@ internal fun SongsListContent(
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "No se encontraron canciones locales",
+                        text = if (searchQuery.isNotBlank()) {
+                            "Sin resultados para \"${searchQuery.trim()}\""
+                        } else {
+                            "No se encontraron canciones locales"
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color.Gray
                     )
-                    if (hiddenSongsCount > 0) {
+                    if (searchQuery.isNotBlank()) {
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(onClick = onClearSearch) {
+                            Text("Limpiar búsqueda", color = MusicAccent)
+                        }
+                    } else if (hiddenSongsCount > 0) {
                         Spacer(Modifier.height(12.dp))
                         TextButton(onClick = onShowHiddenSongs) {
                             Text("Ver canciones ocultas ($hiddenSongsCount)", color = MusicAccent)
@@ -220,11 +233,19 @@ internal fun SongsListContent(
         return
     }
 
-    val selectedIds = remember { mutableStateListOf<Long>() }
+    var selectedIds by rememberSaveable(
+        stateSaver = listSaver(
+            save = { it.toList() },
+            restore = { it.toSet() }
+        )
+    ) { mutableStateOf(emptySet<Long>()) }
     LaunchedEffect(songs) {
         if (selectedIds.isNotEmpty()) {
             val validIds = songs.mapTo(HashSet()) { it.id }
-            selectedIds.removeAll { it !in validIds }
+            val pruned = selectedIds.intersect(validIds)
+            if (pruned.size != selectedIds.size) {
+                selectedIds = pruned
+            }
         }
     }
     val inSelectionMode = selectedIds.isNotEmpty()
@@ -239,13 +260,13 @@ internal fun SongsListContent(
     val showScrollToTop by remember(isGridView) {
         derivedStateOf { listState.firstVisibleItemIndex > if (isGridView) 4 else 12 }
     }
-    val showAlphabetIndex = (currentSort == SongSort.NAME_ASC || currentSort == SongSort.NAME_DESC) && songs.size > 30
+    val showAlphabetIndex = (currentSort == SongSort.NAME_ASC || currentSort == SongSort.NAME_DESC || currentSort == SongSort.ARTIST_ASC) && songs.size > 30
     val currentSongIndex = remember(songs, currentSong?.id) {
         if (currentSong == null) -1 else songs.indexOfFirst { it.id == currentSong.id }
     }
 
     BackHandler(enabled = inSelectionMode) {
-        selectedIds.clear()
+        selectedIds = emptySet()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -269,8 +290,8 @@ internal fun SongsListContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
-                        onClick = { selectedIds.clear() },
-                        modifier = Modifier.size(40.dp)
+                        onClick = { selectedIds = emptySet() },
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = "Cancelar selección", tint = MusicTextPrimary, modifier = Modifier.size(18.dp))
                     }
@@ -284,14 +305,13 @@ internal fun SongsListContent(
                     Spacer(Modifier.weight(1f))
                     IconButton(
                         onClick = {
-                            if (allSelected) {
-                                selectedIds.clear()
+                            selectedIds = if (allSelected) {
+                                emptySet()
                             } else {
-                                selectedIds.clear()
-                                selectedIds.addAll(songs.map { it.id })
+                                songs.mapTo(HashSet()) { it.id }
                             }
                         },
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
@@ -302,43 +322,42 @@ internal fun SongsListContent(
                     }
                     IconButton(
                         onClick = {
-                            val batch = songs.filter { selectedIds.contains(it.id) }
+                            val batch = songs.filter { it.id in selectedIds }
                             onAddMultipleToPlaylist(batch)
-                            selectedIds.clear()
+                            selectedIds = emptySet()
                         },
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(Icons.Rounded.PlaylistAdd, contentDescription = "Añadir a playlist", tint = MusicTextPrimary, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = {
-                            val batch = songs.filter { selectedIds.contains(it.id) }
+                            val batch = songs.filter { it.id in selectedIds }
                             onAddMultipleToQueue(batch)
-                            selectedIds.clear()
+                            selectedIds = emptySet()
                         },
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(Icons.Rounded.QueueMusic, contentDescription = "Añadir a la cola", tint = MusicTextPrimary, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = {
-                            val batch = songs.filter { selectedIds.contains(it.id) }
+                            val batch = songs.filter { it.id in selectedIds }
                             onHideMultiple(batch)
-                            selectedIds.clear()
+                            selectedIds = emptySet()
                         },
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(Icons.Rounded.VisibilityOff, contentDescription = "Ocultar", tint = MusicTextPrimary, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = {
-                            val batch = songs.filter { selectedIds.contains(it.id) }
+                            val batch = songs.filter { it.id in selectedIds }
                             onDeleteMultiple(batch)
-                            selectedIds.clear()
                         },
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Eliminar", tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Delete, contentDescription = "Eliminar", tint = LocalAuraPalette.current.danger, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -382,12 +401,19 @@ internal fun SongsListContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (hiddenSongsCount > 0) {
-                                    Text(
-                                        text = "Ocultas ($hiddenSongsCount)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MusicAccent,
-                                        modifier = Modifier.clickable { onShowHiddenSongs() }
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = 40.dp)
+                                            .clickable { onShowHiddenSongs() }
+                                            .padding(horizontal = 4.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        Text(
+                                            text = "Ocultas ($hiddenSongsCount)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MusicAccent
+                                        )
+                                    }
                                 }
                             }
 
@@ -401,7 +427,7 @@ internal fun SongsListContent(
                                         color = MusicCardBg,
                                         shape = RoundedCornerShape(12.dp),
                                         border = BorderStroke(1.dp, MusicBorder),
-                                        modifier = Modifier.heightIn(min = 34.dp)
+                                        modifier = Modifier.heightIn(min = 40.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -422,7 +448,7 @@ internal fun SongsListContent(
                                     color = MusicCardBg,
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, MusicBorder),
-                                    modifier = Modifier.heightIn(min = 34.dp)
+                                    modifier = Modifier.heightIn(min = 40.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -451,7 +477,7 @@ internal fun SongsListContent(
                                     color = MusicCardBg,
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, MusicBorder),
-                                    modifier = Modifier.heightIn(min = 34.dp)
+                                    modifier = Modifier.heightIn(min = 40.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -480,7 +506,7 @@ internal fun SongsListContent(
                                     color = if (isGridView) MusicAccent.copy(alpha = 0.16f) else MusicCardBg,
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, if (isGridView) MusicAccent else MusicBorder),
-                                    modifier = Modifier.heightIn(min = 34.dp)
+                                    modifier = Modifier.heightIn(min = 40.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -522,13 +548,13 @@ internal fun SongsListContent(
                                             isSelected = isSelected,
                                             onClick = {
                                                 if (inSelectionMode) {
-                                                    if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                                    selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
                                                 } else {
                                                     onSongClick(song)
                                                 }
                                             },
                                             onLongClick = {
-                                                if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                                selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
                                             },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -553,13 +579,13 @@ internal fun SongsListContent(
                                 showAlphabetPadding = false,
                                 onClick = {
                                     if (inSelectionMode) {
-                                        if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                        selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
                                     } else {
                                         onSongClick(song)
                                     }
                                 },
                                 onLongClick = {
-                                    if (isSelected) selectedIds.remove(song.id) else selectedIds.add(song.id)
+                                    selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
                                 },
                                 onPlayNext = { onPlayNext(song) },
                                 onAddToQueue = { onAddToQueue(song) },
@@ -585,8 +611,8 @@ internal fun SongsListContent(
                         if (song == null) {
                             null
                         } else if (showAlphabetIndex) {
-                            val first = song.title.trimStart().firstOrNull()?.uppercaseChar()
-                            if (first != null && first in 'A'..'Z') first.toString() else "#"
+                            val labelSource = if (currentSort == SongSort.ARTIST_ASC) song.artist else song.title
+                            normalizeSortInitial(labelSource)
                         } else {
                             "#${songIdx + 1}"
                         }

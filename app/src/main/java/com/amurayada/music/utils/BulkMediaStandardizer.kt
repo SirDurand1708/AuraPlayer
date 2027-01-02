@@ -25,7 +25,8 @@ data class StandardizeCandidate(
 data class StandardizeExecutionResult(
     val renamedCount: Int,
     val failedCount: Int,
-    val pendingPermissionChunks: List<List<StandardizeCandidate>>
+    val pendingPermissionChunks: List<List<StandardizeCandidate>>,
+    val renamedCandidates: List<StandardizeCandidate> = emptyList()
 )
 
 object BulkMediaStandardizer {
@@ -166,6 +167,7 @@ object BulkMediaStandardizer {
     ): StandardizeExecutionResult = withContext(Dispatchers.IO) {
         var renamedCount = 0
         var failedCount = 0
+        val renamedCandidates = mutableListOf<StandardizeCandidate>()
         val needsPermission = mutableListOf<StandardizeCandidate>()
         val total = candidates.size
 
@@ -211,6 +213,7 @@ object BulkMediaStandardizer {
 
             if (updated) {
                 renamedCount++
+                renamedCandidates.add(candidate)
                 val newPath = parentDir?.let { File(it, newDisplayName).absolutePath }
                 if (!newPath.isNullOrBlank()) {
                     try {
@@ -241,7 +244,8 @@ object BulkMediaStandardizer {
         StandardizeExecutionResult(
             renamedCount = renamedCount,
             failedCount = failedCount,
-            pendingPermissionChunks = chunks
+            pendingPermissionChunks = chunks,
+            renamedCandidates = renamedCandidates
         )
     }
 
@@ -263,7 +267,7 @@ object BulkMediaStandardizer {
 
     private fun renameCompanionFilesSafely(parentDir: File?, oldBase: String, newBase: String) {
         if (parentDir == null) return
-        listOf("lrc", "jpg", "png").forEach { ext ->
+        listOf("lrc", "jpg", "png", "srt", "vtt").forEach { ext ->
             try {
                 val src = File(parentDir, "$oldBase.$ext")
                 if (src.exists()) {

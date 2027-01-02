@@ -13,7 +13,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -408,8 +410,12 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                 label = "cta_scale"
             )
 
+            var lastCtaClickMs by remember { mutableLongStateOf(0L) }
             Button(
                 onClick = {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastCtaClickMs < 500L) return@Button
+                    lastCtaClickMs = now
                     if (batchUrls.size > 1) {
                         onBeforeStartDownload {
                             downloadViewModel.enqueueBatch(batchUrls, selectedFormat) {
@@ -417,11 +423,14 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
                             }
                         }
                     } else {
-                        val targetUrl = mediaPreview?.originalUrl?.takeIf { it.isNotBlank() } ?: urlInput
+                        val rawTarget = mediaPreview?.originalUrl?.takeIf { it.isNotBlank() } ?: urlInput
+                        val targetUrl = UrlUtils.extractUrlFromText(rawTarget)?.trim() ?: rawTarget.trim()
                         if (targetUrl.isBlank()) {
                             Toast.makeText(context, "Por favor pega un enlace multimedia", Toast.LENGTH_SHORT).show()
                         } else if (UrlUtils.isDirectPlaylistUrl(targetUrl)) {
                             downloadViewModel.analyzeUrl(targetUrl, forcePlaylist = true)
+                        } else if (mediaPreview == null && UrlUtils.isHybridPlaylistUrl(targetUrl)) {
+                            downloadViewModel.hybridPlaylistPromptUrl.value = targetUrl
                         } else {
                             onBeforeStartDownload {
                                 downloadViewModel.startUniversalDownload(targetUrl, selectedFormat) {
@@ -533,14 +542,6 @@ internal fun LazyListScope.newDownloadPreviewAndControls(
     }
 }
 
-private fun Song.isVideoDownload(): Boolean =
-    mimeType?.startsWith("video/") == true ||
-        album.contains("Video", ignoreCase = true) ||
-        path.contains("/video/", ignoreCase = true) ||
-        path.endsWith(".mp4", ignoreCase = true) ||
-        path.endsWith(".mkv", ignoreCase = true) ||
-        path.endsWith(".webm", ignoreCase = true)
-
 private fun Song.toCompletedDownloadItem(isVideo: Boolean): DownloadItem =
     DownloadItem(
         id = id.toString(),
@@ -572,6 +573,8 @@ internal fun LazyListScope.completedDownloadsTab(
     onCompletedSearchQueryChange: (String) -> Unit,
     onBeforeStartDownload: (() -> Unit) -> Unit = { it() },
     onShowErrorReport: (UniversalDownloadState) -> Unit = {},
+    onRequestCancelAll: () -> Unit = { downloadViewModel.cancelAllDownloads() },
+    onRequestClearHistory: () -> Unit = { downloadViewModel.clearCompletedHistory() },
     onPlayMedia: (DownloadItem) -> Unit
 ) {
     if (activeDownloadList.isNotEmpty() || pausedDownloadList.isNotEmpty() || failedDownloadList.isNotEmpty()) {
@@ -587,11 +590,11 @@ internal fun LazyListScope.completedDownloadsTab(
                         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = accentColor)
                     ) {
-                        Text("Reanudar / Reintentar todas", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Reanudar todas", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 OutlinedButton(
-                    onClick = { downloadViewModel.cancelAllDownloads() },
+                    onClick = onRequestCancelAll,
                     modifier = Modifier.weight(1f),
                     border = BorderStroke(1.dp, palette.danger.copy(alpha = 0.5f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.danger)
@@ -658,17 +661,22 @@ internal fun LazyListScope.completedDownloadsTab(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    var lastResumeClickMs by remember(state.processId) { mutableLongStateOf(0L) }
                     TextButton(
                         onClick = {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastResumeClickMs < 500L) return@TextButton
+                            lastResumeClickMs = now
                             onBeforeStartDownload {
-                                downloadViewModel.cancelOmniDownload(state.processId)
                                 downloadViewModel.startUniversalDownload(
                                     url = state.url,
                                     format = state.format,
                                     forceDuplicate = true,
                                     useExplicitClipRange = true,
                                     explicitClipRange = state.clipRange
-                                )
+                                ) {
+                                    downloadViewModel.cancelOmniDownload(state.processId)
+                                }
                             }
                         },
                         modifier = Modifier.heightIn(min = 40.dp)
@@ -744,16 +752,22 @@ internal fun LazyListScope.completedDownloadsTab(
                             Text("Ver error", color = palette.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                         Spacer(Modifier.width(4.dp))
+                        var lastRetryClickMs by remember(state.processId) { mutableLongStateOf(0L) }
                         TextButton(
                             onClick = {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - lastRetryClickMs < 500L) return@TextButton
+                                lastRetryClickMs = now
                                 onBeforeStartDownload {
-                                    downloadViewModel.cancelOmniDownload(state.processId)
                                     downloadViewModel.startUniversalDownload(
                                         url = state.url,
                                         format = state.format,
+                                        forceDuplicate = true,
                                         useExplicitClipRange = true,
                                         explicitClipRange = state.clipRange
-                                    )
+                                    ) {
+                                        downloadViewModel.cancelOmniDownload(state.processId)
+                                    }
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -785,14 +799,11 @@ internal fun LazyListScope.completedDownloadsTab(
                 )
                 if (downloadedSongs.isNotEmpty()) {
                     TextButton(
-                        onClick = {
-                            downloadViewModel.clearCompletedHistory()
-                            Toast.makeText(context, "Historial limpiado (los archivos siguen en tu dispositivo)", Toast.LENGTH_SHORT).show()
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(28.dp)
+                        onClick = onRequestClearHistory,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 40.dp)
                     ) {
-                        Text("Limpiar", fontSize = 11.sp, color = palette.textSecondary)
+                        Text("Limpiar", fontSize = 12.sp, color = palette.textSecondary)
                     }
                 }
             }
@@ -880,7 +891,7 @@ internal fun LazyListScope.completedDownloadsTab(
         }
     } else {
         items(filteredCompletedSongs, key = { it.id }) { song ->
-            val isVideoSong = song.isVideoDownload()
+            val isVideoSong = isDownloadedVideoSong(song)
 
             CompletedDownloadSongCard(
                 song = song,

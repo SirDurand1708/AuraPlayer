@@ -5,6 +5,7 @@ import android.media.MediaCodecList
 import android.os.Build
 import com.amurayada.music.data.auth.YouTubeAuthManager
 import com.amurayada.music.model.MediaFormat
+import com.amurayada.music.utils.SafeHttpUrlValidator
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 
@@ -80,7 +81,11 @@ internal object YtDlpRequestBuilder {
         embedSubtitles: Boolean = true,
         multiSiteCookiesFile: File? = null,
         webViewUserAgent: String? = null
-    ): YoutubeDLRequest = YoutubeDLRequest(cleanUrl).apply {
+    ): YoutubeDLRequest {
+        require(SafeHttpUrlValidator.isSafeHttpUrl(cleanUrl, allowHttp = true)) {
+            "URL no válida o insegura para yt-dlp"
+        }
+        return YoutubeDLRequest(cleanUrl).apply {
         val hasValidClip = clipRange != null && clipRange.isValid()
         val shouldDownloadSubs = !format.isAudio && downloadSubtitles
         val extractorArgs = if (shouldDownloadSubs) {
@@ -132,7 +137,7 @@ internal object YtDlpRequestBuilder {
 
         if (multiSiteCookiesFile != null && multiSiteCookiesFile.exists() && multiSiteCookiesFile.length() > 0L) {
             addOption("--cookies", multiSiteCookiesFile.absolutePath)
-            val ua = webViewUserAgent?.trim()
+            val ua = webViewUserAgent?.let { SafeHttpUrlValidator.sanitizeHeaderValue(it) }
             if (!ua.isNullOrEmpty()) {
                 addOption("--add-header", "User-Agent:$ua")
             }
@@ -199,6 +204,7 @@ internal object YtDlpRequestBuilder {
             }
         }
     }
+    }
 
     fun cleanupOrphanCacheDirs(cacheDir: File, activeIds: Set<String>) {
         try {
@@ -220,18 +226,26 @@ internal object YtDlpRequestBuilder {
     fun findDownloadedFile(dir: File): File? {
         return dir.listFiles()
             ?.filter { file ->
+                val lower = file.name.lowercase()
                 file.isFile &&
-                    file.name != "cookies.txt" &&
-                    file.name != "site_cookies.txt" &&
-                    !file.name.endsWith(".part", ignoreCase = true) &&
-                    !file.name.endsWith(".ytdl", ignoreCase = true) &&
-                    !file.name.endsWith(".webp", ignoreCase = true) &&
-                    !file.name.endsWith(".jpg", ignoreCase = true) &&
-                    !file.name.endsWith(".png", ignoreCase = true) &&
-                    !file.name.endsWith(".vtt", ignoreCase = true) &&
-                    !file.name.endsWith(".srt", ignoreCase = true) &&
-                    !file.name.endsWith(".ass", ignoreCase = true) &&
-                    !file.name.endsWith(".ttml", ignoreCase = true) &&
+                    lower != "cookies.txt" &&
+                    lower != "site_cookies.txt" &&
+                    !lower.startsWith("sc_") &&
+                    !lower.endsWith(".part") &&
+                    !lower.endsWith(".aria2") &&
+                    !lower.endsWith(".ytdl") &&
+                    !lower.endsWith(".webp") &&
+                    !lower.endsWith(".jpg") &&
+                    !lower.endsWith(".png") &&
+                    !lower.endsWith(".vtt") &&
+                    !lower.endsWith(".srt") &&
+                    !lower.endsWith(".ass") &&
+                    !lower.endsWith(".ttml") &&
+                    !lower.endsWith(".srv1") &&
+                    !lower.endsWith(".srv2") &&
+                    !lower.endsWith(".srv3") &&
+                    !lower.endsWith(".json3") &&
+                    !lower.endsWith(".lrc") &&
                     file.length() > 0L
             }
             ?.maxByOrNull { it.length() }
@@ -243,22 +257,30 @@ internal object YtDlpRequestBuilder {
                 ?.takeIf { it.isNotBlank() }
                 ?: return null
             if (!targetDir.exists()) targetDir.mkdirs()
-            val cookieFile = File(targetDir, "cookies.txt")
             val sb = StringBuilder("# Netscape HTTP Cookie File\n")
             val exp = (System.currentTimeMillis() / 1000L) + 31536000L
-            val sanitize: (String) -> String = { raw ->
-                raw.replace("\r", "").replace("\n", "").replace("\t", "").trim()
-            }
+            var validCount = 0
             for (pair in cookieStr.split(";")) {
                 val trimmed = pair.trim()
                 val eq = trimmed.indexOf('=')
                 if (eq <= 0) continue
-                val name = sanitize(trimmed.substring(0, eq))
-                val value = sanitize(trimmed.substring(eq + 1))
-                if (name.isNotEmpty()) {
+                val name = SafeHttpUrlValidator.sanitizeHeaderValue(trimmed.substring(0, eq))
+                val value = SafeHttpUrlValidator.sanitizeHeaderValue(trimmed.substring(eq + 1))
+                if (name.isNotEmpty() && value.isNotEmpty()) {
                     sb.append(".youtube.com\tTRUE\t/\tTRUE\t$exp\t$name\t$value\n")
+                    validCount++
                 }
             }
+            if (validCount == 0) return null
+            val cookieFile = File(targetDir, "cookies.txt")
+            if (!cookieFile.exists()) {
+                cookieFile.createNewFile()
+            }
+            cookieFile.setReadable(false, false)
+            cookieFile.setWritable(false, false)
+            cookieFile.setExecutable(false, false)
+            cookieFile.setReadable(true, true)
+            cookieFile.setWritable(true, true)
             cookieFile.writeText(sb.toString())
             cookieFile
         } catch (_: Exception) {

@@ -1,9 +1,17 @@
 package com.amurayada.music.data.database
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "downloads")
+@Entity(
+    tableName = "downloads",
+    indices = [
+        Index(value = ["downloadedAt"]),
+        Index(value = ["isVideo"]),
+        Index(value = ["localPath"])
+    ]
+)
 data class DownloadEntity(
     @PrimaryKey
     val songId: Long,

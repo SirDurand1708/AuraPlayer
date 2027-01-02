@@ -16,6 +16,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+internal fun formatMediaDuration(durationMs: Long): String {
+    if (durationMs <= 0L) return ""
+    val totalSec = durationMs / 1000L
+    val hours = totalSec / 3600L
+    val minutes = (totalSec % 3600L) / 60L
+    val seconds = totalSec % 60L
+    return if (hours > 0L) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
+
 object LocalMediaScanner {
     private const val TAG = "LocalMediaScanner"
 
@@ -83,10 +96,7 @@ object LocalMediaScanner {
                     val cleanArtist = if (artist == "<unknown>" || artist.isBlank()) "Desconocido" else artist
                     val isM4a = path.endsWith(".m4a", ignoreCase = true)
                     val format = if (isM4a) MediaFormat.M4A else MediaFormat.MP3_320
-                    val durFormatted = if (duration > 0) {
-                        val sec = duration / 1000
-                        String.format("%02d:%02d", sec / 60, sec % 60)
-                    } else ""
+                    val durFormatted = formatMediaDuration(duration)
 
                     val downloadItem = DownloadItem(
                         id = "local_audio_$id",
@@ -179,15 +189,20 @@ object LocalMediaScanner {
                     }
                     seenPaths.add(path)
 
-                    val format = if (resolution.contains("1080") || resolution.contains("1920")) {
+                    val format = if (
+                        resolution.contains("1080") ||
+                        resolution.contains("1920") ||
+                        resolution.contains("1440") ||
+                        resolution.contains("2160") ||
+                        resolution.contains("3840")
+                    ) {
                         MediaFormat.MP4_1080
                     } else {
                         MediaFormat.MP4_720
                     }
 
                     val durFormatted = if (durMs > 0) {
-                        val totalSec = durMs / 1000
-                        String.format("%02d:%02d", totalSec / 60, totalSec % 60)
+                        formatMediaDuration(durMs)
                     } else if (format == MediaFormat.MP4_1080) {
                         "1080p"
                     } else {
@@ -228,6 +243,7 @@ object LocalMediaScanner {
                 StorageHelper.getCustomStoragePath(context)?.let { File(it, "Movies") }
             )
 
+            val omniItems = mutableListOf<DownloadItem>()
             for (folder in omniFolders) {
                 if (folder.exists() && folder.isDirectory) {
                     val videoFiles = folder.listFiles { file ->
@@ -243,8 +259,9 @@ object LocalMediaScanner {
                             val is1080 = file.name.contains("1080", ignoreCase = true)
                             val format = if (is1080) MediaFormat.MP4_1080 else MediaFormat.MP4_720
                             val cleanTitle = FilenameStandardizer.standardizeTitle(file.nameWithoutExtension)
+                            val canonicalKey = file.absolutePath.lowercase(java.util.Locale.ROOT)
                             val item = DownloadItem(
-                                id = "omnivault_video_${file.name.hashCode()}",
+                                id = "omnivault_video_${canonicalKey.hashCode()}",
                                 url = file.absolutePath,
                                 title = cleanTitle,
                                 format = format,
@@ -260,10 +277,13 @@ object LocalMediaScanner {
                                 artist = "OmniVault",
                                 timestamp = file.lastModified()
                             )
-                            items.add(0, item) // Mostrar al inicio por ser descarga reciente
+                            omniItems.add(item)
                         }
                     }
                 }
+            }
+            if (omniItems.isNotEmpty()) {
+                items.addAll(0, omniItems) // Mostrar al inicio por ser descargas recientes
             }
         } catch (e: Exception) {
             AuraLogger.w(TAG, "Error en descubrimiento directo de carpetas de video OmniVault", e)

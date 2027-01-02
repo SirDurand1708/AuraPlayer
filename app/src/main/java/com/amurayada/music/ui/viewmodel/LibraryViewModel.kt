@@ -188,8 +188,14 @@ class LibraryViewModel @Inject constructor(
         private set
 
     fun hideSong(songId: Long) {
+        hideSongs(listOf(songId))
+    }
+
+    fun hideSongs(songIds: Collection<Long>) {
+        if (songIds.isEmpty()) return
         synchronized(com.amurayada.music.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
-            val updated = hiddenSongIds + songId
+            val fresh = preferencesRepository.getHiddenSongIds()
+            val updated = fresh + songIds
             hiddenSongIds = updated
             preferencesRepository.setHiddenSongIds(updated)
         }
@@ -256,12 +262,28 @@ class LibraryViewModel @Inject constructor(
     private var pendingTagEdit: PendingTagEdit? = null
 
     fun unhideSong(songId: Long) {
+        unhideSongs(listOf(songId))
+    }
+
+    fun unhideSongs(songIds: Collection<Long>) {
+        if (songIds.isEmpty()) return
         synchronized(com.amurayada.music.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
-            val updated = hiddenSongIds - songId
+            val fresh = preferencesRepository.getHiddenSongIds()
+            val updated = fresh - songIds.toSet()
             hiddenSongIds = updated
             preferencesRepository.setHiddenSongIds(updated)
         }
         loadLibrary()
+    }
+
+    suspend fun updateDownloadedPathAndTitle(oldPath: String, newPath: String, newTitle: String) {
+        withContext(Dispatchers.IO) {
+            try {
+                downloadDatabase.downloadDao().updateDownloadPathAndTitle(oldPath, newPath, newTitle)
+            } catch (e: Exception) {
+                com.amurayada.music.utils.AuraLogger.w("LibraryViewModel", "Error actualizando ruta descargada: ${e.message}")
+            }
+        }
     }
 
     fun unhideAllSongs() {
@@ -349,6 +371,10 @@ class LibraryViewModel @Inject constructor(
                 }
             } catch (req: MediaRepository.RequiresPermissionException) {
                 val persistedArt = customCoversPrefs.getString(song.id.toString(), null)?.let { android.net.Uri.parse(it) }
+                pendingDeleteSong = null
+                pendingDeleteCallback = null
+                pendingDeleteSongs = emptyList()
+                pendingDeleteBatchCallback = null
                 pendingTagEdit = PendingTagEdit(song, cleanTitle, cleanArtist, cleanAlbum, persistedArt, onResult)
                 _permissionEvent.value = androidx.activity.result.IntentSenderRequest.Builder(req.intentSender).build()
             } catch (e: Exception) {
@@ -357,8 +383,8 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun retryPendingTagEdit(context: android.content.Context) {
-        val pending = pendingTagEdit ?: return
+    fun retryPendingTagEdit(context: android.content.Context): Boolean {
+        val pending = pendingTagEdit ?: return false
         pendingTagEdit = null
         updateSongMetadata(
             context = context,
@@ -369,6 +395,7 @@ class LibraryViewModel @Inject constructor(
             newArtworkUri = pending.savedArtworkUri,
             onResult = pending.onResult
         )
+        return true
     }
 
     private fun markSongDeleted(song: Song) {
@@ -390,18 +417,138 @@ class LibraryViewModel @Inject constructor(
         pendingTagEdit = null
         pendingDeleteSong = null
         pendingDeleteCallback = null
+        pendingDeleteSongs = emptyList()
+        pendingDeleteBatchCallback = null
     }
 
-    private var pendingDeleteSong: Song? = null
-    private var pendingDeleteCallback: (() -> Unit)? = null
+    @Volatile private var pendingDeleteSong: Song? = null
+    @Volatile private var pendingDeleteCallback: (() -> Unit)? = null
+    @Volatile private var pendingDeleteSongs: List<Song> = emptyList()
+    @Volatile private var pendingDeleteBatchCallback: ((List<Song>) -> Unit)? = null
 
-    fun completePendingDeleteIfAny() {
-        val song = pendingDeleteSong ?: return
+    fun completePendingDeleteIfAny(): Boolean {
+        val batch = pendingDeleteSongs
+        val batchCb = pendingDeleteBatchCallback
+        if (batch.isNotEmpty()) {
+            pendingDeleteSongs = emptyList()
+            pendingDeleteBatchCallback = null
+            viewModelScope.launch(Dispatchers.IO) {
+                finalizeSongsBatchDeletion(batch, getApplication(), batchCb)
+            }
+            return true
+        }
+        val song = pendingDeleteSong ?: return false
         val callback = pendingDeleteCallback
         pendingDeleteSong = null
         pendingDeleteCallback = null
         viewModelScope.launch(Dispatchers.IO) {
             finalizeSongDeletion(song, getApplication(), callback)
+        }
+        return true
+    }
+
+    fun deleteSongsBatch(
+        songsToDelete: List<Song>,
+        context: android.content.Context,
+        onComplete: (List<Song>) -> Unit = {}
+    ) {
+        if (songsToDelete.isEmpty()) {
+            onComplete(emptyList())
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                when (val outcome = mediaCleanupRepository.deleteBatchAudioSongs(songsToDelete)) {
+                    is com.amurayada.music.data.repository.BatchAudioDeleteResult.Completed -> {
+                        finalizeSongsBatchDeletion(outcome.deletedSongs, context, onComplete)
+                    }
+                    is com.amurayada.music.data.repository.BatchAudioDeleteResult.RequiresPermission -> {
+                        pendingTagEdit = null
+                        pendingDeleteSong = null
+                        pendingDeleteCallback = null
+                        if (outcome.deletedSongs.isNotEmpty()) {
+                            // Limpiar de inmediato los archivos ya borrados aunque el usuario cancele el diálogo del resto
+                            finalizeSongsBatchDeletion(outcome.deletedSongs, context, onComplete)
+                        }
+                        pendingDeleteSongs = outcome.pendingSongs
+                        pendingDeleteBatchCallback = { newlyDeleted ->
+                            if (newlyDeleted.isNotEmpty()) onComplete(newlyDeleted)
+                        }
+                        _permissionEvent.postValue(
+                            androidx.activity.result.IntentSenderRequest.Builder(outcome.intentSender).build()
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                com.amurayada.music.utils.AuraLogger.e("LibraryViewModel", "Error en eliminación múltiple", e)
+            }
+        }
+    }
+
+    private suspend fun finalizeSongsBatchDeletion(
+        deletedSongs: List<Song>,
+        context: android.content.Context,
+        onComplete: ((List<Song>) -> Unit)?
+    ) {
+        if (deletedSongs.isEmpty()) {
+            withContext(Dispatchers.Main) { onComplete?.invoke(emptyList()) }
+            return
+        }
+        try {
+            val deletedIds = deletedSongs.map { it.id }.toSet()
+            val deletedPaths = deletedSongs.mapNotNull { it.path.takeIf(String::isNotBlank) }.toSet()
+            synchronized(com.amurayada.music.downloader.UniversalDownloadEngine.EXCLUSION_PREFS_LOCK) {
+                val updatedIds = hiddenSongIds + deletedIds
+                hiddenSongIds = updatedIds
+                val updatedPaths = deletedSongPaths + deletedPaths
+                deletedSongPaths = updatedPaths
+                preferencesRepository.setHiddenSongIds(updatedIds)
+                preferencesRepository.setDeletedSongPaths(updatedPaths)
+            }
+            withContext(Dispatchers.Main) {
+                songs = songs.filter { it.id !in deletedIds && (it.path.isBlank() || it.path !in deletedPaths) }
+            }
+            val scanPaths = mutableListOf<String>()
+            val dao = downloadDatabase.downloadDao()
+            try {
+                downloadDatabase.runInTransaction {
+                    for (song in deletedSongs) {
+                        kotlinx.coroutines.runBlocking {
+                            dao.deleteDownloadById(song.id)
+                            if (song.path.isNotBlank()) dao.deleteDownloadByPath(song.path)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                for (song in deletedSongs) {
+                    try {
+                        dao.deleteDownloadById(song.id)
+                        if (song.path.isNotBlank()) dao.deleteDownloadByPath(song.path)
+                    } catch (_: Exception) {}
+                }
+            }
+            for (song in deletedSongs) {
+                if (song.path.isNotBlank() && !song.path.startsWith("content://")) {
+                    try {
+                        val audioFile = java.io.File(song.path)
+                        val parentDir = audioFile.parentFile
+                        if (parentDir != null && parentDir.exists()) {
+                            val baseName = audioFile.nameWithoutExtension
+                            java.io.File(parentDir, "$baseName.lrc").takeIf { it.exists() }?.delete()
+                            java.io.File(parentDir, "$baseName.jpg").takeIf { it.exists() }?.delete()
+                        }
+                    } catch (_: Exception) {}
+                    scanPaths.add(song.path)
+                }
+            }
+            if (scanPaths.isNotEmpty()) {
+                android.media.MediaScannerConnection.scanFile(context, scanPaths.toTypedArray(), null, null)
+            }
+            loadLibrary()
+            withContext(Dispatchers.Main) { onComplete?.invoke(deletedSongs) }
+        } catch (e: Exception) {
+            com.amurayada.music.utils.AuraLogger.e("LibraryViewModel", "Error finalizando borrado múltiple: ${e.message}")
+            withContext(Dispatchers.Main) { onComplete?.invoke(deletedSongs) }
         }
     }
 
@@ -410,6 +557,9 @@ class LibraryViewModel @Inject constructor(
             try {
                 when (val outcome = mediaCleanupRepository.deleteAudioSong(song)) {
                     is AudioDeleteResult.RequiresPermission -> {
+                        pendingTagEdit = null
+                        pendingDeleteSongs = emptyList()
+                        pendingDeleteBatchCallback = null
                         pendingDeleteSong = song
                         pendingDeleteCallback = onComplete
                         _permissionEvent.postValue(
@@ -525,22 +675,31 @@ class LibraryViewModel @Inject constructor(
     }
         
     val recentlyAddedSongs: List<Song> by derivedStateOf {
-        songs.sortedByDescending { it.dateAdded }.take(20)
+        songs.sortedByDescending {
+            com.amurayada.music.ui.screens.music.normalizeDateAddedToSeconds(it.dateAdded)
+        }.take(20)
     }
 
     val timeCapsuleSongs: List<Song> by derivedStateOf {
         // Songs added more than 1 year ago (approx 365 days)
-        // Ensure we filter out songs with 0 or invalid dates (downloaded songs might have 0)
-        val validSongs = songs.filter { it.dateAdded > 1000000 } // Basic check: > 1970
-        
+        // Normalizar a segundos (MediaStore usa s; descargas usan ms)
+        val validSongs = songs.filter {
+            com.amurayada.music.ui.screens.music.normalizeDateAddedToSeconds(it.dateAdded) > 1000000L
+        }
+
         val oneYearAgo = System.currentTimeMillis() / 1000 - (365 * 24 * 60 * 60)
-        val oldSongs = validSongs.filter { it.dateAdded < oneYearAgo }
-        
+        val oldSongs = validSongs.filter {
+            com.amurayada.music.ui.screens.music.normalizeDateAddedToSeconds(it.dateAdded) < oneYearAgo
+        }
+
+        val daySeed = System.currentTimeMillis() / (24L * 60L * 60L * 1000L)
         if (oldSongs.size >= 10) {
-            oldSongs.shuffled().take(20)
+            oldSongs.shuffled(java.util.Random(daySeed)).take(20)
         } else {
             // Fallback to just the oldest 20 songs if we don't have enough "old" songs
-            validSongs.sortedBy { it.dateAdded }.take(20).shuffled()
+            validSongs.sortedBy {
+                com.amurayada.music.ui.screens.music.normalizeDateAddedToSeconds(it.dateAdded)
+            }.take(20).shuffled(java.util.Random(daySeed))
         }
     }
     

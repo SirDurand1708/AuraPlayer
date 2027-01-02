@@ -1,5 +1,6 @@
 package com.amurayada.music.ui.screens.downloads
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -9,8 +10,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -105,8 +109,14 @@ internal fun DownloadErrorReportDialog(
             }
         },
         confirmButton = {
+            var lastRetryClickMs by androidx.compose.runtime.remember(state.processId) {
+                androidx.compose.runtime.mutableLongStateOf(0L)
+            }
             Button(
                 onClick = {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastRetryClickMs < 500L) return@Button
+                    lastRetryClickMs = now
                     onDismiss()
                     onRetry()
                 },
@@ -130,22 +140,28 @@ internal fun DownloadErrorReportDialog(
 internal fun DownloadDialogsHost(
     downloadViewModel: DownloadViewModel,
     hybridPlaylistPromptUrl: String?,
-    duplicateWarning: Pair<String, MediaFormat>?,
+    duplicateWarning: DownloadViewModel.DuplicateDownloadWarning?,
     playlistEntries: List<PlaylistEntryPreview>,
     selectedFormat: MediaFormat,
     accentColor: Color,
     onBeforeStartDownload: (() -> Unit) -> Unit = { it() },
     onDownloadStarted: () -> Unit
 ) {
+    val palette = com.amurayada.music.ui.theme.LocalAuraPalette.current
+
     // Diálogo URL híbrida (video + playlist)
     hybridPlaylistPromptUrl?.let { hybridUrl ->
         AlertDialog(
             onDismissRequest = { downloadViewModel.hybridPlaylistPromptUrl.value = null },
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Playlist detectada en enlace") },
             text = { Text("Este enlace pertenece a una playlist de YouTube. ¿Qué deseas analizar o descargar?") },
             confirmButton = {
                 Button(
-                    onClick = { downloadViewModel.analyzeUrl(hybridUrl, forcePlaylist = true) }
+                    onClick = { downloadViewModel.analyzeUrl(hybridUrl, forcePlaylist = true) },
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent)
                 ) {
                     Text("Playlist completa")
                 }
@@ -154,35 +170,45 @@ internal fun DownloadDialogsHost(
                 TextButton(
                     onClick = { downloadViewModel.analyzeUrl(hybridUrl, forceSingleVideo = true) }
                 ) {
-                    Text("Solo este video")
+                    Text("Solo este video", color = palette.textSecondary)
                 }
             }
         )
     }
 
     // Diálogo de confirmación de duplicado
-    duplicateWarning?.let { (dupUrl, dupFormat) ->
+    duplicateWarning?.let { dup ->
         AlertDialog(
             onDismissRequest = { downloadViewModel.duplicateWarning.value = null },
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Ya descargado") },
-            text = { Text("Ya tienes este enlace descargado en formato ${if (dupFormat.isAudio) "Audio" else "Video"}. ¿Deseas descargar una copia adicional?") },
+            text = { Text("Ya tienes este enlace descargado en formato ${if (dup.format.isAudio) "Audio" else "Video"}. ¿Deseas descargar una copia adicional?") },
             confirmButton = {
                 Button(
                     onClick = {
                         downloadViewModel.duplicateWarning.value = null
                         onBeforeStartDownload {
-                            downloadViewModel.startUniversalDownload(dupUrl, dupFormat, forceDuplicate = true) {
+                            downloadViewModel.startUniversalDownload(
+                                url = dup.url,
+                                format = dup.format,
+                                forceDuplicate = true,
+                                useExplicitClipRange = true,
+                                explicitClipRange = dup.clipRange
+                            ) {
                                 onDownloadStarted()
                             }
                         }
-                    }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent)
                 ) {
                     Text("Descargar copia")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { downloadViewModel.duplicateWarning.value = null }) {
-                    Text("Cancelar")
+                    Text("Cancelar", color = palette.textSecondary)
                 }
             }
         )
@@ -190,11 +216,21 @@ internal fun DownloadDialogsHost(
 
     // Diálogo de selección de ítems de Playlist
     if (playlistEntries.isNotEmpty()) {
-        val selectedIndices = remember(playlistEntries) {
-            mutableStateListOf<Int>().apply { addAll(playlistEntries.indices) }
+        var selectedIndices by androidx.compose.runtime.saveable.rememberSaveable(
+            playlistEntries,
+            stateSaver = androidx.compose.runtime.saveable.listSaver(
+                save = { it.toList() },
+                restore = { saved -> saved.filter { idx -> idx in playlistEntries.indices }.toSet() }
+            )
+        ) {
+            mutableStateOf(playlistEntries.indices.toSet())
         }
+        var isSubmittingBatch by remember(playlistEntries) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { downloadViewModel.dismissPlaylistSheet() },
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = {
                 Text(
                     text = "Playlist (${playlistEntries.size} elementos)",
@@ -215,15 +251,14 @@ internal fun DownloadDialogsHost(
                         )
                         TextButton(
                             onClick = {
-                                if (selectedIndices.size == playlistEntries.size) {
-                                    selectedIndices.clear()
+                                selectedIndices = if (selectedIndices.size == playlistEntries.size) {
+                                    emptySet()
                                 } else {
-                                    selectedIndices.clear()
-                                    selectedIndices.addAll(playlistEntries.indices)
+                                    playlistEntries.indices.toSet()
                                 }
                             }
                         ) {
-                            Text(if (selectedIndices.size == playlistEntries.size) "Ninguno" else "Todos")
+                            Text(if (selectedIndices.size == playlistEntries.size) "Ninguno" else "Todos", color = accentColor)
                         }
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -231,19 +266,24 @@ internal fun DownloadDialogsHost(
                             val entry = playlistEntries[idx]
                             val checked = idx in selectedIndices
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedIndices = if (checked) selectedIndices - idx else selectedIndices + idx
+                                    }
+                                    .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Checkbox(
                                     checked = checked,
-                                    onCheckedChange = {
-                                        if (checked) selectedIndices.remove(idx) else selectedIndices.add(idx)
-                                    }
+                                    onCheckedChange = null
                                 )
+                                Spacer(Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = entry.title,
                                         style = MaterialTheme.typography.bodySmall,
+                                        color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -251,7 +291,7 @@ internal fun DownloadDialogsHost(
                                         Text(
                                             text = entry.durationText,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color.Gray
+                                            color = palette.textSecondary
                                         )
                                     }
                                 }
@@ -262,12 +302,16 @@ internal fun DownloadDialogsHost(
             },
             confirmButton = {
                 Button(
-                    enabled = selectedIndices.isNotEmpty(),
+                    enabled = selectedIndices.isNotEmpty() && !isSubmittingBatch,
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent),
                     onClick = {
                         val urls = selectedIndices.sorted().map { playlistEntries[it].url }
                         onBeforeStartDownload {
-                            downloadViewModel.enqueueBatch(urls, selectedFormat) {
-                                onDownloadStarted()
+                            if (!isSubmittingBatch) {
+                                isSubmittingBatch = true
+                                downloadViewModel.enqueueBatch(urls, selectedFormat) {
+                                    onDownloadStarted()
+                                }
                             }
                         }
                     }
@@ -277,7 +321,7 @@ internal fun DownloadDialogsHost(
             },
             dismissButton = {
                 TextButton(onClick = { downloadViewModel.dismissPlaylistSheet() }) {
-                    Text("Cancelar")
+                    Text("Cancelar", color = palette.textSecondary)
                 }
             }
         )

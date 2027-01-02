@@ -61,6 +61,7 @@
     <string name="videos_filter_downloaded">Downloaded</string>
     <string name="videos_filter_camera">Camera</string>
     <string name="videos_filter_no_whatsapp">No WhatsApp</string>
+    <string name="videos_filter_no_short">No &lt;5s clips</string>
     <string name="videos_selected_count">%1$d selected</string>
     <string name="videos_deleted_count">%1$d videos deleted</string>
     <string name="videos_deleted_single">Video deleted</string>
@@ -72,6 +73,16 @@
     <string name="videos_standardize_ok">Name standardized successfully</string>
     <string name="videos_standardize_fail">Could not rename file</string>
     <string name="videos_delete_fail">Could not delete video</string>
+    <string name="videos_empty_filtered">No videos match the active filters</string>
+    <string name="videos_clear_search">Clear search</string>
+    <string name="videos_clear_filters">Clear filters</string>
+    <string name="videos_delete_confirm_title">Delete video</string>
+    <string name="videos_delete_confirm_single">Permanently delete \"%1$s\" from your device?</string>
+    <string name="videos_delete_confirm_batch_title">Delete %1$d videos</string>
+    <string name="videos_delete_confirm_batch_body">Permanently delete the %1$d selected videos from your device?</string>
+    <string name="videos_delete_partial_count">%1$d deleted (remaining cancelled)</string>
+    <string name="videos_action_cancel">Cancel</string>
+    <string name="videos_action_delete">Delete</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
@@ -177,6 +188,15 @@
     <string name="settings_about_crash_log_empty">No errors recorded</string>
     <string name="settings_about_license">License</string>
     <string name="settings_about_license_sub">Open Source (GPL-3.0)</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_import_read_fail">Could not read the selected file</string>
+    <string name="settings_bg_copy_fail">Could not load image (invalid or too large)</string>
+    <string name="settings_standardize_fail">Could not complete standardization</string>
+    <string name="settings_reset_personalization_title">Reset personalization</string>
+    <string name="settings_reset_personalization_body">Accent color and album art scale will be restored, and your custom background image will be deleted.</string>
+    <string name="settings_reset_personalization_confirm">Reset</string>
 
     <!-- Common / Navigation -->
     <string name="download_deleted_toast">Download deleted</string>

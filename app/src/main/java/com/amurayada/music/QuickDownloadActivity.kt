@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,9 +39,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -58,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -93,6 +98,7 @@ class QuickDownloadActivity : ComponentActivity() {
     }
 
     private var sharedUrl by mutableStateOf<String?>(null)
+    private var intentToken by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         disableActivityTransition(isOpen = true)
@@ -141,10 +147,16 @@ class QuickDownloadActivity : ComponentActivity() {
                 amoledMode = isAmoledMode,
                 customPrimaryColor = customPrimaryColor
             ) {
+                // La barra de estado siempre descansa sobre el scrim oscuro del sheet
+                val view = androidx.compose.ui.platform.LocalView.current
+                androidx.compose.runtime.SideEffect {
+                    androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+                }
                 val activeUrl = sharedUrl
                 if (activeUrl != null) {
                     QuickDownloadSheetContent(
                         url = activeUrl,
+                        intentToken = intentToken,
                         isAmoledMode = isAmoledMode,
                         onOpenInApp = { openInMainApp(activeUrl) },
                         onDismiss = { finish() },
@@ -178,6 +190,7 @@ class QuickDownloadActivity : ComponentActivity() {
             return
         }
         sharedUrl = extracted
+        intentToken++
     }
 
     private fun disableActivityTransition(isOpen: Boolean) {
@@ -196,11 +209,11 @@ class QuickDownloadActivity : ComponentActivity() {
     }
 
     private fun extractValidUrl(intent: Intent?): String? {
-        val rawText = intent?.getStringExtra(Intent.EXTRA_TEXT) ?: return null
+        val rawText = intent?.getStringExtra(Intent.EXTRA_TEXT)
+            ?: intent?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+            ?: return null
         val extracted = UrlUtils.extractUrlFromText(rawText)?.trim() ?: return null
-        return if (extracted.startsWith("http://", ignoreCase = true) ||
-            extracted.startsWith("https://", ignoreCase = true)
-        ) {
+        return if (com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(extracted, allowHttp = true)) {
             extracted
         } else {
             null
@@ -227,8 +240,17 @@ class QuickDownloadActivity : ComponentActivity() {
             url = url,
             format = format
         )
-        val message = if (started) "Descarga iniciada" else "No se pudo iniciar la descarga"
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        if (!started) {
+            try {
+                com.amurayada.music.downloader.UniversalDownloadEngine.getInstance(applicationContext)
+                    .enqueueDownload(url, format)
+                Toast.makeText(this, "Descarga iniciada", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(this, "No se pudo iniciar la descarga", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(this, "Descarga iniciada", Toast.LENGTH_SHORT).show()
+        }
         finish()
     }
 }
@@ -263,6 +285,7 @@ private fun formatDisplayUrl(rawUrl: String): String {
 @Composable
 private fun QuickDownloadSheetContent(
     url: String,
+    intentToken: Int,
     isAmoledMode: Boolean,
     onOpenInApp: () -> Unit,
     onDismiss: () -> Unit,
@@ -275,24 +298,29 @@ private fun QuickDownloadSheetContent(
     var isAudioMode by remember { mutableStateOf(true) }
     var selectedAudioFormat by remember { mutableStateOf(MediaFormat.M4A) }
     var selectedVideoFormat by remember { mutableStateOf(MediaFormat.MP4_MAX) }
-    // Keyed by url so a new share via onNewIntent always clears any stale metered dialog/format.
-    var showMeteredDialog by remember(url) { mutableStateOf(false) }
-    var pendingFormatToDownload by remember(url) { mutableStateOf<MediaFormat?>(null) }
+    // Keyed by intentToken so even re-sharing the exact same URL resets stale dialogs/dismissal state.
+    var showMeteredDialog by remember(url, intentToken) { mutableStateOf(false) }
+    var pendingFormatToDownload by remember(url, intentToken) { mutableStateOf<MediaFormat?>(null) }
+    var isSubmitting by remember(url, intentToken) { mutableStateOf(false) }
 
-    var isVisible by remember { mutableStateOf(false) }
-    var isDismissing by remember { mutableStateOf(false) }
-    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var isVisible by remember(intentToken) { mutableStateOf(false) }
+    var isDismissing by remember(intentToken) { mutableStateOf(false) }
+    var dragOffsetPx by remember(intentToken) { mutableFloatStateOf(0f) }
     val dismissThresholdPx = with(density) { 96.dp.toPx() }
+    val isPlaylistUrl = remember(url) { UrlUtils.isDirectPlaylistUrl(url) || UrlUtils.isHybridPlaylistUrl(url) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(intentToken) {
         isVisible = true
     }
 
-    LaunchedEffect(isDismissing) {
+    LaunchedEffect(isDismissing, intentToken) {
         if (isDismissing) {
+            val capturedToken = intentToken
             isVisible = false
             delay(180L)
-            onDismiss()
+            if (capturedToken == intentToken) {
+                onDismiss()
+            }
         }
     }
 
@@ -338,28 +366,32 @@ private fun QuickDownloadSheetContent(
             visible = isVisible,
             enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
             exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(160)),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                // pointerInput va ANTES de offset para evitar bucle de coordenadas/jitter durante drag-to-dismiss
+                .pointerInput(intentToken) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (dragOffsetPx > dismissThresholdPx) {
+                                requestDismiss()
+                            } else {
+                                dragOffsetPx = 0f
+                            }
+                        },
+                        onDragCancel = { dragOffsetPx = 0f },
+                        onVerticalDrag = { _, dragAmount ->
+                            dragOffsetPx = (dragOffsetPx + dragAmount).coerceAtLeast(0f)
+                        }
+                    )
+                }
         ) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .offset { IntOffset(0, dragOffsetPx.roundToInt()) }
-                    .imePadding()
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (dragOffsetPx > dismissThresholdPx) {
-                                    requestDismiss()
-                                } else {
-                                    dragOffsetPx = 0f
-                                }
-                            },
-                            onDragCancel = { dragOffsetPx = 0f },
-                            onVerticalDrag = { _, dragAmount ->
-                                dragOffsetPx = (dragOffsetPx + dragAmount).coerceAtLeast(0f)
-                            }
-                        )
-                    },
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .imePadding(),
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = sheetContainerColor,
                 contentColor = auraPalette.textPrimary,
@@ -368,6 +400,7 @@ private fun QuickDownloadSheetContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp)
                         .padding(top = 10.dp, bottom = 20.dp)
@@ -424,7 +457,13 @@ private fun QuickDownloadSheetContent(
                         Spacer(modifier = Modifier.width(8.dp))
 
                         TextButton(
-                            onClick = onOpenInApp,
+                            onClick = {
+                                if (!isSubmitting && !isDismissing) {
+                                    isSubmitting = true
+                                    onOpenInApp()
+                                }
+                            },
+                            enabled = !isSubmitting && !isDismissing,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             colors = ButtonDefaults.textButtonColors(contentColor = auraPalette.accent)
                         ) {
@@ -556,15 +595,24 @@ private fun QuickDownloadSheetContent(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Botón principal pill Descargar
+                    // Botón principal pill Descargar (o Abrir playlist en app si es lista)
                     Button(
                         onClick = {
+                            if (isSubmitting || isDismissing) return@Button
+                            if (isPlaylistUrl) {
+                                isSubmitting = true
+                                onOpenInApp()
+                                return@Button
+                            }
+                            isSubmitting = true
                             val started = onStartDownload(selectedFormat, false)
                             if (!started) {
+                                isSubmitting = false
                                 pendingFormatToDownload = selectedFormat
                                 showMeteredDialog = true
                             }
                         },
+                        enabled = !isSubmitting && !isDismissing,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),
@@ -575,13 +623,13 @@ private fun QuickDownloadSheetContent(
                         )
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Download,
+                            imageVector = if (isPlaylistUrl) Icons.AutoMirrored.Rounded.OpenInNew else Icons.Rounded.Download,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Descargar",
+                            text = if (isPlaylistUrl) "Abrir playlist en app" else "Descargar",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -595,15 +643,21 @@ private fun QuickDownloadSheetContent(
         val formatToRun = pendingFormatToDownload ?: selectedFormat
         MeteredNetworkDialog(
             onAllowOnce = {
-                showMeteredDialog = false
-                pendingFormatToDownload = null
-                onStartDownload(formatToRun, true)
+                if (!isSubmitting && !isDismissing) {
+                    isSubmitting = true
+                    showMeteredDialog = false
+                    pendingFormatToDownload = null
+                    onStartDownload(formatToRun, true)
+                }
             },
             onAllowAlways = {
-                showMeteredDialog = false
-                pendingFormatToDownload = null
-                onAllowCellularAlways()
-                onStartDownload(formatToRun, true)
+                if (!isSubmitting && !isDismissing) {
+                    isSubmitting = true
+                    showMeteredDialog = false
+                    pendingFormatToDownload = null
+                    onAllowCellularAlways()
+                    onStartDownload(formatToRun, true)
+                }
             },
             onDismiss = {
                 showMeteredDialog = false

@@ -22,13 +22,23 @@ sealed interface BatchVideoDeleteResult {
     data class Completed(val deletedItems: List<DownloadItem>) : BatchVideoDeleteResult
     data class RequiresPermission(
         val intentSender: IntentSender,
-        val deletedItems: List<DownloadItem>
+        val deletedItems: List<DownloadItem>,
+        val pendingItems: List<DownloadItem>
     ) : BatchVideoDeleteResult
 }
 
 sealed interface AudioDeleteResult {
     data object Deleted : AudioDeleteResult
     data class RequiresPermission(val intentSender: IntentSender) : AudioDeleteResult
+}
+
+sealed interface BatchAudioDeleteResult {
+    data class Completed(val deletedSongs: List<Song>) : BatchAudioDeleteResult
+    data class RequiresPermission(
+        val intentSender: IntentSender,
+        val deletedSongs: List<Song>,
+        val pendingSongs: List<Song>
+    ) : BatchAudioDeleteResult
 }
 
 /**
@@ -44,6 +54,7 @@ interface MediaCleanupRepository {
     suspend fun deleteSingleVideo(item: DownloadItem): SingleVideoDeleteResult
     suspend fun deleteBatchVideos(items: List<DownloadItem>): BatchVideoDeleteResult
     suspend fun deleteAudioSong(song: Song): AudioDeleteResult
+    suspend fun deleteBatchAudioSongs(songs: List<Song>): BatchAudioDeleteResult
     suspend fun findDuplicateAudios(songs: List<Song>): List<Pair<Song, Long>>
     suspend fun findDuplicateVideos(): List<DownloadItem>
     suspend fun deleteDuplicateVideos(items: List<DownloadItem>): DuplicateDeletionResult

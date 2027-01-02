@@ -2,14 +2,16 @@ package com.amurayada.music.ui.screens.settings
 
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,17 +19,22 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -65,8 +72,9 @@ fun PersonalizationScreen(
     val playerArtScale by settingsViewModel.playerAlbumArtScale.collectAsState()
     val palette = LocalAuraPalette.current
 
-    var showColorDialog by remember { mutableStateOf(false) }
-    var showPlayerColorDialog by remember { mutableStateOf(false) }
+    var showColorDialog by rememberSaveable { mutableStateOf(false) }
+    var showPlayerColorDialog by rememberSaveable { mutableStateOf(false) }
+    var showResetConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     // Image Picker for Background
     val coroutineScope = rememberCoroutineScope()
@@ -78,7 +86,15 @@ fun PersonalizationScreen(
                 val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     settingsViewModel.copyImageToInternalStorage(context, it)
                 }
-                settingsViewModel.setCustomBackgroundImage(path)
+                if (path != null) {
+                    settingsViewModel.setCustomBackgroundImage(path)
+                } else {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_bg_copy_fail),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }
@@ -123,10 +139,14 @@ fun PersonalizationScreen(
             // ============ PLAYER PREVIEW ============
             val showCustomBgInPreview = applyBgToPlayer && customBgUri != null
             val previewScrimColor = if (palette.isDark) Color.Black else Color.White
-            val previewContentColor = if (showCustomBgInPreview && !palette.isDark) {
-                palette.textPrimary
-            } else {
-                Color.White
+            val currentPlayerBgColor = playerBgColor
+            val effectiveCustomBg = if (!showCustomBgInPreview && playerBgType == "custom") {
+                currentPlayerBgColor?.let { Color(it) } ?: palette.cardBg
+            } else null
+            val previewContentColor = when {
+                showCustomBgInPreview && !palette.isDark -> palette.textPrimary
+                effectiveCustomBg != null -> if (effectiveCustomBg.luminance() > 0.5f) Color(0xFF0F172A) else Color.White
+                else -> Color.White
             }
             Card(
                 modifier = Modifier
@@ -159,8 +179,8 @@ fun PersonalizationScreen(
                                         )
                                     )
                                 )
-                            } else if (playerBgType == "custom" && playerBgColor != null) {
-                                mod.background(Color(playerBgColor!!))
+                            } else if (effectiveCustomBg != null) {
+                                mod.background(effectiveCustomBg)
                             } else {
                                 mod
                             }
@@ -398,22 +418,41 @@ fun PersonalizationScreen(
                     )
                     
                     if (customBgUri != null) {
-                        SettingRow(
-                            icon = Icons.Rounded.Wallpaper,
-                            title = "Usar fondo de la aplicación",
-                            subtitle = "Aplicar la imagen de fondo también al reproductor",
-                            onClick = { settingsViewModel.setApplyBackgroundToPlayer(!applyBgToPlayer) },
-                            trailing = {
-                                Switch(
-                                    checked = applyBgToPlayer,
-                                    onCheckedChange = { settingsViewModel.setApplyBackgroundToPlayer(it) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = palette.onAccent,
-                                        checkedTrackColor = palette.accent
-                                    )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = applyBgToPlayer,
+                                    role = Role.Switch,
+                                    onValueChange = { settingsViewModel.setApplyBackgroundToPlayer(it) }
+                                )
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Wallpaper,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(Modifier.width(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Usar fondo de la aplicación", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "Aplicar la imagen de fondo también al reproductor",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        )
+                            Switch(
+                                checked = applyBgToPlayer,
+                                onCheckedChange = null,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = palette.onAccent,
+                                    checkedTrackColor = palette.accent
+                                )
+                            )
+                        }
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     }
 
@@ -492,7 +531,7 @@ fun PersonalizationScreen(
             
             // Reset Button
             Button(
-                onClick = { settingsViewModel.resetPersonalization() },
+                onClick = { showResetConfirmDialog = true },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -507,6 +546,33 @@ fun PersonalizationScreen(
             
             Spacer(Modifier.height(32.dp))
         }
+    }
+
+    if (showResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirmDialog = false },
+            title = { Text(stringResource(R.string.settings_reset_personalization_title)) },
+            text = { Text(stringResource(R.string.settings_reset_personalization_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirmDialog = false
+                        settingsViewModel.resetPersonalization()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.danger,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(stringResource(R.string.settings_reset_personalization_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirmDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     // ============ COLOR PICKER DIALOGS ============
@@ -613,7 +679,9 @@ private fun ColorPickerDialog(
         title = { Text(title) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -640,13 +708,17 @@ private fun ColorPickerDialog(
                         )
                         .pointerInput(Unit) {
                             detectTapGestures { offset ->
-                                selectedHue = (offset.x / size.width * 360f).coerceIn(0f, 360f)
+                                if (size.width > 0) {
+                                    selectedHue = (offset.x / size.width * 360f).coerceIn(0f, 360f)
+                                }
                             }
                         }
                         .pointerInput(Unit) {
                             detectHorizontalDragGestures { change, _ ->
                                 change.consume()
-                                selectedHue = (change.position.x / size.width * 360f).coerceIn(0f, 360f)
+                                if (size.width > 0) {
+                                    selectedHue = (change.position.x / size.width * 360f).coerceIn(0f, 360f)
+                                }
                             }
                         }
                 ) {
@@ -690,12 +762,23 @@ private fun ColorPickerDialog(
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(PresetColors) { color ->
+                    itemsIndexed(PresetColors) { index, color ->
+                        val isPresetSelected = currentPickedColor.toArgb() == color.toArgb()
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
                                 .background(color)
+                                .then(
+                                    if (isPresetSelected) {
+                                        Modifier.border(3.dp, palette.textPrimary, CircleShape)
+                                    } else {
+                                        Modifier.border(1.dp, palette.border, CircleShape)
+                                    }
+                                )
+                                .semantics {
+                                    contentDescription = "Color predefinido ${index + 1}"
+                                }
                                 .clickable {
                                     selectedHue = getHue(color)
                                     selectedSaturation = getSaturation(color)

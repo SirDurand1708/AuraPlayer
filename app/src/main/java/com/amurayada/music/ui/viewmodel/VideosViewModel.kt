@@ -8,14 +8,14 @@ import android.net.Uri
 import androidx.activity.result.IntentSenderRequest
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.amurayada.music.data.repository.AndroidMediaCleanupRepository
+import com.amurayada.music.data.formatMediaDuration
 import com.amurayada.music.data.repository.BatchVideoDeleteResult
 import com.amurayada.music.data.repository.MediaCleanupRepository
 import com.amurayada.music.data.repository.PreferencesRepository
-import com.amurayada.music.data.repository.SharedPreferencesRepositoryImpl
 import com.amurayada.music.data.repository.SingleVideoDeleteResult
 import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.model.SortOption
+import com.amurayada.music.ui.screens.music.normalizeSortKey
 import com.amurayada.music.utils.FilenameStandardizer
 import com.amurayada.music.utils.PlaylistBackupManager
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 data class VideoPlaylist(
@@ -35,6 +36,96 @@ data class VideoPlaylist(
     val videoIds: List<String>,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+private val VIDEO_DURATION_REGEX = Regex("^\\d+(:\\d{1,2}){1,2}$")
+private val VIDEO_NORM_CONTENT_REGEX = Regex("[^\\p{L}\\p{Nd}]")
+
+internal fun isDownloadedVideoItem(item: DownloadItem): Boolean =
+    item.id.startsWith("db_video_") ||
+        item.id.startsWith("omnivault_video_") ||
+        (item.localFilePath?.contains("OmniVault", ignoreCase = true) == true) ||
+        item.speedText.equals("OmniVault", ignoreCase = true)
+
+internal fun isCameraVideoItem(item: DownloadItem): Boolean {
+    val p = item.localFilePath ?: ""
+    return p.contains("/DCIM/Camera", ignoreCase = true) ||
+        p.contains("/Camera/", ignoreCase = true) ||
+        p.contains("\\DCIM\\Camera", ignoreCase = true) ||
+        p.contains("\\Camera\\", ignoreCase = true)
+}
+
+internal fun isWhatsAppVideoItem(item: DownloadItem): Boolean {
+    val p = item.localFilePath ?: ""
+    return p.contains("WhatsApp", ignoreCase = true) ||
+        (item.title.startsWith("VID-", ignoreCase = true) && item.title.contains("-WA", ignoreCase = true))
+}
+
+internal fun isGifVideoItem(item: DownloadItem): Boolean {
+    val path = item.localFilePath ?: ""
+    return path.endsWith(".gif", ignoreCase = true) ||
+        item.url.endsWith(".gif", ignoreCase = true) ||
+        item.title.endsWith(".gif", ignoreCase = true) ||
+        path.contains("WhatsApp Animated Gifs", ignoreCase = true) ||
+        path.contains("Animated Gifs", ignoreCase = true)
+}
+
+internal fun normalizeVideoTimestampToMs(raw: Long): Long =
+    if (raw in 1L..10_000_000_000L) raw * 1000L else raw
+
+internal fun parseVideoDurationSeconds(dur: String): Long? {
+    val trimmed = dur.trim()
+    if (trimmed.isEmpty() || !VIDEO_DURATION_REGEX.matches(trimmed)) return null
+    val parts = trimmed.split(":").map { it.toLongOrNull() ?: return null }
+    if (parts.any { it < 0L || it > 999_999L }) return null
+    return when (parts.size) {
+        2 -> if (parts[1] < 60L) parts[0] * 60L + parts[1] else null
+        3 -> if (parts[1] < 60L && parts[2] < 60L) parts[0] * 3600L + parts[1] * 60L + parts[2] else null
+        else -> null
+    }
+}
+
+internal fun deduplicateVideos(
+    dbVideos: List<DownloadItem>,
+    scanned: List<DownloadItem>
+): List<DownloadItem> {
+    val seenIds = HashSet<String>()
+    val seenPaths = HashSet<String>()
+    val dbContentKeys = HashSet<String>()
+    val merged = ArrayList<DownloadItem>(dbVideos.size + scanned.size)
+
+    fun pathKeyOf(item: DownloadItem): String =
+        (item.localFilePath?.takeIf { it.isNotBlank() } ?: item.id).lowercase(Locale.ROOT)
+
+    fun contentKeyOf(item: DownloadItem): String {
+        if (item.fileSizeBytes <= 0L) return ""
+        val normTitle = normalizeSortKey(item.title).replace(VIDEO_NORM_CONTENT_REGEX, "")
+        return if (normTitle.isNotBlank()) "${normTitle}_${item.fileSizeBytes}" else ""
+    }
+
+    for (item in dbVideos) {
+        if (isGifVideoItem(item)) continue
+        val pathKey = pathKeyOf(item)
+        if (item.id in seenIds || pathKey in seenPaths) continue
+        seenIds.add(item.id)
+        seenPaths.add(pathKey)
+        val ck = contentKeyOf(item)
+        if (ck.isNotEmpty()) dbContentKeys.add(ck)
+        merged.add(item)
+    }
+
+    for (item in scanned) {
+        if (isGifVideoItem(item)) continue
+        val pathKey = pathKeyOf(item)
+        if (item.id in seenIds || pathKey in seenPaths) continue
+        val ck = contentKeyOf(item)
+        if (ck.isNotEmpty() && ck in dbContentKeys) continue
+        seenIds.add(item.id)
+        seenPaths.add(pathKey)
+        merged.add(item)
+    }
+
+    return merged
+}
 
 internal fun filterAndSortVideos(
     list: List<DownloadItem>,
@@ -48,57 +139,43 @@ internal fun filterAndSortVideos(
     var filtered = if (query.isBlank()) {
         list
     } else {
-        val q = query.lowercase().trim()
-        list.filter { it.title.lowercase().contains(q) }
+        val q = normalizeSortKey(query)
+        list.filter { normalizeSortKey(it.title).contains(q) }
     }
 
     if (onlyDl) {
-        filtered = filtered.filter {
-            it.id.startsWith("db_video_") ||
-                (it.localFilePath?.contains("OmniVault", ignoreCase = true) == true)
-        }
+        filtered = filtered.filter(::isDownloadedVideoItem)
     }
 
     if (onlyCam) {
-        filtered = filtered.filter {
-            val p = it.localFilePath ?: ""
-            p.contains("DCIM", ignoreCase = true) || p.contains("Camera", ignoreCase = true)
-        }
+        filtered = filtered.filter(::isCameraVideoItem)
     }
 
     if (hideShort) {
         filtered = filtered.filter {
-            it.durationFormatted.isBlank() || parseVideoDurationSeconds(it.durationFormatted) >= 5L
+            val sec = parseVideoDurationSeconds(it.durationFormatted)
+            sec == null || sec >= 5L
         }
     }
 
     if (hideWa) {
-        filtered = filtered.filterNot { item ->
-            val path = item.localFilePath ?: ""
-            path.contains("WhatsApp", ignoreCase = true) ||
-                (item.title.startsWith("VID-", ignoreCase = true) && item.title.contains("-WA", ignoreCase = true))
-        }
+        filtered = filtered.filterNot(::isWhatsAppVideoItem)
     }
 
     return when (sort) {
-        SortOption.DATE_DESC -> filtered.sortedByDescending { it.timestamp }
-        SortOption.DATE_ASC -> filtered.sortedBy { it.timestamp }
-        SortOption.NAME_ASC -> filtered.sortedBy { it.title.lowercase() }
-        SortOption.NAME_DESC -> filtered.sortedByDescending { it.title.lowercase() }
+        SortOption.DATE_DESC -> filtered.sortedByDescending { normalizeVideoTimestampToMs(it.timestamp) }
+        SortOption.DATE_ASC -> filtered.sortedBy { normalizeVideoTimestampToMs(it.timestamp) }
+        SortOption.NAME_ASC -> filtered.sortedWith(
+            compareBy<DownloadItem> { normalizeSortKey(it.title) }
+                .thenBy { it.title.lowercase(Locale.ROOT) }
+        )
+        SortOption.NAME_DESC -> filtered.sortedWith(
+            compareByDescending<DownloadItem> { normalizeSortKey(it.title) }
+                .thenByDescending { it.title.lowercase(Locale.ROOT) }
+        )
         SortOption.SIZE_DESC -> filtered.sortedByDescending { it.fileSizeBytes }
         SortOption.SIZE_ASC -> filtered.sortedBy { it.fileSizeBytes }
-        SortOption.MOST_PLAYED -> filtered.sortedByDescending { it.timestamp }
-    }
-}
-
-private fun parseVideoDurationSeconds(dur: String): Long {
-    if (dur.isBlank()) return 0L
-    val parts = dur.trim().split(":").mapNotNull { it.toLongOrNull() }
-    return when (parts.size) {
-        2 -> parts[0] * 60 + parts[1]
-        3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
-        1 -> parts[0]
-        else -> 0L
+        SortOption.MOST_PLAYED -> filtered.sortedByDescending { normalizeVideoTimestampToMs(it.timestamp) }
     }
 }
 
@@ -116,6 +193,13 @@ class VideosViewModel @Inject constructor(
     private val _playbackQueue = MutableStateFlow<List<DownloadItem>>(emptyList())
     val playbackQueue: StateFlow<List<DownloadItem>> = _playbackQueue.asStateFlow()
     private val _isLoading = MutableStateFlow(false)
+    private val _hasLoadedOnce = MutableStateFlow(false)
+    val hasLoadedOnce: StateFlow<Boolean> = _hasLoadedOnce.asStateFlow()
+
+    // Persisted across Activity recreation / permission sheets
+    var pendingDeleteVideo: DownloadItem? = null
+    var pendingBatchDeleteVideos: List<DownloadItem> = emptyList()
+    var pendingBatchDirectDeletedCount: Int = 0
 
     fun setPlaybackQueue(items: List<DownloadItem>) {
         _playbackQueue.value = items
@@ -154,32 +238,6 @@ class VideosViewModel @Inject constructor(
     fun setOnlyCamera(enabled: Boolean) {
         onlyCamera.value = enabled
         if (enabled) onlyDownloaded.value = false
-    }
-
-    private fun isWhatsAppVideo(item: DownloadItem): Boolean {
-        val path = item.localFilePath ?: ""
-        return path.contains("WhatsApp", ignoreCase = true) ||
-            (item.title.startsWith("VID-", ignoreCase = true) && item.title.contains("-WA", ignoreCase = true))
-    }
-
-    private fun isGifItem(item: DownloadItem): Boolean {
-        val path = item.localFilePath ?: ""
-        return path.endsWith(".gif", ignoreCase = true) ||
-            item.url.endsWith(".gif", ignoreCase = true) ||
-            item.title.endsWith(".gif", ignoreCase = true) ||
-            path.contains("WhatsApp Animated Gifs", ignoreCase = true) ||
-            path.contains("Animated Gifs", ignoreCase = true)
-    }
-
-    private fun parseDurationSeconds(dur: String): Long {
-        if (dur.isBlank()) return 0L
-        val parts = dur.trim().split(":").mapNotNull { it.toLongOrNull() }
-        return when (parts.size) {
-            2 -> parts[0] * 60 + parts[1]
-            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
-            1 -> parts[0]
-            else -> 0L
-        }
     }
 
     val videos: StateFlow<List<DownloadItem>> = combine(
@@ -228,7 +286,17 @@ class VideosViewModel @Inject constructor(
                     .getDatabase(application)
                     .downloadDao()
                 dao.getAllDownloads()
-                    .map { list -> list.count { it.isVideo } to list.filter { it.isVideo }.map { "${it.songId}:${it.localPath}:${it.title}" } }
+                    .map { list ->
+                        val videoEntities = list.filter { entity ->
+                            val path = entity.localPath ?: ""
+                            val lower = path.lowercase(Locale.ROOT)
+                            entity.isVideo ||
+                                entity.mimeType?.startsWith("video/", ignoreCase = true) == true ||
+                                path.contains("/video/", ignoreCase = true) ||
+                                lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm")
+                        }
+                        videoEntities.size to videoEntities.map { "${it.songId}:${it.localPath}:${it.title}" }
+                    }
                     .distinctUntilChanged()
                     .drop(1)
                     .collect {
@@ -239,10 +307,13 @@ class VideosViewModel @Inject constructor(
     }
 
     private var loadVideosJob: Job? = null
+    @Volatile
+    private var loadVideosToken: Long = 0L
     private val playlistLock = Any()
 
     fun loadVideos() {
         loadVideosJob?.cancel()
+        val myToken = ++loadVideosToken
         loadVideosJob = viewModelScope.launch {
             _isLoading.value = true
             try {
@@ -254,7 +325,7 @@ class VideosViewModel @Inject constructor(
                         .filter { entity ->
                             val path = entity.localPath ?: ""
                             val lower = path.lowercase()
-                            val mime = entity.mimeType ?: if (path.startsWith("content://")) {
+                            val mime = entity.mimeType ?: if (path.startsWith("content://", ignoreCase = true)) {
                                 mediaCleanupRepository.getMimeTypeForUri(path)
                             } else null
                             entity.isVideo ||
@@ -264,8 +335,7 @@ class VideosViewModel @Inject constructor(
                         }
                         .mapNotNull { entity ->
                             val path = entity.localPath ?: return@mapNotNull null
-                            val sec = (entity.duration / 1000L).coerceAtLeast(0L)
-                            val durFormatted = if (sec > 0L) String.format("%02d:%02d", sec / 60, sec % 60) else ""
+                            val durFormatted = formatMediaDuration(entity.duration)
                             DownloadItem(
                                 id = "db_video_${entity.songId}",
                                 url = entity.youtubeUrl,
@@ -285,31 +355,17 @@ class VideosViewModel @Inject constructor(
                             )
                         }
                 }
-                val seenPaths = HashSet<String>()
-                val seenTitleSizes = HashSet<String>()
-                val merged = ArrayList<DownloadItem>()
-                for (item in (dbVideos + scanned)) {
-                    if (isGifItem(item)) continue
-                    val pathKey = (item.localFilePath ?: item.id).lowercase()
-                    val normTitle = item.title.lowercase().replace(Regex("[^a-z0-9]"), "")
-                    val sizeBucket = item.fileSizeBytes / 4096L
-                    val contentKey = if (normTitle.isNotBlank() && item.fileSizeBytes > 0L) "${normTitle}_$sizeBucket" else ""
-
-                    if (pathKey in seenPaths) continue
-                    if (contentKey.isNotEmpty() && contentKey in seenTitleSizes) continue
-
-                    seenPaths.add(pathKey)
-                    if (contentKey.isNotEmpty()) seenTitleSizes.add(contentKey)
-                    merged.add(item)
-                }
+                val merged = deduplicateVideos(dbVideos = dbVideos, scanned = scanned)
                 _rawVideos.value = merged
-                if (scanned.isNotEmpty() && merged.isNotEmpty()) {
-                    pruneMissingVideosFromPlaylists(merged.mapTo(HashSet()) { it.id })
-                }
+                _hasLoadedOnce.value = true
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 com.amurayada.music.utils.AuraLogger.w("VideosViewModel", e.message ?: "Error inesperado", e)
             } finally {
-                _isLoading.value = false
+                if (loadVideosToken == myToken) {
+                    _isLoading.value = false
+                }
             }
         }
     }
@@ -317,22 +373,52 @@ class VideosViewModel @Inject constructor(
     fun standardizeVideo(item: DownloadItem, onComplete: (Boolean) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             val oldPath = item.localFilePath
-            val success = FilenameStandardizer.standardizeItemFile(item)
-            if (success) {
-                val newPath = item.localFilePath
-                if (oldPath != null && newPath != null) {
-                    try {
-                        com.amurayada.music.data.database.DownloadDatabase
-                            .getDatabase(getApplication())
-                            .downloadDao()
-                            .updateDownloadPathAndTitle(oldPath, newPath, item.title)
-                    } catch (_: Exception) {}
-                    android.media.MediaScannerConnection.scanFile(
-                        getApplication(),
-                        arrayOf(oldPath, newPath),
-                        null
-                    ) { _, _ -> }
+            val result = FilenameStandardizer.standardizeFileOnDisk(oldPath)
+            if (result != null && oldPath != null) {
+                try {
+                    com.amurayada.music.data.database.DownloadDatabase
+                        .getDatabase(getApplication())
+                        .downloadDao()
+                        .updateDownloadPathAndTitle(oldPath, result.newPath, result.newTitle)
+                } catch (_: Exception) {}
+                if (item.id.startsWith("omnivault_video_")) {
+                    val newId = "omnivault_video_${File(result.newPath).absolutePath.lowercase(Locale.ROOT).hashCode()}"
+                    if (newId != item.id) {
+                        val updated = synchronized(playlistLock) {
+                            val current = _videoPlaylists.value
+                            if (current.any { item.id in it.videoIds }) {
+                                val next = current.map { pl ->
+                                    if (item.id in pl.videoIds) {
+                                        pl.copy(
+                                            videoIds = pl.videoIds.map { if (it == item.id) newId else it }.distinct()
+                                        )
+                                    } else pl
+                                }
+                                _videoPlaylists.value = next
+                                next
+                            } else null
+                        }
+                        if (updated != null) {
+                            persistVideoPlaylists(updated)
+                        }
+                    }
+                    _playbackQueue.update { queue ->
+                        queue.map { q ->
+                            if (q.id == item.id) q.copy(id = newId, title = result.newTitle, localFilePath = result.newPath) else q
+                        }
+                    }
+                } else {
+                    _playbackQueue.update { queue ->
+                        queue.map { q ->
+                            if (q.id == item.id) q.copy(title = result.newTitle, localFilePath = result.newPath) else q
+                        }
+                    }
                 }
+                android.media.MediaScannerConnection.scanFile(
+                    getApplication(),
+                    arrayOf(oldPath, result.newPath),
+                    null
+                ) { _, _ -> }
                 loadVideos()
                 withContext(Dispatchers.Main) { onComplete(true) }
             } else {
@@ -354,45 +440,22 @@ class VideosViewModel @Inject constructor(
             if (!path.isNullOrBlank()) {
                 dao.deleteDownloadByPath(path)
             }
-            try {
-                val dbVideos = dao.getDownloadsByType(true)
-                val targetName = path?.let { java.io.File(it).name }
-                dbVideos.filter { entity ->
-                    (item.fileSizeBytes > 0L && entity.fileSize == item.fileSizeBytes && entity.title.equals(item.title, ignoreCase = true)) ||
-                        (!targetName.isNullOrBlank() && entity.localPath?.endsWith("/$targetName", ignoreCase = true) == true)
-                }.forEach { entity ->
-                    dao.deleteDownloadById(entity.songId)
-                }
-            } catch (_: Exception) {}
         }
+        _playbackQueue.update { queue -> queue.filterNot { it.id == item.id } }
         purgeVideoFromPlaylists(item.id)
     }
 
     private fun purgeVideoFromPlaylists(videoId: String) {
-        val current = _videoPlaylists.value
-        if (current.none { videoId in it.videoIds }) return
-        val updated = current.map { pl ->
-            if (videoId in pl.videoIds) pl.copy(videoIds = pl.videoIds.filterNot { it == videoId }) else pl
+        val updated = synchronized(playlistLock) {
+            val current = _videoPlaylists.value
+            if (current.none { videoId in it.videoIds }) return
+            val next = current.map { pl ->
+                if (videoId in pl.videoIds) pl.copy(videoIds = pl.videoIds.filterNot { it == videoId }) else pl
+            }
+            _videoPlaylists.value = next
+            next
         }
-        _videoPlaylists.value = updated
         persistVideoPlaylists(updated)
-    }
-
-    private fun pruneMissingVideosFromPlaylists(validVideoIds: Set<String>) {
-        val current = _videoPlaylists.value
-        if (current.isEmpty() || validVideoIds.isEmpty()) return
-        var changed = false
-        val updated = current.map { pl ->
-            val filtered = pl.videoIds.filter { it in validVideoIds }
-            if (filtered.size != pl.videoIds.size) {
-                changed = true
-                pl.copy(videoIds = filtered)
-            } else pl
-        }
-        if (changed) {
-            _videoPlaylists.value = updated
-            persistVideoPlaylists(updated)
-        }
     }
 
     fun confirmVideoDeleted(item: DownloadItem) {
@@ -415,22 +478,40 @@ class VideosViewModel @Inject constructor(
 
     fun deleteVideosBatch(
         items: List<DownloadItem>,
-        onRequirePermission: (IntentSenderRequest) -> Unit,
+        onRequirePermission: (IntentSenderRequest, Int, List<DownloadItem>) -> Unit,
         onComplete: (Int) -> Unit
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            when (val res = mediaCleanupRepository.deleteBatchVideos(items)) {
-                is BatchVideoDeleteResult.RequiresPermission -> {
-                    res.deletedItems.forEach { removeVideoFromDb(it) }
-                    withContext(Dispatchers.Main) {
-                        onRequirePermission(IntentSenderRequest.Builder(res.intentSender).build())
+            try {
+                when (val res = mediaCleanupRepository.deleteBatchVideos(items)) {
+                    is BatchVideoDeleteResult.RequiresPermission -> {
+                        res.deletedItems.forEach {
+                            try { removeVideoFromDb(it) } catch (_: Exception) {}
+                        }
+                        if (res.deletedItems.isNotEmpty()) {
+                            loadVideos()
+                        }
+                        withContext(Dispatchers.Main) {
+                            onRequirePermission(
+                                IntentSenderRequest.Builder(res.intentSender).build(),
+                                res.deletedItems.size,
+                                res.pendingItems
+                            )
+                        }
+                    }
+                    is BatchVideoDeleteResult.Completed -> {
+                        res.deletedItems.forEach {
+                            try { removeVideoFromDb(it) } catch (_: Exception) {}
+                        }
+                        loadVideos()
+                        withContext(Dispatchers.Main) { onComplete(res.deletedItems.size) }
                     }
                 }
-                is BatchVideoDeleteResult.Completed -> {
-                    res.deletedItems.forEach { removeVideoFromDb(it) }
-                    loadVideos()
-                    withContext(Dispatchers.Main) { onComplete(res.deletedItems.size) }
-                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                com.amurayada.music.utils.AuraLogger.w("VideosViewModel", "deleteVideosBatch failed: ${e.message}", e)
+                withContext(Dispatchers.Main) { onComplete(0) }
             }
         }
     }
@@ -467,7 +548,7 @@ class VideosViewModel @Inject constructor(
         File(getApplication<Application>().filesDir, "video_playlists.json")
 
     private fun loadVideoPlaylists() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(playlistWriteDispatcher) {
             try {
                 val ctx = getApplication<Application>()
                 val file = playlistsFile()
@@ -511,7 +592,19 @@ class VideosViewModel @Inject constructor(
                         )
                     }
                 }
-                _videoPlaylists.value = parsed
+                var mergedToPersist: List<VideoPlaylist>? = null
+                synchronized(playlistLock) {
+                    val existing = _videoPlaylists.value
+                    _videoPlaylists.value = if (existing.isEmpty()) {
+                        parsed
+                    } else {
+                        val existingIds = existing.mapTo(HashSet()) { it.id }
+                        val merged = existing + parsed.filterNot { it.id in existingIds }
+                        mergedToPersist = merged
+                        merged
+                    }
+                }
+                mergedToPersist?.let { writeVideoPlaylistsToDisk(it, allowEmpty = false) }
             } catch (e: Exception) {
                 com.amurayada.music.utils.AuraLogger.w("VideosViewModel", e.message ?: "Error inesperado", e)
             }
@@ -521,29 +614,43 @@ class VideosViewModel @Inject constructor(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val playlistWriteDispatcher = Dispatchers.IO.limitedParallelism(1)
 
-    private fun persistVideoPlaylists(list: List<VideoPlaylist>) {
+    private fun writeVideoPlaylistsToDisk(list: List<VideoPlaylist>, allowEmpty: Boolean) {
+        val arr = JSONArray()
+        list.forEach { pl ->
+            val obj = JSONObject().apply {
+                put("id", pl.id)
+                put("name", pl.name)
+                put("createdAt", pl.createdAt)
+                put("videoIds", JSONArray(pl.videoIds))
+            }
+            arr.put(obj)
+        }
+        val serialized = arr.toString()
+        val dest = playlistsFile()
+        val tmp = File(dest.parentFile, "video_playlists.json.tmp")
+        try {
+            tmp.writeText(serialized)
+            if (!tmp.renameTo(dest)) {
+                dest.writeText(serialized)
+                tmp.delete()
+            }
+        } catch (e: Exception) {
+            try { tmp.delete() } catch (_: Exception) {}
+            throw e
+        }
+        PlaylistBackupManager.saveBackup(
+            context = getApplication(),
+            fileName = "video_playlists.json",
+            jsonContent = serialized,
+            allowEmpty = allowEmpty
+        )
+    }
+
+    private fun persistVideoPlaylists(list: List<VideoPlaylist>, allowEmpty: Boolean = false) {
         viewModelScope.launch(playlistWriteDispatcher) {
-            synchronized(playlistLock) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 try {
-                    val arr = JSONArray()
-                    list.forEach { pl ->
-                        val obj = JSONObject().apply {
-                            put("id", pl.id)
-                            put("name", pl.name)
-                            put("createdAt", pl.createdAt)
-                            put("videoIds", JSONArray(pl.videoIds))
-                        }
-                        arr.put(obj)
-                    }
-                    val serialized = arr.toString()
-                    val dest = playlistsFile()
-                    val tmp = File(dest.parentFile, "video_playlists.json.tmp")
-                    tmp.writeText(serialized)
-                    if (!tmp.renameTo(dest)) {
-                        dest.writeText(serialized)
-                        tmp.delete()
-                    }
-                    PlaylistBackupManager.saveBackup(getApplication(), "video_playlists.json", serialized)
+                    writeVideoPlaylistsToDisk(list, allowEmpty = allowEmpty)
                 } catch (e: Exception) {
                     com.amurayada.music.utils.AuraLogger.w("VideosViewModel", e.message ?: "Error inesperado", e)
                 }
@@ -551,13 +658,17 @@ class VideosViewModel @Inject constructor(
         }
     }
 
-    private inline fun mutateVideoPlaylists(transform: (List<VideoPlaylist>) -> List<VideoPlaylist>): List<VideoPlaylist> {
-        return synchronized(playlistLock) {
-            val updated = transform(_videoPlaylists.value)
-            _videoPlaylists.value = updated
-            persistVideoPlaylists(updated)
-            updated
+    private inline fun mutateVideoPlaylists(
+        allowEmptyBackup: Boolean = false,
+        transform: (List<VideoPlaylist>) -> List<VideoPlaylist>
+    ): List<VideoPlaylist> {
+        val updated = synchronized(playlistLock) {
+            val next = transform(_videoPlaylists.value)
+            _videoPlaylists.value = next
+            next
         }
+        persistVideoPlaylists(updated, allowEmpty = allowEmptyBackup)
+        return updated
     }
 
     fun createVideoPlaylist(name: String, initialVideoIds: List<String> = emptyList()): VideoPlaylist? {
@@ -581,7 +692,7 @@ class VideosViewModel @Inject constructor(
     }
 
     fun deleteVideoPlaylist(playlistId: String) {
-        mutateVideoPlaylists { list -> list.filterNot { it.id == playlistId } }
+        mutateVideoPlaylists(allowEmptyBackup = true) { list -> list.filterNot { it.id == playlistId } }
     }
 
     fun addVideosToPlaylist(playlistId: String, videoIds: List<String>) {

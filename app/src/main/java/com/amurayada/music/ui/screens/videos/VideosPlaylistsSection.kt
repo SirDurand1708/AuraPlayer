@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.widget.Toast
-import androidx.activity.result.IntentSenderRequest
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -69,10 +69,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
+import com.amurayada.music.R
+import com.amurayada.music.model.DownloadItem
 import com.amurayada.music.ui.theme.LocalAuraPalette
 import com.amurayada.music.ui.viewmodel.VideoPlaylist
 import com.amurayada.music.ui.viewmodel.VideosViewModel
-import com.amurayada.music.model.DownloadItem
 import java.io.File
 
 internal fun shareVideoItem(context: Context, video: DownloadItem) {
@@ -121,7 +122,7 @@ internal fun VideosPlaylistsSection(
     onDeletePlaylist: (VideoPlaylist) -> Unit,
     onAddVideoToPlaylist: (DownloadItem) -> Unit,
     onVideoClick: (DownloadItem) -> Unit,
-    onRequireDeletePermission: (DownloadItem, IntentSenderRequest) -> Unit
+    onRequestDeleteVideo: (DownloadItem) -> Unit
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -165,7 +166,7 @@ internal fun VideosPlaylistsSection(
                     onClick = onShowCreatePlaylist,
                     shape = CircleShape,
                     color = VideoNeonCyan,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -294,7 +295,7 @@ internal fun VideosPlaylistsSection(
                             Box {
                                 IconButton(
                                     onClick = { plMenuExpanded = true },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(44.dp)
                                 ) {
                                     Icon(
                                         Icons.Rounded.MoreVert,
@@ -349,7 +350,7 @@ internal fun VideosPlaylistsSection(
                 ) {
                     IconButton(
                         onClick = { onOpenPlaylist(null) },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
@@ -417,7 +418,7 @@ internal fun VideosPlaylistsSection(
                         shape = CircleShape,
                         color = if (canPlay) VideoNeonCyan else VideoTitaniumCard,
                         border = if (canPlay) null else BorderStroke(1.dp, VideoBorderSlate),
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -433,7 +434,7 @@ internal fun VideosPlaylistsSection(
                         shape = CircleShape,
                         color = VideoTitaniumCard,
                         border = BorderStroke(1.dp, VideoBorderSlate),
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -486,7 +487,7 @@ internal fun VideosPlaylistsSection(
                     VideoMediaCollection(
                         items = plVideos,
                         isGridView = isGridView,
-                        selectedVideoIds = null,
+                        selectedVideoIds = emptySet(),
                         allowSelection = false,
                         onVideoClick = { video ->
                             val now = SystemClock.elapsedRealtime()
@@ -500,7 +501,9 @@ internal fun VideosPlaylistsSection(
                             videosViewModel.standardizeVideo(video) { success ->
                                 Toast.makeText(
                                     appContext,
-                                    if (success) "Nombre estandarizado con éxito" else "No se pudo renombrar el archivo",
+                                    appContext.getString(
+                                        if (success) R.string.videos_standardize_ok else R.string.videos_standardize_fail
+                                    ),
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -512,17 +515,7 @@ internal fun VideosPlaylistsSection(
                         },
                         onShare = { video -> shareVideoItem(context, video) },
                         onDelete = { video ->
-                            videosViewModel.deleteVideo(
-                                item = video,
-                                onRequirePermission = { req -> onRequireDeletePermission(video, req) },
-                                onComplete = { success ->
-                                    Toast.makeText(
-                                        appContext,
-                                        if (success) "Video eliminado" else "No se pudo eliminar el video",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            )
+                            onRequestDeleteVideo(video)
                         }
                     )
                 }

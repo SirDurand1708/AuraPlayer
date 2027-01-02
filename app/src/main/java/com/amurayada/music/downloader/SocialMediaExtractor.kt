@@ -3,6 +3,7 @@ package com.amurayada.music.downloader
 import com.google.gson.JsonParser
 import com.amurayada.music.model.MediaFormat
 import com.amurayada.music.model.PlatformType
+import com.amurayada.music.utils.SafeHttpUrlValidator
 import com.amurayada.music.utils.UrlUtils
 import com.amurayada.music.data.newpipe.NewPipeDownloader
 import org.schabi.newpipe.extractor.NewPipe
@@ -32,13 +33,13 @@ internal object SocialMediaExtractor {
 
             MediaExtractor.client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
+                    val body = SafeHttpUrlValidator.readBoundedString(resp.body)
                     val json = JsonParser.parseString(body).asJsonObject
                     if (json.get("code")?.asInt == 0) {
                         val data = json.getAsJsonObject("data")
                         val title = data?.get("title")?.asString?.ifBlank { "TikTok Video" } ?: "TikTok Video"
                         val author = data?.getAsJsonObject("author")?.get("nickname")?.asString ?: "TikTok Creator"
-                        val cover = data?.get("cover")?.asString ?: ""
+                        val cover = data?.get("cover")?.asString?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) } ?: ""
                         val duration = data?.get("duration")?.asInt ?: 0
                         val durationStr = if (duration > 0) String.format("%02d:%02d", duration / 60, duration % 60) else ""
 
@@ -141,13 +142,13 @@ internal object SocialMediaExtractor {
 
             MediaExtractor.client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
+                    val body = SafeHttpUrlValidator.readBoundedString(resp.body)
                     val json = JsonParser.parseString(body).asJsonObject
                     if (json.get("code")?.asInt == 0) {
                         val data = json.getAsJsonObject("data")
                         val title = data?.get("title")?.asString?.ifBlank { platform.displayName } ?: platform.displayName
                         val author = data?.getAsJsonObject("author")?.get("nickname")?.asString ?: platform.displayName
-                        val cover = data?.get("cover")?.asString ?: ""
+                        val cover = data?.get("cover")?.asString?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) } ?: ""
 
                         return MediaPreview(
                             title = title,
@@ -181,7 +182,7 @@ internal object SocialMediaExtractor {
 
             MediaExtractor.client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
+                    val body = SafeHttpUrlValidator.readBoundedString(resp.body)
                     val json = JsonParser.parseString(body).asJsonObject
                     if (json.get("code")?.asInt == 0) {
                         return parseTikWMResponse(json, requestedFormat)
@@ -201,7 +202,7 @@ internal object SocialMediaExtractor {
 
             MediaExtractor.client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
+                    val body = SafeHttpUrlValidator.readBoundedString(resp.body)
                     val json = JsonParser.parseString(body).asJsonObject
                     if (json.get("code")?.asInt == 0) {
                         return parseTikWMResponse(json, requestedFormat)
@@ -212,14 +213,14 @@ internal object SocialMediaExtractor {
 
         // 3. Fallback a OpenGraph
         val og = UniversalWebExtractor.parseOpenGraph(url)
-        val videoUrl = og["video"] ?: og["stream"]
+        val videoUrl = (og["video"] ?: og["stream"])?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) }
         if (!videoUrl.isNullOrBlank()) {
             return ExtractedMediaInfo(
                 title = og["title"] ?: "TikTok Video",
                 directStreamUrl = videoUrl,
                 format = requestedFormat,
                 author = "TikTok",
-                thumbnailUrl = og["image"] ?: ""
+                thumbnailUrl = og["image"]?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) } ?: ""
             )
         }
 
@@ -242,8 +243,12 @@ internal object SocialMediaExtractor {
             data.get("play")?.takeIf { it.isJsonPrimitive }?.asString ?: throw Exception("No se encontró video disponible en este enlace")
         }
 
-        val fullStreamUrl = if (streamUrl.startsWith("http")) streamUrl else "https://www.tikwm.com$streamUrl"
-        val fullCoverUrl = if (cover.isNotBlank() && !cover.startsWith("http")) "https://www.tikwm.com$cover" else cover
+        val fullStreamUrl = if (streamUrl.startsWith("/")) "https://www.tikwm.com$streamUrl" else streamUrl
+        if (!SafeHttpUrlValidator.isSafeHttpUrl(fullStreamUrl, allowHttp = false)) {
+            throw Exception("URL de stream no válida o insegura")
+        }
+        val rawCoverUrl = if (cover.startsWith("/")) "https://www.tikwm.com$cover" else cover
+        val fullCoverUrl = rawCoverUrl.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) } ?: ""
 
         return ExtractedMediaInfo(
             title = title,
@@ -307,11 +312,11 @@ internal object SocialMediaExtractor {
                         }
                     }
 
-                    val streamUrl = if (requestedFormat == MediaFormat.MP4_720 && sdUrl != null) {
+                    val streamUrl = (if (requestedFormat == MediaFormat.MP4_720 && sdUrl != null) {
                         sdUrl
                     } else {
                         hdUrl ?: sdUrl
-                    }
+                    })?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) }
 
                     if (!streamUrl.isNullOrBlank()) {
                         var title = "Video de Facebook"
@@ -357,7 +362,7 @@ internal object SocialMediaExtractor {
 
         // Fallback: versión móvil
         try {
-            val mobileUrl = if (url.contains("facebook.com")) {
+            val mobileUrl = if (SafeHttpUrlValidator.hostMatches(url, "facebook.com")) {
                 url.replace("www.facebook.com", "mbasic.facebook.com").replace("web.facebook.com", "mbasic.facebook.com")
             } else url
 
@@ -373,13 +378,15 @@ internal object SocialMediaExtractor {
                     if (videoMatcher.find()) {
                         val encodedStream = videoMatcher.group(1)
                         val stream = java.net.URLDecoder.decode(encodedStream, "UTF-8")
-                        return ExtractedMediaInfo(
-                            title = "Facebook Video",
-                            directStreamUrl = stream,
-                            format = requestedFormat,
-                            author = "Facebook",
-                            requestHeaders = mapOf("User-Agent" to MediaExtractor.BROWSER_USER_AGENT)
-                        )
+                        if (SafeHttpUrlValidator.isSafeHttpUrl(stream, allowHttp = false)) {
+                            return ExtractedMediaInfo(
+                                title = "Facebook Video",
+                                directStreamUrl = stream,
+                                format = requestedFormat,
+                                author = "Facebook",
+                                requestHeaders = mapOf("User-Agent" to MediaExtractor.BROWSER_USER_AGENT)
+                            )
+                        }
                     }
                 }
             }
@@ -399,7 +406,7 @@ internal object SocialMediaExtractor {
 
             MediaExtractor.client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
+                    val body = SafeHttpUrlValidator.readBoundedString(resp.body)
                     val json = JsonParser.parseString(body).asJsonObject
                     if (json.get("code")?.asInt == 0) {
                         return parseTikWMResponse(json, requestedFormat)
@@ -410,7 +417,7 @@ internal object SocialMediaExtractor {
 
         // 2. Extractor OpenGraph con User-Agent de rastreador oficial (Facebook / Twitter)
         val og = UniversalWebExtractor.parseOpenGraph(url)
-        val stream = og["video"] ?: og["stream"]
+        val stream = (og["video"] ?: og["stream"])?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) }
         if (!stream.isNullOrBlank()) {
             val cleanTitle = og["title"] ?: "Social Media Video"
             return ExtractedMediaInfo(
@@ -418,7 +425,7 @@ internal object SocialMediaExtractor {
                 directStreamUrl = stream,
                 format = requestedFormat,
                 author = "Social",
-                thumbnailUrl = og["image"] ?: ""
+                thumbnailUrl = og["image"]?.takeIf { SafeHttpUrlValidator.isSafeHttpUrl(it, allowHttp = false) } ?: ""
             )
         }
 

@@ -155,9 +155,11 @@ class MainActivity : ComponentActivity() {
             "mediaPermissionLauncher: resultCode=${result.resultCode}"
         )
         if (result.resultCode == android.app.Activity.RESULT_OK) {
-            libraryViewModel.retryPendingTagEdit(this)
-            libraryViewModel.completePendingDeleteIfAny()
-            libraryViewModel.loadLibrary()
+            val retriedTagEdit = libraryViewModel.retryPendingTagEdit(this)
+            val startedAsyncDelete = libraryViewModel.completePendingDeleteIfAny()
+            if (!retriedTagEdit && !startedAsyncDelete) {
+                libraryViewModel.loadLibrary()
+            }
         } else {
             libraryViewModel.clearPendingPermissionActions()
         }
@@ -270,6 +272,7 @@ class MainActivity : ComponentActivity() {
                     mediaPermissionLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
                 } catch (e: Exception) {
                     com.amurayada.music.utils.AuraLogger.e("MainActivity", "Error launching permission IntentSender", e)
+                    libraryViewModel.clearPendingPermissionActions()
                 } finally {
                     libraryViewModel.clearPermissionEvent()
                 }
@@ -499,15 +502,23 @@ class MainActivity : ComponentActivity() {
                 if (intent.type == "text/plain" || forceOpen) {
                     val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
                     val extracted = com.amurayada.music.utils.UrlUtils.extractUrlFromText(text)?.trim()
-                    if (!extracted.isNullOrBlank() &&
-                        (extracted.startsWith("http://", ignoreCase = true) || extracted.startsWith("https://", ignoreCase = true))
-                    ) {
-                        downloadViewModel.urlInput.value = extracted
-                        downloadViewModel.analyzeUrl(extracted)
-                        pendingSharedDownloadsNav = true
-                        intent.action = null
-                        intent.removeExtra(QuickDownloadActivity.EXTRA_FORCE_OPEN_MAIN_DOWNLOADER)
+                    if (!extracted.isNullOrBlank()) {
+                        if (com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(extracted)) {
+                            downloadViewModel.abortAnalysis()
+                            downloadViewModel.mediaPreview.value = null
+                            downloadViewModel.clipRange.value = null
+                            downloadViewModel.analyzeTimeoutMessage.value = null
+                            downloadViewModel.batchUrls.value = emptyList()
+                            downloadViewModel.urlInput.value = extracted
+                            downloadViewModel.pendingSwitchToNewTab.value = true
+                            downloadViewModel.analyzeUrl(extracted)
+                            pendingSharedDownloadsNav = true
+                        } else {
+                            android.widget.Toast.makeText(this, "Enlace compartido no permitido o inválido", android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     }
+                    intent.action = null
+                    intent.removeExtra(QuickDownloadActivity.EXTRA_FORCE_OPEN_MAIN_DOWNLOADER)
                 }
             }
             ACTION_PLAY_DOWNLOADED -> {

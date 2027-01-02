@@ -66,6 +66,12 @@ class DownloadViewModel @Inject constructor(
         val alreadyDownloaded: Boolean
     )
 
+    data class DuplicateDownloadWarning(
+        val url: String,
+        val format: MediaFormat,
+        val clipRange: VideoClipRange? = null
+    )
+
     private val searchRepository: com.amurayada.music.data.repository.SearchRepository by lazy {
         com.amurayada.music.data.repository.SearchRepositoryImpl(application.applicationContext)
     }
@@ -76,8 +82,12 @@ class DownloadViewModel @Inject constructor(
     private val _ytPlaylistTracksState = MutableStateFlow<YtPlaylistTracksUiState>(YtPlaylistTracksUiState.Idle)
     val ytPlaylistTracksState: StateFlow<YtPlaylistTracksUiState> = _ytPlaylistTracksState.asStateFlow()
 
+    private var loadUserPlaylistsJob: Job? = null
+    private var loadPlaylistTracksJob: Job? = null
+
     fun loadUserPlaylists() {
-        viewModelScope.launch {
+        loadUserPlaylistsJob?.cancel()
+        loadUserPlaylistsJob = viewModelScope.launch {
             if (!manageYouTubeSessionUseCase.isLoggedIn()) {
                 _ytPlaylistsState.value = YtPlaylistsUiState.AuthExpired
                 return@launch
@@ -106,8 +116,9 @@ class DownloadViewModel @Inject constructor(
     }
 
     fun loadPlaylistTracks(playlist: com.amurayada.music.data.model.Playlist) {
-        viewModelScope.launch {
-            val remoteId = playlist.remoteId ?: return@launch
+        val remoteId = playlist.remoteId ?: return
+        loadPlaylistTracksJob?.cancel()
+        loadPlaylistTracksJob = viewModelScope.launch {
             _ytPlaylistTracksState.value = YtPlaylistTracksUiState.Loading(playlist.name)
             try {
                 val songs = withContext(Dispatchers.IO) {
@@ -116,6 +127,7 @@ class DownloadViewModel @Inject constructor(
                 val downloadedUrls = withContext(Dispatchers.IO) {
                     universalEngine.getDownloadedNormalizedUrls(isVideo = false)
                 }
+                val seenNormalized = HashSet<String>()
                 val items = songs.mapNotNull { song ->
                     val raw = song.path.trim()
                     if (raw.isBlank()) return@mapNotNull null
@@ -125,6 +137,7 @@ class DownloadViewModel @Inject constructor(
                         else -> return@mapNotNull null
                     }
                     val norm = com.amurayada.music.utils.UrlUtils.normalizeMediaUrl(url)
+                    if (!seenNormalized.add(norm)) return@mapNotNull null
                     YtPlaylistTrackItem(
                         song = song,
                         url = url,
@@ -144,6 +157,8 @@ class DownloadViewModel @Inject constructor(
     }
 
     fun clearYtPlaylistTracks() {
+        loadPlaylistTracksJob?.cancel()
+        loadPlaylistTracksJob = null
         _ytPlaylistTracksState.value = YtPlaylistTracksUiState.Idle
     }
 
@@ -156,11 +171,7 @@ class DownloadViewModel @Inject constructor(
     val downloadedAudioSongs: StateFlow<List<Song>> = _downloadedSongs
         .map { list ->
             list.filterNot { song ->
-                val lower = song.path.lowercase()
-                song.mimeType?.startsWith("video/", ignoreCase = true) == true ||
-                    song.album.equals("Video", ignoreCase = true) ||
-                    song.path.contains("/video/", ignoreCase = true) ||
-                    lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm")
+                com.amurayada.music.ui.screens.downloads.isDownloadedVideoSong(song)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -182,9 +193,10 @@ class DownloadViewModel @Inject constructor(
     val hybridPlaylistPromptUrl = MutableStateFlow<String?>(null)
     val playlistEntries = MutableStateFlow<List<com.amurayada.music.downloader.PlaylistEntryPreview>>(emptyList())
     val isExtractingPlaylist = MutableStateFlow(false)
-    val duplicateWarning = MutableStateFlow<Pair<String, MediaFormat>?>(null)
+    val duplicateWarning = MutableStateFlow<DuplicateDownloadWarning?>(null)
     val lastQueuedUrl = MutableStateFlow<String?>(null)
     val batchFeedbackMessage = MutableStateFlow<String?>(null)
+    val pendingSwitchToNewTab = MutableStateFlow(false)
     private var analyzeJob: Job? = null
     private var activeAnalyzeProcessId: String? = null
     
@@ -200,10 +212,19 @@ class DownloadViewModel @Inject constructor(
                 val toAutoResume = universalEngine.restorePersistedQueueOnStartup()
                 if (toAutoResume.isNotEmpty()) {
                     com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
+                    var serviceStarted = false
                     toAutoResume.forEach { item ->
                         val fmt = MediaFormat.entries.firstOrNull { it.name == item.formatName } ?: MediaFormat.M4A
-                        if (!MediaDownloadService.startDownload(getApplication(), item.url, fmt, item.processId)) {
-                            universalEngine.enqueueDownload(item.url, fmt, item.processId)
+                        val clip = if (item.clipStartSec != null && item.clipEndSec != null) {
+                            VideoClipRange(item.clipStartSec, item.clipEndSec).takeIf { it.isValid() }
+                        } else null
+                        if (!serviceStarted) {
+                            serviceStarted = MediaDownloadService.startDownload(getApplication(), item.url, fmt, item.processId, clip)
+                            if (!serviceStarted) {
+                                universalEngine.enqueueDownload(item.url, fmt, item.processId, clip)
+                            }
+                        } else {
+                            universalEngine.enqueueDownload(item.url, fmt, item.processId, clip)
                         }
                     }
                 }
@@ -302,7 +323,7 @@ class DownloadViewModel @Inject constructor(
         } else {
             "https://music.youtube.com/watch?v=$raw"
         }
-        startUniversalDownload(sourceUrl, MediaFormat.M4A)
+        startUniversalDownload(sourceUrl, MediaFormat.M4A, explicitProcessId = "song_${song.id}")
     }
 
     fun downloadAlbum(songs: List<Song>) {
@@ -319,6 +340,7 @@ class DownloadViewModel @Inject constructor(
         activeAnalyzeProcessId?.let { universalEngine.cancelAnalysisProcess(it) }
         activeAnalyzeProcessId = null
         isAnalyzing.value = false
+        isExtractingPlaylist.value = false
         analyzeTimeoutMessage.value = null
     }
 
@@ -329,24 +351,52 @@ class DownloadViewModel @Inject constructor(
     ) {
         val trimmed = url.trim()
         if (trimmed.isBlank()) return
+        if (!com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(trimmed)) {
+            analyzeTimeoutMessage.value = "Enlace no permitido o inválido. Usa una URL pública HTTP/HTTPS."
+            return
+        }
 
         analyzeJob?.cancel()
         activeAnalyzeProcessId?.let { universalEngine.cancelAnalysisProcess(it) }
         activeAnalyzeProcessId = null
         analyzeTimeoutMessage.value = null
         hybridPlaylistPromptUrl.value = null
+        mediaPreview.value = null
         clipRange.value = null
+        isExtractingPlaylist.value = false
 
         val allExtracted = com.amurayada.music.utils.UrlUtils.extractAllUrlsFromText(trimmed)
+        val singleUrl: String
         if (allExtracted.size > 1) {
-            batchUrls.value = allExtracted
-            mediaPreview.value = null
+            val safeBatch = allExtracted.filter { com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(it) }
+            when {
+                safeBatch.size > 1 -> {
+                    batchUrls.value = safeBatch
+                    mediaPreview.value = null
+                    isAnalyzing.value = false
+                    return
+                }
+                safeBatch.size == 1 -> {
+                    batchUrls.value = emptyList()
+                    urlInput.value = safeBatch.first()
+                    singleUrl = safeBatch.first()
+                }
+                else -> {
+                    batchUrls.value = emptyList()
+                    analyzeTimeoutMessage.value = "Los enlaces pegados no son URLs públicas válidas."
+                    isAnalyzing.value = false
+                    return
+                }
+            }
+        } else {
+            batchUrls.value = emptyList()
+            singleUrl = allExtracted.firstOrNull() ?: trimmed
+        }
+        if (!com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(singleUrl)) {
+            analyzeTimeoutMessage.value = "Enlace no permitido o inválido. Usa una URL pública HTTP/HTTPS."
             isAnalyzing.value = false
             return
         }
-        batchUrls.value = emptyList()
-
-        val singleUrl = allExtracted.firstOrNull() ?: trimmed
 
         if (!forceSingleVideo && !forcePlaylist && com.amurayada.music.utils.UrlUtils.isHybridPlaylistUrl(singleUrl)) {
             hybridPlaylistPromptUrl.value = singleUrl
@@ -413,6 +463,7 @@ class DownloadViewModel @Inject constructor(
                             (!fastPreview.title.startsWith("Enlace de ") || fastPreview.thumbnailUrl.isNotBlank())
 
                         if (isMeaningfulFastPreview) {
+                            extractedDurationMs = com.amurayada.music.ui.components.parseDurationTextToMs(fastPreview.durationText)
                             fastPreview
                         } else {
                             val meta = universalEngine.extractMetadata(targetUrl, selectedFormat.value, processId)
@@ -472,14 +523,16 @@ class DownloadViewModel @Inject constructor(
             } finally {
                 if (activeAnalyzeProcessId == processId) {
                     activeAnalyzeProcessId = null
+                    isAnalyzing.value = false
                 }
-                isAnalyzing.value = false
             }
         }
     }
 
     private fun extractPlaylist(playlistUrl: String) {
         analyzeJob?.cancel()
+        val plToken = "pl_ui_${System.currentTimeMillis()}"
+        activeAnalyzeProcessId = plToken
         analyzeJob = viewModelScope.launch {
             isExtractingPlaylist.value = true
             isAnalyzing.value = true
@@ -498,8 +551,11 @@ class DownloadViewModel @Inject constructor(
             } catch (e: Exception) {
                 analyzeTimeoutMessage.value = "Error leyendo playlist: ${e.localizedMessage ?: "revisa tu conexión"}"
             } finally {
-                isExtractingPlaylist.value = false
-                isAnalyzing.value = false
+                if (activeAnalyzeProcessId == plToken) {
+                    activeAnalyzeProcessId = null
+                    isExtractingPlaylist.value = false
+                    isAnalyzing.value = false
+                }
             }
         }
     }
@@ -514,10 +570,15 @@ class DownloadViewModel @Inject constructor(
         forceDuplicate: Boolean = false,
         useExplicitClipRange: Boolean = false,
         explicitClipRange: VideoClipRange? = null,
+        explicitProcessId: String? = null,
         onDispatched: () -> Unit = {}
     ) {
         val trimmed = url.trim()
         if (trimmed.isBlank()) return
+        if (!com.amurayada.music.utils.SafeHttpUrlValidator.isSafeHttpUrl(trimmed)) {
+            analyzeTimeoutMessage.value = "Enlace no permitido o inválido. Usa una URL pública HTTP/HTTPS."
+            return
+        }
         val activeClipRange = if (useExplicitClipRange) {
             explicitClipRange?.takeIf { it.isValid() }
         } else {
@@ -529,10 +590,16 @@ class DownloadViewModel @Inject constructor(
                     universalEngine.isAlreadyDownloaded(trimmed, !format.isAudio, activeClipRange)
                 }
             ) {
-                duplicateWarning.value = trimmed to format
+                duplicateWarning.value = DuplicateDownloadWarning(trimmed, format, activeClipRange)
                 return@launch
             }
-            dispatchSingleDownload(trimmed, format, activeClipRange, clearDraft = !useExplicitClipRange)
+            dispatchSingleDownload(
+                trimmed = trimmed,
+                format = format,
+                activeClipRange = activeClipRange,
+                clearDraft = !useExplicitClipRange,
+                explicitProcessId = explicitProcessId
+            )
             onDispatched()
         }
     }
@@ -541,13 +608,14 @@ class DownloadViewModel @Inject constructor(
         trimmed: String,
         format: MediaFormat,
         activeClipRange: VideoClipRange? = null,
-        clearDraft: Boolean = true
+        clearDraft: Boolean = true,
+        explicitProcessId: String? = null
     ) {
         lastQueuedUrl.value = trimmed
         com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
 
-        if (!MediaDownloadService.startDownload(getApplication(), trimmed, format, clipRange = activeClipRange)) {
-            universalEngine.enqueueDownload(trimmed, format, clipRange = activeClipRange)
+        if (!MediaDownloadService.startDownload(getApplication(), trimmed, format, processId = explicitProcessId, clipRange = activeClipRange)) {
+            universalEngine.enqueueDownload(trimmed, format, processId = explicitProcessId, clipRange = activeClipRange)
         }
 
         if (clearDraft) {
@@ -590,13 +658,18 @@ class DownloadViewModel @Inject constructor(
                 skipDuplicates = skipDuplicates
             )
 
-            var enqueued = 0
+            // Encolar todo el lote en el motor y arrancar MediaDownloadService una sola vez (evita FGS storm)
+            val toEnqueue = filterResult.urlsToEnqueue
+            val enqueued = toEnqueue.size
             val skipped = filterResult.skippedCount
-            for (u in filterResult.urlsToEnqueue) {
-                if (!MediaDownloadService.startDownload(getApplication(), u, format)) {
-                    universalEngine.enqueueDownload(u, format)
+            if (toEnqueue.isNotEmpty()) {
+                val first = toEnqueue.first()
+                for (i in 1 until toEnqueue.size) {
+                    universalEngine.enqueueDownload(toEnqueue[i], format)
                 }
-                enqueued++
+                if (!MediaDownloadService.startDownload(getApplication(), first, format)) {
+                    universalEngine.enqueueDownload(first, format)
+                }
             }
             urlInput.value = ""
             mediaPreview.value = null
@@ -607,24 +680,35 @@ class DownloadViewModel @Inject constructor(
                 append("Encoladas $enqueued descargas")
                 if (skipped > 0) append(" ($skipped duplicadas/en cola omitidas)")
             }
-            if (enqueued > 0) {
-                onDispatched()
-            }
+            onDispatched()
         }
     }
 
+    @Volatile
+    private var isRetryingAll = false
+
     fun retryFailedAndPaused() {
+        if (isRetryingAll) return
         viewModelScope.launch {
-            val targets = universalEngine.downloadsState.value.values.filter {
-                it.status == DownloadStatus.ERROR || it.status == DownloadStatus.PAUSED
-            }
-            if (targets.isEmpty()) return@launch
-            com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
-            for (item in targets) {
-                withContext(Dispatchers.IO) { universalEngine.removePersistedQueueItem(item.processId) }
-                if (!MediaDownloadService.startDownload(getApplication(), item.url, item.format, clipRange = item.clipRange)) {
-                    universalEngine.enqueueDownload(item.url, item.format, clipRange = item.clipRange)
+            isRetryingAll = true
+            try {
+                val targets = universalEngine.downloadsState.value.values.filter {
+                    it.status == DownloadStatus.ERROR || it.status == DownloadStatus.PAUSED
                 }
+                if (targets.isEmpty()) return@launch
+                com.amurayada.music.utils.NotificationHelper.createNotificationChannels(getApplication())
+                for ((idx, item) in targets.withIndex()) {
+                    withContext(Dispatchers.IO) { universalEngine.removePersistedQueueItem(item.processId) }
+                    if (idx == 0) {
+                        if (!MediaDownloadService.startDownload(getApplication(), item.url, item.format, clipRange = item.clipRange)) {
+                            universalEngine.enqueueDownload(item.url, item.format, clipRange = item.clipRange)
+                        }
+                    } else {
+                        universalEngine.enqueueDownload(item.url, item.format, clipRange = item.clipRange)
+                    }
+                }
+            } finally {
+                isRetryingAll = false
             }
         }
     }
@@ -672,17 +756,18 @@ class DownloadViewModel @Inject constructor(
     fun clearCompletedHistory() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val all = downloadDao.getAllDownloads().first()
-                all.forEach { downloadDao.deleteDownloadById(it.songId) }
+                downloadDao.deleteAllDownloads()
             } catch (e: Exception) {
                 com.amurayada.music.utils.AuraLogger.w("DownloadViewModel", e.message ?: "Error inesperado", e)
             }
         }
     }
-    
-    fun isDownloaded(songId: Long): Flow<Boolean> = flow {
-        emit(withContext(Dispatchers.IO) { downloadDao.isDownloaded(songId) })
-    }
+
+    fun isDownloaded(songId: Long): Flow<Boolean> =
+        downloadDao.getAllDownloads()
+            .map { list -> list.any { it.songId == songId } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
     
     fun getDownloadProgress(songId: Long): Flow<DownloadProgress?> {
         return _activeDownloads.map { list -> list.firstOrNull { it.songId == songId } }

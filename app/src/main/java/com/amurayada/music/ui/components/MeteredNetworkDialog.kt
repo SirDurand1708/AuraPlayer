@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material3.AlertDialog
@@ -80,7 +82,12 @@ fun MeteredNetworkDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "Estás conectado a una red de datos móviles. Esta descarga puede consumir parte de tu plan de datos.",
                     fontSize = 13.5.sp,
@@ -110,6 +117,7 @@ fun MeteredNetworkDialog(
                 }
                 OutlinedButton(
                     onClick = onAllowAlways,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Permitir siempre", color = palette.textPrimary)

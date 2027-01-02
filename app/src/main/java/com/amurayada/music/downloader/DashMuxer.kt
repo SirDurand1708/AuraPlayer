@@ -198,29 +198,71 @@ internal object DashMuxer {
             coroutineContext.ensureActive()
 
             val errorTail = StringBuilder()
-            var lastReportMs = 0L
-            started.inputStream.bufferedReader().use { reader ->
-                while (true) {
-                    coroutineContext.ensureActive()
-                    val line = reader.readLine() ?: break
-                    val fraction = parseFfmpegProgressFraction(line, totalDurationMs)
-                    if (fraction != null) {
-                        val now = System.currentTimeMillis()
-                        if (fraction >= 1f || now - lastReportMs >= PROGRESS_THROTTLE_MS) {
-                            lastReportMs = now
-                            onProgress(fraction)
+            val errorLock = Any()
+            val readerThread = Thread({
+                try {
+                    var lastReportMs = 0L
+                    started.inputStream.bufferedReader().use { reader ->
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            val fraction = parseFfmpegProgressFraction(line, totalDurationMs)
+                            if (fraction != null) {
+                                val now = System.currentTimeMillis()
+                                if (fraction >= 1f || now - lastReportMs >= PROGRESS_THROTTLE_MS) {
+                                    lastReportMs = now
+                                    onProgress(fraction)
+                                }
+                            } else if (!isProgressLine(line) && line.isNotBlank()) {
+                                synchronized(errorLock) {
+                                    if (errorTail.length < 1024) {
+                                        if (errorTail.isNotEmpty()) errorTail.append('\n')
+                                        val remaining = 1024 - errorTail.length
+                                        errorTail.append(line.take(remaining))
+                                    }
+                                }
+                            }
                         }
-                    } else if (!isProgressLine(line) && line.isNotBlank() && errorTail.length < 1024) {
-                        if (errorTail.isNotEmpty()) errorTail.append('\n')
-                        val remaining = 1024 - errorTail.length
-                        errorTail.append(line.take(remaining))
                     }
+                } catch (_: Exception) {
+                }
+            }, "dash-mux-ffmpeg-reader").apply {
+                isDaemon = true
+                start()
+            }
+
+            val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(90L)
+            var timedOut = false
+            while (true) {
+                coroutineContext.ensureActive()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (started.waitFor(250L, TimeUnit.MILLISECONDS)) break
+                } else {
+                    val alive = try {
+                        started.exitValue()
+                        false
+                    } catch (_: IllegalThreadStateException) {
+                        true
+                    }
+                    if (!alive) break
+                    Thread.sleep(250L)
+                }
+                if (System.nanoTime() >= deadlineNanos) {
+                    timedOut = true
+                    break
                 }
             }
-            val exitCode = started.waitFor()
+            val exitCode = if (timedOut) {
+                AuraLogger.w(TAG, "FFmpeg copy timed out after 90s; terminating")
+                destroyProcessCompat(started)
+                -1
+            } else {
+                started.exitValue()
+            }
+            try { readerThread.join(1000L) } catch (_: Exception) {}
             coroutineContext.ensureActive()
+            val errSummary = synchronized(errorLock) { errorTail.toString() }
             if (exitCode != 0) {
-                AuraLogger.w(TAG, "FFmpeg copy exited with $exitCode: $errorTail")
+                AuraLogger.w(TAG, "FFmpeg copy exited with $exitCode: $errSummary")
                 false
             } else {
                 true
@@ -281,6 +323,9 @@ internal object DashMuxer {
             audioExtractor.selectTrack(audioTrackIndex)
 
             muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            if (videoFormat.containsKey(MediaFormat.KEY_ROTATION)) {
+                runCatching { muxer.setOrientationHint(videoFormat.getInteger(MediaFormat.KEY_ROTATION)) }
+            }
             val muxVideoTrack = muxer.addTrack(videoFormat)
             val muxAudioTrack = muxer.addTrack(audioFormat)
             muxer.start()

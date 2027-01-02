@@ -1,14 +1,16 @@
 package com.amurayada.music.ui.dialogs
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -27,6 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.amurayada.music.ui.theme.LocalAuraPalette
 
 @Composable
 fun ConfirmDownloadLocationDialog(
@@ -34,30 +37,40 @@ fun ConfirmDownloadLocationDialog(
     onUseDefaultClick: () -> Unit,
     onSelectCustomClick: () -> Unit
 ) {
+    val palette = LocalAuraPalette.current
     AlertDialog(
         onDismissRequest = onDismissRequest,
+        containerColor = palette.cardBg,
+        titleContentColor = palette.textPrimary,
+        textContentColor = palette.textSecondary,
+        shape = RoundedCornerShape(24.dp),
         icon = {
             Icon(
                 Icons.Rounded.FolderOpen,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = palette.accent
             )
         },
         title = {
             Text(
                 text = "Ubicación de descarga",
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Bold
             )
         },
         text = {
             Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "Elige dónde quieres guardar tu música.",
                     textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 
@@ -81,7 +94,7 @@ fun ConfirmDownloadLocationDialog(
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismissRequest) {
-                Text("Cancelar")
+                Text("Cancelar", color = palette.textSecondary)
             }
         }
     )
@@ -94,14 +107,15 @@ private fun OptionButton(
     isPrimary: Boolean,
     onClick: () -> Unit
 ) {
+    val palette = LocalAuraPalette.current
     val colors = if (isPrimary) {
         ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            containerColor = palette.accent,
+            contentColor = palette.onAccent
         )
     } else {
         ButtonDefaults.outlinedButtonColors(
-            contentColor = MaterialTheme.colorScheme.primary
+            contentColor = palette.textPrimary
         )
     }
 
@@ -118,6 +132,7 @@ private fun OptionButton(
         OutlinedButton(
             onClick = onClick,
             colors = colors,
+            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
         ) {

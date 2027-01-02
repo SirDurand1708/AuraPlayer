@@ -69,13 +69,15 @@ internal fun resolveAudioFormatLabel(song: Song): String {
     return when {
         mime.contains("flac") -> "FLAC"
         mime.contains("mpeg") || mime.contains("mp3") -> "MP3"
-        mime.contains("mp4") || mime.contains("m4a") || mime.contains("aac") -> "M4A"
+        mime.contains("aac") -> "AAC"
+        mime.contains("webm") -> "WEBM"
+        mime.contains("mp4") || mime.contains("m4a") -> "M4A"
         mime.contains("ogg") || mime.contains("vorbis") -> "OGG"
         mime.contains("opus") -> "OPUS"
         mime.contains("wav") -> "WAV"
         else -> {
             val ext = song.path.substringAfterLast('.', "").uppercase()
-            if (ext in setOf("MP3", "M4A", "FLAC", "WAV", "OGG", "OPUS", "AAC")) ext else "AUDIO"
+            if (ext in setOf("MP3", "M4A", "FLAC", "WAV", "OGG", "OPUS", "AAC", "WEBM")) ext else "AUDIO"
         }
     }
 }
@@ -288,101 +290,109 @@ internal fun LarkSongRow(
             }
         }
 
-        // Menú de 3 puntos
-        Box {
-            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "Opciones",
-                    tint = MusicTextPrimary.copy(alpha = 0.6f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+        // Menú de 3 puntos (oculto durante selección múltiple: las acciones viven en la barra superior)
+        if (!inSelectionMode) {
+            Box {
+                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Opciones",
+                        tint = MusicTextPrimary.copy(alpha = 0.6f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
 
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false }
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Reproducir") },
-                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
-                    onClick = {
-                        menuExpanded = false
-                        onClick()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Reproducir a continuación") },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
-                    onClick = {
-                        menuExpanded = false
-                        onPlayNext()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Añadir a la cola") },
-                    leadingIcon = { Icon(Icons.Rounded.AddToQueue, contentDescription = null) },
-                    onClick = {
-                        menuExpanded = false
-                        onAddToQueue()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Añadir a playlist") },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
-                    onClick = {
-                        menuExpanded = false
-                        onAddToPlaylist()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Editar etiquetas") },
-                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                    onClick = {
-                        menuExpanded = false
-                        onEditTags()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Detalles del archivo") },
-                    leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-                    onClick = {
-                        menuExpanded = false
-                        onShowDetails()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Estandarizar nombre") },
-                    leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
-                    onClick = {
-                        menuExpanded = false
-                        onStandardize()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Compartir") },
-                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
-                    onClick = {
-                        menuExpanded = false
-                        onShare()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Ocultar") },
-                    leadingIcon = { Icon(Icons.Rounded.VisibilityOff, contentDescription = null) },
-                    onClick = {
-                        menuExpanded = false
-                        onHide()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Eliminar", color = Color(0xFFFF5252)) },
-                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = Color(0xFFFF5252)) },
-                    onClick = {
-                        menuExpanded = false
-                        onDelete()
-                    }
-                )
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Reproducir") },
+                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onClick()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Reproducir a continuación") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onPlayNext()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Añadir a la cola") },
+                        leadingIcon = { Icon(Icons.Rounded.AddToQueue, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToQueue()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Añadir a playlist") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToPlaylist()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Editar etiquetas") },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onEditTags()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Detalles del archivo") },
+                        leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onShowDetails()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Estandarizar nombre") },
+                        leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onStandardize()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Compartir") },
+                        leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onShare()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Ocultar") },
+                        leadingIcon = { Icon(Icons.Rounded.VisibilityOff, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onHide()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Eliminar", color = com.amurayada.music.ui.theme.LocalAuraPalette.current.danger) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = null,
+                                tint = com.amurayada.music.ui.theme.LocalAuraPalette.current.danger
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
+                    )
+                }
             }
         }
     }
