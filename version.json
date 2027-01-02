@@ -1,14 +1,14 @@
 {
-  "version": "3.8.0",
-  "version_code": 580,
+  "version": "3.8.1",
+  "version_code": 581,
   "release_date": "2027-01-01",
-  "title": "Aura Player v3.8.0 — Endurecimiento Integral (Descargas, Canciones, Videos y Ajustes)",
-  "changelog": "🛡️ v3.8.0: Endurecimiento integral de Descargas, Canciones, Videos y Ajustes: anti-SSRF/OOM (SafeHttpUrlValidator) en motor, cookies, extractores, SongArtFetcher y auto-actualizador; cookies 0600 aisladas; Room v4→v5 (clipStartSec/clipEndSec e índices); FGS resiliente Android 14–16; timeout real en FFmpeg; refresco 403/410 efectivo en DASH; SAF/ID3/M4A atómicos; canonicalización YouTube preservando #start-end; lotes multi-URL seguros; unificación isDownloadedVideoSong. En Canciones: borrado múltiple real (MediaStore.createDeleteRequest + removeSongsFromQueue atómico), portadas personalizadas (/song_covers/), dateAdded normalizado, orden/búsqueda español sin tildes + burbuja A–Z/Artista, sidecars .lrc/.jpg y sanitización, selección O(1) con rememberSaveable ocultando MoreVert, AuraFastScroller sin bloqueo. En Videos: hideShortClips ya no oculta 1080p/720p, confirmación explícita individual/lote (BatchVideoDeleteResult con pendingItems), sin poda destructiva de playlists, deduplicación exacta con tildes, standardizeFileOnDisk inmutable, filtros/etiquetas unificados, HH:MM:SS, PullToRefreshBox, recarga en ON_RESUME, cola continua y áreas táctiles ≥44dp. En Ajustes y Personalización: auto-actualizador HTTPS solo github.com/githubusercontent.com con descarga .tmp atómica y cota de 250 MiB, Anti-Doze solo en variante GitHub, UpdateRepositoryImpl seguro (readBoundedString y removePrefix), sin bucle de instalador APK, exportación SAF con modo wt, importación por lote (hideSongs), enlace de repo AuraPlayer, Undo de estandarización exacto (renamedCandidates), resetPersonalization completo y en IO con confirmación previa, copia de fondo acotada (20 MiB) sin borrar fondo previo, setters validados y sincronía de isDarkTheme, limpieza de código muerto (sleepTimer), verticalScroll en diálogos, accesibilidad TalkBack en SettingsToggleItem y PresetColors 44dp.",
+  "title": "Aura Player v3.8.1 — Hotfix de arranque",
+  "changelog": "🔧 v3.8.1 (Hotfix crítico): Corrige el cierre inmediato al abrir la app en v3.8.0 causado por el orden de inicialización de playlistWriteDispatcher / playlistLock / loadVideosToken en VideosViewModel (NullPointerException en init). Incluye todo el endurecimiento de v3.8.0 en Descargas, Canciones, Videos y Ajustes.",
   "android": {
-    "version": "3.8.0",
-    "version_code": 580,
-    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.8.0/AuraPlayer-v3.8.0-arm64-v8a.apk",
-    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.8.0/AuraPlayer-v3.8.0-universal.apk",
+    "version": "3.8.1",
+    "version_code": 581,
+    "apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.8.1/AuraPlayer-v3.8.1-arm64-v8a.apk",
+    "universal_apk_url": "https://github.com/SirDurand1708/AuraPlayer/releases/download/v3.8.1/AuraPlayer-v3.8.1-universal.apk",
     "min_version_code": 201
   }
 }

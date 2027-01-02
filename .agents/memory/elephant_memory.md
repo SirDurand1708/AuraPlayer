@@ -3,7 +3,7 @@
 - **last_verified_commit:** `6d156c5` (`v3.7.1`, `versionCode = 571` base de `v3.8.0`)
 - **last_updated:** `2027-01-01`
 - **branch:** `main`
-- **latest_release:** `v3.8.0` (`versionCode = 580`) — Endurecimiento Integral del Sistema de Descargas (Oleadas 1 y 2)
+- **latest_release:** `v3.8.1` (`versionCode = 581`) — Hotfix crítico de arranque (orden de inicialización en `VideosViewModel`) sobre `v3.8.0` (`c63cecf`)
 
 ## Invariantes Arquitectónicos
 - `:domain` permanece Kotlin puro (sin imports `android.*`).
@@ -39,6 +39,7 @@
 - `SongArtModel`/`SongArtFetcher` incluyen `fallbackUri` en la clave de caché, priorizan portadas personalizadas de `/song_covers/` sobre carátulas incrustadas y usan `OkHttpClient` con `safeDns`/`safeRedirectInterceptor`/`readBoundedBytes` anti-SSRF/OOM.
 - `PlaybackViewModel.removeSongsFromQueue(songIds)` elimina en lote atómicamente sin reproducir pistas intermedias borradas; `MainActivity.mediaPermissionLauncher` evita recarga duplicada cuando `completePendingDeleteIfAny()` inicia borrado async.
 - Videos (`VideosViewModel`, `VideosScreen`, `VideoComponents`, `VideosPlaylistsSection`, `VideoDialogs`, `AndroidMediaCleanupRepository`, `FilenameStandardizer`, `LocalMediaScanner`):
+  - En `VideosViewModel`, todas las propiedades de instancia usadas desde `init {` (`playlistWriteDispatcher`, `playlistLock`, `loadVideosJob`, `loadVideosToken`) deben declararse estrictamente **antes** del bloque `init {` para evitar `NullPointerException` en el arranque.
   - `isDownloadedVideoItem`, `isCameraVideoItem` e `isWhatsAppVideoItem` son la fuente única compartida entre `filterAndSortVideos` y `videoOriginLabel`.
   - `parseVideoDurationSeconds` devuelve `Long?` (null para `""`, `"1080p"`, `"720p"`, etc.), evitando que `hideShortClips` oculte videos sin duración indexada; `formatMediaDuration` formatea `H:MM:SS` para duraciones >= 1h.
   - `normalizeVideoTimestampToMs` normaliza s vs ms en ordenación por fecha; `normalizeSortKey` hace búsqueda y orden A–Z/Z–A insensibles a tildes en español.

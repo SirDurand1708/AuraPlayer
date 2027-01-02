@@ -262,6 +262,12 @@ class VideosViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var videoRefreshDebounceJob: Job? = null
+    private var loadVideosJob: Job? = null
+    @Volatile
+    private var loadVideosToken: Long = 0L
+    private val playlistLock = Any()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val playlistWriteDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     private fun scheduleVideoRefresh() {
         videoRefreshDebounceJob?.cancel()
@@ -305,11 +311,6 @@ class VideosViewModel @Inject constructor(
             } catch (_: Exception) {}
         }
     }
-
-    private var loadVideosJob: Job? = null
-    @Volatile
-    private var loadVideosToken: Long = 0L
-    private val playlistLock = Any()
 
     fun loadVideos() {
         loadVideosJob?.cancel()
@@ -610,9 +611,6 @@ class VideosViewModel @Inject constructor(
             }
         }
     }
-
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val playlistWriteDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     private fun writeVideoPlaylistsToDisk(list: List<VideoPlaylist>, allowEmpty: Boolean) {
         val arr = JSONArray()
